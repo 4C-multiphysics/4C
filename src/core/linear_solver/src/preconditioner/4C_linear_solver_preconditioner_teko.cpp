@@ -25,9 +25,6 @@
 #include <Teko_StratimikosFactory.hpp>
 #include <Teuchos_RCPDecl.hpp>
 #include <Teuchos_XMLParameterListHelpers.hpp>
-#include <Xpetra_MultiVectorFactory.hpp>
-
-#include <filesystem>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -183,9 +180,7 @@ void Core::LinearSolver::TekoPreconditioner::setup(
         builder.createPreconditioningStrategy("Teko");
     Teuchos::RCP<Thyra::PreconditionerBase<double>> prec =
         Thyra::prec<double>(*precFactory, pmatrix_);
-    Teko::LinearOp inverseOp = prec->getUnspecifiedPrecOp();
-
-    p_ = Utils::get_epetra_inverse_operator_from_thyra(inverseOp);
+    p_ = prec->getUnspecifiedPrecOp();
   }
 }
 

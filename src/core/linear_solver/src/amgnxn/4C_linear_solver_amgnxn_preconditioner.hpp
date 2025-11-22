@@ -39,7 +39,12 @@ namespace Core::LinearSolver
     virtual void setup(std::shared_ptr<Core::LinAlg::BlockSparseMatrixBase> A);
 
     /// linear operator used for preconditioning
-    std::shared_ptr<Epetra_Operator> prec_operator() const override;
+    Teuchos::RCP<const Thyra::LinearOpBase<double>> prec_operator() const override
+    {
+      return Thyra::epetraLinearOp(Teuchos::rcpFromRef(*p_), Thyra::NOTRANS,
+          Thyra::EPETRA_OP_APPLY_APPLY_INVERSE, Thyra::EPETRA_OP_ADJOINT_UNSUPPORTED);
+    }
+
 
    private:
     // Private variables
