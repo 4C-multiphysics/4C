@@ -1,0 +1,124 @@
+PROBLEM TYPE:
+  PROBLEMTYPE: "Structure"
+IO:
+  OUTPUT_BIN: false
+  STRUCT_DISP: false
+  VERBOSITY: "Standard"
+STRUCTURAL DYNAMIC:
+  DYNAMICTYPE: "Statics"
+  TIMESTEP: 0.04
+  NUMSTEP: 1
+  MAXTIME: 0.04
+  LINEAR_SOLVER: 1
+STRUCT NOX/Direction/Newton:
+  Forcing Term Method: "Type 2"
+STRUCT NOX/Printing:
+  Details: true
+SOLVER 1:
+  SOLVER: Belos
+  AZPREC: Teko
+  PRECONDITIONER_XML_FILE: xml/block_preconditioner/beam_solid_modified_AL.xml
+  AZTOL: 1e-06
+  AZOUTPUT: 5
+  AZREUSE: 3
+  REUSE_STALL_ITER: 5
+BEAM INTERACTION:
+  REPARTITIONSTRATEGY: "Everydt"
+MESH PARTITIONING:
+  METHOD: multijagged
+BEAM INTERACTION/BEAM TO SOLID VOLUME MESHTYING:
+  CONTACT_DISCRETIZATION: "mortar"
+  MORTAR_SHAPE_FUNCTION: "line2"
+  ROTATION_COUPLING_MORTAR_SHAPE_FUNCTION: "line2"
+  ROTATION_COUPLING: "deformation_gradient_3d_general_in_cross_section_plane"
+  PENALTY_PARAMETER: 5.0
+  ROTATION_COUPLING_PENALTY_PARAMETER: 0.001
+  AUGMENTATION_SCALING_PARAMETER_SOLID: 0.0
+  AUGMENTATION_SCALING_PARAMETER_BEAM: 1.0
+  GEOMETRY_PAIR_STRATEGY: "segmentation"
+  GEOMETRY_PAIR_SEGMENTATION_SEARCH_POINTS: 10
+  CONSTRAINT_STRATEGY: "lagrange"
+  LAGRANGE_FORMULATION: "augmented"
+MATERIALS:
+  - MAT: 1
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 1
+      NUE: 0.3
+      DENS: 0
+  - MAT: 2
+    MAT_BeamReissnerElastHyper:
+      YOUNG: 10
+      POISSONRATIO: 0.0
+      DENS: 0
+      CROSSAREA: 7.853981633974483e-05
+      SHEARCORR: 1.0
+      MOMINPOL: 9.817477042468104e-10
+      MOMIN2: 4.908738521234052e-10
+      MOMIN3: 4.908738521234052e-10
+FUNCT1:
+  - SYMBOLIC_FUNCTION_OF_SPACE_TIME: "t"
+RESULT DESCRIPTION:
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 4082
+      QUANTITY: "dispx"
+      VALUE: -6.04717111448116983e-03
+      TOLERANCE: 1e-08
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 4082
+      QUANTITY: "dispy"
+      VALUE: 3.67546333738551570e-02
+      TOLERANCE: 1e-08
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 4082
+      QUANTITY: "dispz"
+      VALUE: -5.93883270857623827e-03
+      TOLERANCE: 1e-08
+  - STRUCTURE:
+      SPECIAL: true
+      QUANTITY: "num_iter_step_1"
+      VALUE: 7
+      TOLERANCE: 1e-08
+  - STRUCTURE:
+      SPECIAL: true
+      QUANTITY: "lin_iter_step_1"
+      VALUE: 3
+      TOLERANCE: 1e-08
+DESIGN SURF DIRICH CONDITIONS:
+  - E: 1
+    ENTITY_TYPE: node_set_id
+    NUMDOF: 3
+    ONOFF: [1, 1, 1]
+    VAL: [0, 0, 0]
+    FUNCT: [0, 0, 0]
+DESIGN SURF NEUMANN CONDITIONS:
+  - E: 2
+    ENTITY_TYPE: node_set_id
+    NUMDOF: 3
+    ONOFF: [0, 1, 0]
+    VAL: [0, 1, 0]
+    FUNCT: [0, 1, 0]
+BEAM INTERACTION/BEAM TO SOLID VOLUME MESHTYING LINE:
+  - E: 3
+    ENTITY_TYPE: node_set_id
+    COUPLING_ID: 1
+BEAM INTERACTION/BEAM TO SOLID VOLUME MESHTYING VOLUME:
+  - E: 4
+    ENTITY_TYPE: node_set_id
+    COUPLING_ID: 1
+STRUCTURE GEOMETRY:
+  FILE: beam3r_herm2line3_static_beam_to_solid_volume_meshtying_rotational_coupling_cube_augmented_block_preconditioner.vtu
+  ELEMENT_BLOCKS:
+    - ID: 1
+      SOLID:
+        HEX8:
+          MAT: 1
+          KINEM: nonlinear
+    - ID: 2
+      BEAM3R:
+        LINE3:
+          MAT: 2
+          NODAL_ROTATION_VECTORS: beam_rotation_vectors
+          HERMITE_CENTERLINE: true
