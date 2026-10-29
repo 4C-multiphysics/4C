@@ -4230,8 +4230,8 @@ bool Mat::InelasticDefgradTransvIsotropElastViscoplast::check_elastic_predictor(
   // check if plastic flow is exhibited; in that case, or if the evaluation failed, we need to
   // perform the return mapping
   return (err_status == ViscoplastUtils::ErrorType::no_errors) &&
-         (!exhibits_plastic_flow(
-             state_quantities_.curr_equiv_stress, time_step_quantities_.last_plastic_strain[gp_]));
+         (state_quantities_.curr_equiv_plastic_strain_rate * time_step_tracker_.dt <=
+             ViscoplastUtils::zero_plastic_strain_increment);
 }
 
 std::optional<Core::LinAlg::Matrix<10, 1>>
@@ -4536,9 +4536,11 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::manage_evaluation(
             base_error_string, get_error_warning_info(base_error_string));
       }
 
-      // "artificial reset" of the Local Newton--Raphson: the solution vector is set to the updated
-      // estimate
-      local_newton_manager_.set_solution_vector(updated_estimate.value());
+      // "artificial reset" of the Local Newton--Raphson: the solution vector is set to the
+      // updated estimate
+      Core::LinAlg::Matrix<10, 1> temp{Core::LinAlg::Initialization::zero};
+      temp.update(1.0, updated_estimate.value(), -1.0, local_newton_manager_.sol(), 0.0);
+      local_newton_manager_.increment_solution_vector(temp);
 
       return ViscoplastUtils::EvaluationAction::continue_with_next_iteration;
     }
