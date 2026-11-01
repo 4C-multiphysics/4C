@@ -78,6 +78,17 @@ std::shared_ptr<Mat::Viscoplastic::Law> Mat::Viscoplastic::Law::factory(const in
 
 /*--------------------------------------------------------------------*
  *--------------------------------------------------------------------*/
+void Mat::Viscoplastic::Law::pre_evaluate(const Teuchos::ParameterList& params)
+{
+  temperature_ = params.isParameter("temperature") ? params.get<double>("temperature")
+                                                   : reference_temperature_;
+  update_temperature_dependent_factors();
+  reset_substep_state();
+}
+
+
+/*--------------------------------------------------------------------*
+ *--------------------------------------------------------------------*/
 std::optional<double> Mat::Viscoplastic::Law::integrate_plastic_strain(
     const InputIntegratePlasticStrain& input_integrate_plastic_strain)
 {
