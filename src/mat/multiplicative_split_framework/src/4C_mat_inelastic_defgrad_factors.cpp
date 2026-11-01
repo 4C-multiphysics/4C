@@ -832,10 +832,12 @@ std::shared_ptr<Mat::InelasticDefgradFactors> Mat::InelasticDefgradFactors::fact
       auto* params =
           dynamic_cast<Mat::PAR::InelasticDefgradTransvIsotropElastViscoplast*>(current_material);
 
+      // get reference temperature from the parent material
+      const auto ref_temperature = parentmat_input_params.get<double>("REF_TEMPERATURE");
+
       // create viscoplastic law
       auto viscoplastic_law = Mat::Viscoplastic::Law::factory(
-          params->viscoplastic_law_id(), params->error_registration_settings());
-
+          params->viscoplastic_law_id(), params->error_registration_settings(), ref_temperature);
       // construct fiber reader
       auto* fiber_reader_params = Global::Problem::instance(probinst)->materials()->parameter_by_id(
           params->fiber_reader_gid());
@@ -869,7 +871,6 @@ std::shared_ptr<Mat::InelasticDefgradFactors> Mat::InelasticDefgradFactors::fact
       const double thermal_expansion_coefficient =
           parentmat_input_params.get<double>("THERMAL_EXPANSION_COEFFICIENT");
 
-      const auto ref_temperature = parentmat_input_params.get<double>("REF_TEMPERATURE");
 
       // return shared pointer to the inelastic factor
       return std::make_shared<InelasticDefgradTransvIsotropElastViscoplast>(params,
