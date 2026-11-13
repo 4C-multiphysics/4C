@@ -17,6 +17,7 @@
 #include "4C_structure_new_timint_base.hpp"
 #include "4C_utils_enum.hpp"
 #include "4C_utils_exceptions.hpp"
+#include "4C_utils_shared_ptr_from_ref.hpp"
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -67,8 +68,10 @@ void Solid::ModelEvaluatorManager::init(
   sdyn_ptr_ = sdyn_ptr;
   gstate_ptr_ = gstate_ptr;
   gio_ptr_ = gio_ptr;
-  int_ptr_ = int_ptr;
-  timint_ptr_ = timint_ptr;
+  int_ptr_ = int_ptr.get();
+  timint_ptr_ = timint_ptr.get();
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator must not be null!");
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
 
   isinit_ = true;
 }
@@ -87,7 +90,9 @@ void Solid::ModelEvaluatorManager::setup()
   int dof_offset = 0;
   for (const auto& [model_type, model_evaluator] : *me_map_ptr_)
   {
-    model_evaluator->init(eval_data_ptr_, gstate_ptr_, gio_ptr_, int_ptr_, timint_ptr_, dof_offset);
+    model_evaluator->init(eval_data_ptr_, gstate_ptr_, gio_ptr_,
+        Core::Utils::shared_ptr_from_ref(*int_ptr_), Core::Utils::shared_ptr_from_ref(*timint_ptr_),
+        dof_offset);
     model_evaluator->setup();
     // setup the block information for saddle point problems
     dof_offset = gstate_ptr_->setup_block_information(*model_evaluator, model_type);
@@ -276,6 +281,7 @@ void Solid::ModelEvaluatorManager::apply_initial_force(
   // subtract mass and viscous contributions from initial force vector
   // ---------------------------------------------------------------------------
   f.scale(-1.);
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
   int_ptr_->add_visco_mass_contributions(f);
   f.scale(-1.);
 }
@@ -301,7 +307,11 @@ void Solid::ModelEvaluatorManager::reset_states(
 void Solid::ModelEvaluatorManager::reset_states(
     const Core::LinAlg::Vector<double>& x, bool setstate, Vector& me_vec) const
 {
-  if (setstate) int_ptr_->set_state(x);
+  if (setstate)
+  {
+    FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
+    int_ptr_->set_state(x);
+  }
   for (const auto& me_iter : me_vec) me_iter->reset(x);
 }
 
@@ -371,6 +381,7 @@ void Solid::ModelEvaluatorManager::apply_stiff(const Solid::ModelType& mt,
   jac.zero();
 
   // update the state variables of the current time integrator
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
   int_ptr_->set_state(x);
   model_ptr->reset(x);
 
@@ -608,8 +619,7 @@ Solid::ModelEvaluatorManager::global_state_ptr()
 
 /*----------------------------------------------------------------------------*
  *----------------------------------------------------------------------------*/
-const std::shared_ptr<const Solid::TimeInt::Base>& Solid::ModelEvaluatorManager::get_tim_int_ptr()
-    const
+const Solid::TimeInt::Base* Solid::ModelEvaluatorManager::get_tim_int_ptr() const
 {
   check_init_setup();
   return timint_ptr_;

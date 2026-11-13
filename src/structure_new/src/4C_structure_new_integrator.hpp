@@ -468,8 +468,8 @@ namespace Solid
     //! pointer to the dirichlet boundary condition object
     std::shared_ptr<Solid::Dbc> dbc_ptr_;
 
-    //! pointer to the underlying time integrator (read-only)
-    std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+    //! non-owning back-reference to the underlying time integrator
+    const Solid::TimeInt::Base* timint_ptr_;
 
     //! pointer to the dirichlet boundary condition monitor
     std::shared_ptr<Solid::MonitorDbc> monitor_dbc_ptr_ = nullptr;

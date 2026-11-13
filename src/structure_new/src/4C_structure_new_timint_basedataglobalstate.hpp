@@ -1110,8 +1110,8 @@ namespace NOX
                 const NOX::Nln::Group& curr_grp) override;
 
            private:
-            //! pointer to the FourC::Solid::TimeInt::BaseDataGlobalState object (read-only)
-            std::shared_ptr<const FourC::Solid::TimeInt::BaseDataGlobalState> gstate_ptr_;
+            //! non-owning back-reference to the global state data container
+            std::weak_ptr<const FourC::Solid::TimeInt::BaseDataGlobalState> gstate_ptr_;
 
           };  // class RotVecUpdater
         }  // namespace TimeInt

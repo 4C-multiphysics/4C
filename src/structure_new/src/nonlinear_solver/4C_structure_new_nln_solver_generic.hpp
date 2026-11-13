@@ -120,12 +120,24 @@ namespace Solid
         //! Returns the non-linear solver implicit time integration interface (read and write)
         Solid::TimeInt::NoxInterface& nox_interface() { return *noxinterface_ptr_; }
 
-        Solid::Integrator& integrator() { return *int_ptr_; }
+        Solid::Integrator& integrator()
+        {
+          FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
+          return *int_ptr_;
+        }
 
-        const Solid::Integrator& integrator() const { return *int_ptr_; }
+        const Solid::Integrator& integrator() const
+        {
+          FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
+          return *int_ptr_;
+        }
 
         //! Returns the underlying time integration strategy
-        const Solid::TimeInt::Base& tim_int() const { return *timint_ptr_; }
+        const Solid::TimeInt::Base& tim_int() const
+        {
+          FOUR_C_ASSERT(timint_ptr_, "The time integrator back-reference is not set!");
+          return *timint_ptr_;
+        }
 
         /*! returns the nox group (pointer) (only for internal use)
          *
@@ -142,11 +154,11 @@ namespace Solid
         //! required interface pointer to the implicit time integrator (call back)
         std::shared_ptr<Solid::TimeInt::NoxInterface> noxinterface_ptr_;
 
-        //! pointer to the current time integrator
-        std::shared_ptr<Solid::Integrator> int_ptr_;
+        //! non-owning back-reference to the current time integrator
+        Solid::Integrator* int_ptr_;
 
-        //! pointer to the time integration strategy
-        std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+        //! non-owning back-reference to the time integration strategy
+        const Solid::TimeInt::Base* timint_ptr_;
 
         //! nox group
         Teuchos::RCP<::NOX::Abstract::Group> group_ptr_;

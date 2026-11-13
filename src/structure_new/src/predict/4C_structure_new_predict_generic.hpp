@@ -108,7 +108,7 @@ namespace Solid
 
       void check_init_setup() const;
 
-      std::shared_ptr<Solid::IMPLICIT::Generic>& impl_int_ptr();
+      std::shared_ptr<Solid::IMPLICIT::Generic> impl_int_ptr();
       Solid::IMPLICIT::Generic& impl_int();
 
       std::shared_ptr<Solid::Dbc>& dbc_ptr();
@@ -134,8 +134,8 @@ namespace Solid
       //! predictor type
       Solid::PredictorType type_;
 
-      //! pointer to the implicit integrator
-      std::shared_ptr<Solid::IMPLICIT::Generic> implint_ptr_;
+      //! non-owning back-reference to the implicit integrator
+      Solid::IMPLICIT::Generic* implint_ptr_;
 
       //! pointer to the dirichlet boundary condition object
       std::shared_ptr<Solid::Dbc> dbc_ptr_;

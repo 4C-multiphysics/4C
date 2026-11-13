@@ -13,6 +13,7 @@
 #include "4C_structure_new_impl_generic.hpp"
 #include "4C_structure_new_model_evaluator_manager.hpp"
 #include "4C_structure_new_timint_base.hpp"
+#include "4C_utils_shared_ptr_from_ref.hpp"
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -42,7 +43,8 @@ void Solid::Predict::Generic::init(const Solid::PredictorType& type,
 
   // initialize the predictor type
   type_ = type;
-  implint_ptr_ = implint_ptr;
+  implint_ptr_ = implint_ptr.get();
+  FOUR_C_ASSERT(implint_ptr_, "The implicit integrator must not be null!");
   dbc_ptr_ = dbc_ptr;
   gstate_ptr_ = gstate_ptr;
   iodata_ptr_ = iodata_ptr;
@@ -87,7 +89,7 @@ void Solid::Predict::Generic::reset_state()
   // reset the predictor flag
   gstate_ptr_->is_predictor() = false;
   // allow state setting again
-  implint_ptr_->allow_state_setting(true);
+  impl_int().allow_state_setting(true);
 }
 
 /*----------------------------------------------------------------------------*
@@ -110,9 +112,9 @@ void Solid::Predict::Generic::post_predict(::NOX::Abstract::Group& grp)
   // evaluate the right hand side and the jacobian
   // We explicitly prevent state_setting here to prevent the integrator from overwriting the state
   // set by this predictor.
-  implint_ptr_->allow_state_setting(false);
+  impl_int().allow_state_setting(false);
   nlngrp_ptr->compute_f_and_jacobian();
-  implint_ptr_->allow_state_setting(true);
+  impl_int().allow_state_setting(true);
 }
 
 /*----------------------------------------------------------------------------*
@@ -136,10 +138,11 @@ void Solid::Predict::Generic::check_init_setup() const
 
 /*----------------------------------------------------------------------------*
  *----------------------------------------------------------------------------*/
-std::shared_ptr<Solid::IMPLICIT::Generic>& Solid::Predict::Generic::impl_int_ptr()
+std::shared_ptr<Solid::IMPLICIT::Generic> Solid::Predict::Generic::impl_int_ptr()
 {
   check_init();
-  return implint_ptr_;
+  FOUR_C_ASSERT(implint_ptr_, "The implicit integrator back-reference is not set!");
+  return Core::Utils::shared_ptr_from_ref(*implint_ptr_);
 }
 
 /*----------------------------------------------------------------------------*
@@ -147,6 +150,7 @@ std::shared_ptr<Solid::IMPLICIT::Generic>& Solid::Predict::Generic::impl_int_ptr
 Solid::IMPLICIT::Generic& Solid::Predict::Generic::impl_int()
 {
   check_init();
+  FOUR_C_ASSERT(implint_ptr_, "The implicit integrator back-reference is not set!");
   return *implint_ptr_;
 }
 

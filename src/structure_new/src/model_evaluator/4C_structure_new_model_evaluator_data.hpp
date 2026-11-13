@@ -625,6 +625,7 @@ namespace Solid
       inline const Solid::TimeInt::Base& tim_int() const
       {
         check_init();
+        FOUR_C_ASSERT(timint_ptr_, "The time integrator back-reference is not set!");
         return *timint_ptr_;
       }
 
@@ -863,8 +864,8 @@ namespace Solid
       //! read-only access to the global state data container
       std::shared_ptr<const Solid::TimeInt::BaseDataGlobalState> gstate_ptr_;
 
-      //! read-only access to the timint object
-      std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+      //! non-owning back-reference to the timint object
+      const Solid::TimeInt::Base* timint_ptr_;
 
       //! read-only access to the MPI communicator
       MPI_Comm comm_;
@@ -1014,48 +1015,48 @@ namespace Solid
       [[nodiscard]] int get_nln_iter() const override
       {
         check_init();
-        return str_data_ptr_->get_nln_iter();
+        return data().get_nln_iter();
       };
 
       //! get the current step counter \f$(n+1)\f$
       [[nodiscard]] int get_step_np() const override
       {
         check_init();
-        return str_data_ptr_->get_step_np();
+        return data().get_step_np();
       };
 
       [[nodiscard]] bool is_predictor() const override
       {
         check_init();
-        return str_data_ptr_->is_predictor();
+        return data().is_predictor();
       };
 
       //! get the current step length [derived]
       [[nodiscard]] inline double get_step_length() const override
       {
         check_init();
-        return str_data_ptr_->get_step_length();
+        return data().get_step_length();
       };
 
       //! get the is_default_step indicator [derived]
       [[nodiscard]] inline bool is_default_step() const override
       {
         check_init();
-        return str_data_ptr_->is_default_step();
+        return data().is_default_step();
       };
 
       //! get the current time step [derived]
       [[nodiscard]] inline double get_delta_time() const override
       {
         check_init();
-        return str_data_ptr_->get_delta_time();
+        return data().get_delta_time();
       }
 
       //! get the current time step for the element evaluation [derived]
       [[nodiscard]] inline double get_total_time() const override
       {
         check_init_setup();
-        return str_data_ptr_->get_total_time();
+        return data().get_total_time();
       }
 
 
@@ -1063,7 +1064,7 @@ namespace Solid
       [[nodiscard]] const Generic& get_model_evaluator() const override
       {
         check_init();
-        return str_data_ptr_->get_model_evaluator();
+        return data().get_model_evaluator();
       }
 
       //! get output file name
@@ -1088,7 +1089,7 @@ namespace Solid
       [[nodiscard]] int get_restart_step() const override
       {
         check_init();
-        return str_data_ptr_->get_restart_step();
+        return data().get_restart_step();
       }
 
       /*! @name set routines which are used to set the parameters of the data container
@@ -1135,32 +1136,40 @@ namespace Solid
         FOUR_C_ASSERT(is_init(), "init() has not been called, yet!");
       }
 
+      //! Access the underlying structural model evaluator data
+      const Solid::ModelEvaluator::Data& data() const
+      {
+        check_init();
+        FOUR_C_ASSERT(str_data_ptr_, "The model evaluator data back-reference is not set!");
+        return *str_data_ptr_;
+      }
+
       //! Time integration strategy
       inline const Solid::TimeInt::Base& tim_int() const
       {
         check_init();
-        return str_data_ptr_->tim_int();
+        return data().tim_int();
       }
 
       //! Structural dynamic data
       inline const Solid::TimeInt::BaseDataSDyn& sdyn() const
       {
         check_init();
-        return str_data_ptr_->sdyn();
+        return data().sdyn();
       }
 
       //! input/ouput parameters
       inline const Solid::TimeInt::BaseDataIO& in_output() const
       {
         check_init();
-        return str_data_ptr_->in_output();
+        return data().in_output();
       }
 
       //! global state variables
       inline const Solid::TimeInt::BaseDataGlobalState& global_state() const
       {
         check_init();
-        return str_data_ptr_->global_state();
+        return data().global_state();
       }
 
       [[nodiscard]] const std::any& get_user_data() const override
@@ -1180,7 +1189,7 @@ namespace Solid
 
       CONTACT::CouplingScheme coupling_scheme_;
 
-      std::shared_ptr<const Solid::ModelEvaluator::Data> str_data_ptr_;
+      const Solid::ModelEvaluator::Data* str_data_ptr_;
 
       std::any user_data_;
     };
@@ -1204,7 +1213,7 @@ namespace Solid
       inline Solid::TimeInt::BaseDataSDyn const& sdyn() const
       {
         check_init();
-        return str_data_ptr_->sdyn();
+        return data().sdyn();
       }
 
       /// thermal energy
@@ -1277,11 +1286,19 @@ namespace Solid
       get_periodic_bounding_box() const override
       {
         check_init_setup();
-        return str_data_ptr_->sdyn().get_periodic_bounding_box();
+        return data().sdyn().get_periodic_bounding_box();
       }
       //! @}
 
      protected:
+      //! Access the underlying structural model evaluator data
+      const Solid::ModelEvaluator::Data& data() const
+      {
+        check_init();
+        FOUR_C_ASSERT(str_data_ptr_, "The model evaluator data back-reference is not set!");
+        return *str_data_ptr_;
+      }
+
       //! returns the isinit_ flag
       inline const bool& is_init() const { return isinit_; };
 
@@ -1305,7 +1322,7 @@ namespace Solid
 
       bool issetup_;
 
-      std::shared_ptr<const Solid::ModelEvaluator::Data> str_data_ptr_;
+      const Solid::ModelEvaluator::Data* str_data_ptr_;
 
       /// ~ 1e-3 / 2.27 according to cyron2011 eq 52 ff, viscosity of surrounding fluid
       double viscosity_;

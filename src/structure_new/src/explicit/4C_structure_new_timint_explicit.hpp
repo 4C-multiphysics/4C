@@ -113,8 +113,8 @@ namespace Solid
       };
 
      private:
-      //! ptr to the explicit time integrator object
-      std::shared_ptr<Solid::EXPLICIT::Generic> explint_ptr_;
+      //! non-owning pointer to the explicit time integrator object
+      Solid::EXPLICIT::Generic* explint_ptr_ = nullptr;
 
       //! ptr to the non-linear solver object
       std::shared_ptr<Solid::Nln::SOLVER::Generic> nlnsolver_ptr_;

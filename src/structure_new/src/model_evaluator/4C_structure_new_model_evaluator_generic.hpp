@@ -496,7 +496,7 @@ namespace Solid
 
       //! Returns the underlying Solid::Integrator object
       Solid::Integrator& integrator();
-      std::shared_ptr<Solid::Integrator>& integrator_ptr();
+      Solid::Integrator* integrator_ptr();
 
       const int& dof_offset() const;
       //! @}
@@ -520,11 +520,11 @@ namespace Solid
       //! pointer to the problem discretization
       std::shared_ptr<Core::FE::Discretization> discret_ptr_;
 
-      //! pointer to the structural (time) integrator
-      std::shared_ptr<Solid::Integrator> int_ptr_;
+      //! non-owning back-reference to the structural (time) integrator
+      Solid::Integrator* int_ptr_;
 
-      //! pointer to the time integrator strategy object
-      std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+      //! non-owning back-reference to the time integrator strategy object
+      const Solid::TimeInt::Base* timint_ptr_;
 
       /*! \brief initial dof offset
        *
