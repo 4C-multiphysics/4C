@@ -26,6 +26,7 @@
 #include "4C_scatra_ele_parameter_std.hpp"
 #include "4C_scatra_ele_parameter_timint.hpp"
 #include "4C_utils_shared_ptr_from_ref.hpp"
+#include "4C_utils_singleton_owner.hpp"
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -44,37 +45,22 @@ Discret::Elements::ScaTraEleCalcHDGCardiacMonodomain<distype,
 }
 
 /*----------------------------------------------------------------------*
- | singleton access method                               hoermann 09/15 |
  *----------------------------------------------------------------------*/
 template <Core::FE::CellType distype, int probdim>
 Discret::Elements::ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>*
 Discret::Elements::ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>::instance(
-    const int numdofpernode, const int numscal, const std::string& disname, bool create)
+    const int numdofpernode, const int numscal, const std::string& disname)
 {
-  static std::map<std::string, ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>*> instances;
+  static auto singleton_map = Core::Utils::make_singleton_map<std::string>(
+      [](const int numdofpernode, const int numscal, const std::string& disname)
+      {
+        return std::unique_ptr<ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>>(
+            new ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>(
+                numdofpernode, numscal, disname));
+      });
 
-  if (create)
-  {
-    if (instances.find(disname) == instances.end())
-      instances[disname] =
-          new ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>(numdofpernode, numscal, disname);
-  }
-
-  else if (instances.find(disname) != instances.end())
-  {
-    for (typename std::map<std::string,
-             ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>*>::iterator i = instances.begin();
-        i != instances.end(); ++i)
-    {
-      delete i->second;
-      i->second = nullptr;
-    }
-
-    instances.clear();
-    return nullptr;
-  }
-
-  return instances[disname];
+  return singleton_map[disname].instance(
+      Core::Utils::SingletonAction::create, numdofpernode, numscal, disname);
 }
 
 

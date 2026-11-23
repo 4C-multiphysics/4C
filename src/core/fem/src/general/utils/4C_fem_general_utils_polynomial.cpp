@@ -532,9 +532,10 @@ namespace Core::FE
   void LagrangeBasisTet<nsd>::evaluate(
       const Core::LinAlg::Matrix<nsd, 1>& point, Core::LinAlg::SerialDenseVector& values) const
   {
-    legendre_.evaluate(point, values);
-    vandermonde_factor_.set_vectors(values, values);
+    legendre_.evaluate(point, evaluate_vec_);
+    vandermonde_factor_.set_vectors(evaluate_vec_, evaluate_vec_);
     vandermonde_factor_.solve();
+    for (unsigned int i = 0; i < size(); ++i) values(i) = evaluate_vec_(i);
   }
 
 

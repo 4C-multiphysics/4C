@@ -25,6 +25,7 @@
 #include "4C_scatra_ele_parameter_std.hpp"
 #include "4C_scatra_ele_parameter_timint.hpp"
 #include "4C_utils_function.hpp"
+#include "4C_utils_singleton_owner.hpp"
 
 #include <Teuchos_TimeMonitor.hpp>
 
@@ -48,36 +49,21 @@ Discret::Elements::ScaTraEleCalcHDG<distype, probdim>::ScaTraEleCalcHDG(
 
 
 /*----------------------------------------------------------------------*
- | singleton access method                               hoermann 09/15 |
  *----------------------------------------------------------------------*/
 template <Core::FE::CellType distype, int probdim>
 Discret::Elements::ScaTraEleCalcHDG<distype, probdim>*
 Discret::Elements::ScaTraEleCalcHDG<distype, probdim>::instance(
-    const int numdofpernode, const int numscal, const std::string& disname, bool create)
+    const int numdofpernode, const int numscal, const std::string& disname)
 {
-  static std::map<std::string, ScaTraEleCalcHDG<distype, probdim>*> instances;
+  static auto singleton_map = Core::Utils::make_singleton_map<std::string>(
+      [](const int numdofpernode, const int numscal, const std::string& disname)
+      {
+        return std::unique_ptr<ScaTraEleCalcHDG<distype, probdim>>(
+            new ScaTraEleCalcHDG<distype, probdim>(numdofpernode, numscal, disname));
+      });
 
-  if (create)
-  {
-    if (instances.find(disname) == instances.end())
-      instances[disname] = new ScaTraEleCalcHDG<distype, probdim>(numdofpernode, numscal, disname);
-  }
-
-  else if (instances.find(disname) != instances.end())
-  {
-    for (typename std::map<std::string, ScaTraEleCalcHDG<distype, probdim>*>::iterator i =
-             instances.begin();
-        i != instances.end(); ++i)
-    {
-      delete i->second;
-      i->second = nullptr;
-    }
-
-    instances.clear();
-    return nullptr;
-  }
-
-  return instances[disname];
+  return singleton_map[disname].instance(
+      Core::Utils::SingletonAction::create, numdofpernode, numscal, disname);
 }
 
 /*----------------------------------------------------------------------*
