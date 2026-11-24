@@ -173,6 +173,8 @@ void TSI::Monolithic::read_restart(int step)
   // a new one, so we update the pointers
   prepare_contact_strategy();
 
+  read_contact_restart(step);
+
   set_time_step(thermo_field()->time_old(), step);
 
   // Material pointers to other field were deleted during read_restart().
