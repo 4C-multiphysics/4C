@@ -190,6 +190,13 @@ namespace TSI
     //! write the runtime output of the Lagrange contact strategy if this is an output step
     void write_contact_runtime_output();
 
+    //! write the restart data of the Lagrange contact strategy if this is a restart step or the
+    //! restart is forced
+    void write_contact_restart(bool forced_writerestart);
+
+    //! read the restart data of the Lagrange contact strategy
+    void read_contact_restart(int step);
+
     //! Access to the dof coupling for matching grid TSI
     Coupling::Adapter::Coupling& structure_thermo_coupling() { return *structure_thermo_coupling_; }
     //@}
