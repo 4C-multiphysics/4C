@@ -845,8 +845,7 @@ namespace CONTACT
 
      \param displacement_n (in): last accepted displacement state
      */
-    virtual void reset_step_state(
-        const std::shared_ptr<const Core::LinAlg::Vector<double>>& displacement_n);
+    virtual void reset_step_state(const Core::LinAlg::Vector<double>& displacement_n);
 
     /*! \brief Perform a write restart
 

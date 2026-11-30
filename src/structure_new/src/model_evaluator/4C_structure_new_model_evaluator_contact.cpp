@@ -568,7 +568,7 @@ void Solid::ModelEvaluator::Contact::reset_step_state()
 {
   check_init_setup();
 
-  strategy().reset_step_state(global_state().get_dis_n());
+  strategy().reset_step_state(*global_state().get_dis_n());
 
   post_update_step_state();
 }

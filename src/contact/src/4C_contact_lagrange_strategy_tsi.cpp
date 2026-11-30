@@ -1025,7 +1025,7 @@ void CONTACT::LagrangeStrategyTsi::update(std::shared_ptr<const Core::LinAlg::Ve
 }
 
 void CONTACT::LagrangeStrategyTsi::reset_step_state(
-    const std::shared_ptr<const Core::LinAlg::Vector<double>>& displacement_n)
+    const Core::LinAlg::Vector<double>& displacement_n)
 {
   CONTACT::AbstractStrategy::reset_step_state(displacement_n);
 

@@ -286,7 +286,7 @@ void TSI::Monolithic::prepare_retry_with_reduced_time_step()
   structure_field()->reset_step();
   thermo_field()->reset_step();
   if (contact_strategy_lagrange_ != nullptr)
-    contact_strategy_lagrange_->reset_step_state(structure_field()->dispn());
+    contact_strategy_lagrange_->reset_step_state(*structure_field()->dispn());
 
   // go back to the beginning of the step, it is incremented again in prepare_time_step()
   set_time_step(time() - old_dt, step() - 1);

@@ -139,8 +139,7 @@ namespace CONTACT
         double total_time) override;
 
     //! reset to the last accepted step, including the thermal Lagrange multipliers
-    void reset_step_state(
-        const std::shared_ptr<const Core::LinAlg::Vector<double>>& displacement_n) override;
+    void reset_step_state(const Core::LinAlg::Vector<double>& displacement_n) override;
 
     /*!
      \brief Set time integration parameter from Thermo time integration
