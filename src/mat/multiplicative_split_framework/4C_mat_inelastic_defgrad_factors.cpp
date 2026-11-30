@@ -3839,8 +3839,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::local_newton_loop(
       determine_local_newton_init_estimate(local_integration_input);
   if (init_estimate)
   {
-    local_newton_manager_.save_init_estimate_and_reset_convergence_quantities(
-        init_estimate.value());
+    local_newton_manager_.set_solution_vector(init_estimate.value());
   }
   else
   {
@@ -4536,12 +4535,8 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::manage_evaluation(
             base_error_string, get_error_warning_info(base_error_string));
       }
 
-      // "artificial reset" of the Local Newton--Raphson: the solution vector is set to the
-      // updated estimate
-      Core::LinAlg::Matrix<10, 1> temp{Core::LinAlg::Initialization::zero};
-      temp.update(1.0, updated_estimate.value(), -1.0, local_newton_manager_.sol(), 0.0);
-      local_newton_manager_.increment_solution_vector(temp);
-
+      // set the solution vector to the updated estimate and continue with the next iteration
+      local_newton_manager_.set_solution_vector(*updated_estimate);
       return ViscoplastUtils::EvaluationAction::continue_with_next_iteration;
     }
     // in case of substepping without AEI: exit with error, and halve the substep is possible
