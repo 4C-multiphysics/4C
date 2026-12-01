@@ -2851,12 +2851,13 @@ std::unordered_map<Core::Materials::MaterialType, Core::IO::InputSpec> Global::v
                             .default_value = false,
                             .store = in_struct(
                                 &ViscoplastUtils::LocalNewtonParams::use_reformulated_residual)}),
-                    parameter<std::optional<double>>("SCALING_YOUNGS_MODULUS",
-                        {.description = "Young's modulus scaling the plastic strain part of "
-                                        "the reformulated residual.",
+                    parameter<std::optional<double>>("FLOW_STRESS_RESIDUAL_SCALING",
+                        {.description =
+                                "scaling of the flow stress residual, e.g. the ratio of yield "
+                                "stress to elastic stiffness.",
                             .validator = null_or(positive<double>()),
-                            .store = in_struct(
-                                &ViscoplastUtils::LocalNewtonParams::scaling_youngs_modulus)}),
+                            .store = in_struct(&ViscoplastUtils::LocalNewtonParams::
+                                    flow_stress_residual_scaling)}),
                     parameter<ViscoplastUtils::LocalNewtonDiverCont>("DIVER_CONT",
                         {.description = "strategy to deal with divergence in the Local Newton Loop",
                             .default_value = ViscoplastUtils::LocalNewtonDiverCont::

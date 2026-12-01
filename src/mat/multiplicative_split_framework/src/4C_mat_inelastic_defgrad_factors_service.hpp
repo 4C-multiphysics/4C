@@ -605,9 +605,9 @@ namespace Mat
       Core::LinAlg::Matrix<9, 6> curr_dlp_direction_dC{Core::LinAlg::Initialization::zero};
 
       //! derivative of the inverse flow rule residual w.r.t. the equivalent stress
-      double curr_dinverse_flow_rule_residual_dequiv_stress{0.0};
+      double curr_dflow_stress_residual_dequiv_stress{0.0};
       //! derivative of the inverse flow rule residual w.r.t. the equivalent plastic strain
-      double curr_dinverse_flow_rule_residual_depsp{0.0};
+      double curr_dflow_stress_residual_depsp{0.0};
 
       //! derivative of the plastic update tensor w.r.t. the inverse inelastic deformation
       //! gradient (Voigt notation)
@@ -891,7 +891,7 @@ namespace Mat
 
       bool use_reformulated_residual{false};
 
-      std::optional<double> scaling_youngs_modulus{};
+      std::optional<double> flow_stress_residual_scaling{};
     };
 
     //! class for managing the Local Newton loop, containing the utilized parameters and iteration

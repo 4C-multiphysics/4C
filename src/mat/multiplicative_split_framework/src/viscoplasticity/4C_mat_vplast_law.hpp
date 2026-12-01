@@ -38,7 +38,7 @@ namespace Mat
 
     };
 
-    struct InverseFlowRuleResidualDerivs
+    struct FlowStressResidualDerivs
     {
       double deriv_equiv_stress{0.0};
       double deriv_plastic_strain{0.0};
@@ -177,13 +177,12 @@ namespace Mat
        * @param[in] equiv_plastic_strain Equivalent plastic strain \f$ \varepsilon^{\text{p}}\f$
        * @param[in] plastic_strain_increment Increment of the equivalent plastic strain
        * @param[in] dt Time step size
-       * @param[in] youngs_modulus Young's modulus scaling the residual
+       * @param[in] scaling Scaling of the residual
        * @param[out] err_status Output variable: error in the evaluation?
        * @return Residual of the inverse flow rule
        */
-      [[nodiscard]] virtual double evaluate_inverse_flow_rule_residual(double equiv_stress,
-          double equiv_plastic_strain, double plastic_strain_increment, double dt,
-          double youngs_modulus,
+      [[nodiscard]] virtual double evaluate_flow_stress_residual(double equiv_stress,
+          double equiv_plastic_strain, double plastic_strain_increment, double dt, double scaling,
           Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::ErrorType& err_status) const = 0;
 
       /*!
@@ -193,14 +192,13 @@ namespace Mat
        * @param[in] equiv_plastic_strain Equivalent plastic strain \f$ \varepsilon^{\text{p}}\f$
        * @param[in] plastic_strain_increment Increment of the equivalent plastic strain
        * @param[in] dt Time step size
-       * @param[in] youngs_modulus Young's modulus scaling the residual
+       * @param[in] scaling Scaling of the residual
        * @param[out] err_status Output variable: error in the evaluation?
        * @return Derivatives of the residual w.r.t. the equivalent stress and plastic strain
        */
-      [[nodiscard]] virtual InverseFlowRuleResidualDerivs
-      evaluate_derivatives_of_inverse_flow_rule_residual(double equiv_stress,
-          double equiv_plastic_strain, double plastic_strain_increment, double dt,
-          double youngs_modulus,
+      [[nodiscard]] virtual FlowStressResidualDerivs evaluate_derivatives_of_flow_stress_residual(
+          double equiv_stress, double equiv_plastic_strain, double plastic_strain_increment,
+          double dt, double scaling,
           Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::ErrorType& err_status) const = 0;
 
       /// Return material parameters

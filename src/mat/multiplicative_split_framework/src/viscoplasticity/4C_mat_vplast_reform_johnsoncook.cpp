@@ -300,9 +300,9 @@ Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_derivatives_of_plastic_stra
 
 /*--------------------------------------------------------------------*
  *--------------------------------------------------------------------*/
-double Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_inverse_flow_rule_residual(
+double Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_flow_stress_residual(
     const double equiv_stress, const double equiv_plastic_strain,
-    const double plastic_strain_increment, const double dt, const double youngs_modulus,
+    const double plastic_strain_increment, const double dt, const double scaling,
     ViscoplastErrorType& err_status) const
 {
   err_status = ViscoplastErrorType::no_errors;
@@ -319,16 +319,15 @@ double Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_inverse_flow_rule_re
       err_status == ViscoplastErrorType::no_errors, "Computation of the flow resistance failed");
 
   const double p_dt = const_pars_.p * dt;
-  const double scaling = const_pars_.sigma_Y0 / youngs_modulus;
 
   return scaling * (equiv_stress / yield_strength - 1.0 -
                        const_pars_.inv_e * std::log1p(plastic_strain_increment / p_dt));
 }
 
-Mat::Viscoplastic::InverseFlowRuleResidualDerivs
-Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_derivatives_of_inverse_flow_rule_residual(
+Mat::Viscoplastic::FlowStressResidualDerivs
+Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_derivatives_of_flow_stress_residual(
     const double equiv_stress, const double equiv_plastic_strain,
-    const double plastic_strain_increment, const double dt, const double youngs_modulus,
+    const double plastic_strain_increment, const double dt, const double scaling,
     ViscoplastErrorType& err_status) const
 {
   err_status = ViscoplastErrorType::no_errors;
@@ -345,7 +344,6 @@ Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_derivatives_of_inverse_flow
       err_status == ViscoplastErrorType::no_errors, "Computation of the flow resistance failed");
 
   const double p_dt = const_pars_.p * dt;
-  const double scaling = const_pars_.sigma_Y0 / youngs_modulus;
   const double dyield_strength_dplastic_strain =
       const_pars_.is_perfect_plasticity
           ? 0.0
