@@ -1800,8 +1800,10 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::InelasticDefgradTransvIsotrop
     FOUR_C_ASSERT_ALWAYS(parameter()->timint_type() == ViscoplastUtils::TimIntType::logarithmic,
         "LOCAL_NEWTON/USE_REFORMULATED_RESIDUAL requires "
         "TIME_INTEGRATION_HIST_VARS: logarithmic");
-    FOUR_C_ASSERT_ALWAYS(parameter()->local_newton_params().scaling_youngs_modulus.has_value(),
-        "LOCAL_NEWTON/USE_REFORMULATED_RESIDUAL requires LOCAL_NEWTON/SCALING_YOUNGS_MODULUS");
+    FOUR_C_ASSERT_ALWAYS(
+        parameter()->local_newton_params().flow_stress_residual_scaling.has_value(),
+        "LOCAL_NEWTON/USE_REFORMULATED_RESIDUAL requires "
+        "LOCAL_NEWTON/FLOW_STRESS_RESIDUAL_SCALING");
   }
 
   // set time step size to 0.0 (this is set to the correct and current value in the
@@ -2063,13 +2065,11 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_state_quantities(
 
   // calculate equivalent plastic strain rate using the viscoplastic law
   state_quantities.curr_equiv_plastic_strain_rate =
-      viscoplastic_laws_at_gp_[gp_]->evaluate_plastic_strain_rate(
-          state_quantities.curr_equiv_stress, plastic_strain, step, err_status, update_hist_var_);
-
-  if (eval_type == ViscoplastUtils::StateQuantityEvalType::plastic_strain_rate_only)
-  {
-    return state_quantities;
-  }
+      use_reformulated_residual()
+          ? (plastic_strain - local_integration_input.last_plastic_strain) / step
+          : viscoplastic_laws_at_gp_[gp_]->evaluate_plastic_strain_rate(
+                state_quantities.curr_equiv_stress, plastic_strain, step, err_status,
+                update_hist_var_);
 
   // return if we get an error, all other calculations are useless since substepping is
   // triggered
@@ -2585,9 +2585,12 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_state_quantity_deriv
   }
 
   // compute the relevant derivatives of the plastic strain rate
-  InelasticDefgradTransvIsotropElastViscoplastUtils::PlasticStrainRateDerivs evoEqFunctionDers =
-      viscoplastic_laws_at_gp_[gp_]->evaluate_derivatives_of_plastic_strain_rate(
-          equiv_stress, plastic_strain, step, err_status);
+  InelasticDefgradTransvIsotropElastViscoplastUtils::PlasticStrainRateDerivs evoEqFunctionDers{};
+  if (!use_reformulated_residual())
+  {
+    evoEqFunctionDers = viscoplastic_laws_at_gp_[gp_]->evaluate_derivatives_of_plastic_strain_rate(
+        equiv_stress, plastic_strain, step, err_status);
+  }
 
   // return if we get an error, all other calculations are useless since substepping is
   // triggered
@@ -2762,19 +2765,18 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_state_quantity_deriv
   {
     if (use_reformulated_residual())
     {
-      const Mat::Viscoplastic::InverseFlowRuleResidualDerivs inverse_flow_rule_derivs =
-          viscoplastic_laws_at_gp_[gp_]->evaluate_derivatives_of_inverse_flow_rule_residual(
-              equiv_stress, plastic_strain,
-              plastic_strain - local_integration_input.last_plastic_strain, step,
-              *parameter()->local_newton_params().scaling_youngs_modulus, err_status);
+      const Mat::Viscoplastic::FlowStressResidualDerivs flow_stress_residual_derivs =
+          viscoplastic_laws_at_gp_[gp_]->evaluate_derivatives_of_flow_stress_residual(equiv_stress,
+              plastic_strain, plastic_strain - local_integration_input.last_plastic_strain, step,
+              *parameter()->local_newton_params().flow_stress_residual_scaling, err_status);
       if (err_status != ViscoplastUtils::ErrorType::no_errors)
       {
         return ViscoplastUtils::StateQuantityDerivatives{};
       }
-      state_quantity_derivatives.curr_dinverse_flow_rule_residual_dequiv_stress =
-          inverse_flow_rule_derivs.deriv_equiv_stress;
-      state_quantity_derivatives.curr_dinverse_flow_rule_residual_depsp =
-          inverse_flow_rule_derivs.deriv_plastic_strain;
+      state_quantity_derivatives.curr_dflow_stress_residual_dequiv_stress =
+          flow_stress_residual_derivs.deriv_equiv_stress;
+      state_quantity_derivatives.curr_dflow_stress_residual_depsp =
+          flow_stress_residual_derivs.deriv_plastic_strain;
     }
 
     return state_quantity_derivatives;
@@ -3259,8 +3261,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_history_variables_wr
             -plastic_strain_increment, state_quantity_derivatives_.curr_dlp_direction_dC, 0.0);
 
         // calculate RHS of the equation for the plastic strain
-        rhs_epsp_V.update(
-            -state_quantity_derivatives_.curr_dinverse_flow_rule_residual_dequiv_stress,
+        rhs_epsp_V.update(-state_quantity_derivatives_.curr_dflow_stress_residual_dequiv_stress,
             state_quantity_derivatives_.curr_dequiv_stress_dC, 0.0);
       }
       else
@@ -3645,9 +3646,9 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_local_newton_residua
       resFM.update(1.0, logT, plastic_strain_increment, state_quantities_.curr_lp_directionM, 0.0);
 
       // calculate residual of the equation for plastic strain
-      resepsp = viscoplastic_laws_at_gp_[gp_]->evaluate_inverse_flow_rule_residual(
+      resepsp = viscoplastic_laws_at_gp_[gp_]->evaluate_flow_stress_residual(
           state_quantities_.curr_equiv_stress, plastic_strain, plastic_strain_increment, step,
-          *parameter()->local_newton_params().scaling_youngs_modulus, err_status);
+          *parameter()->local_newton_params().flow_stress_residual_scaling, err_status);
     }
     else
     {
@@ -3818,12 +3819,12 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_local_newton_jacobia
 
       // compute 1x9 south-west component block of the Jacobian (derivative of residual for
       // plastic strain w.r.t. inelastic deformation gradient)
-      J_epsp_iFin.update(state_quantity_derivatives_.curr_dinverse_flow_rule_residual_dequiv_stress,
+      J_epsp_iFin.update(state_quantity_derivatives_.curr_dflow_stress_residual_dequiv_stress,
           state_quantity_derivatives_.curr_dequiv_stress_diFin, 0.0);
 
       // compute south-east component of the Jacobian (derivative of residual for plastic
       // strain w.r.t. plastic strain)
-      J_epsp_epsp = state_quantity_derivatives_.curr_dinverse_flow_rule_residual_depsp;
+      J_epsp_epsp = state_quantity_derivatives_.curr_dflow_stress_residual_depsp;
     }
     else
     {
@@ -4384,7 +4385,7 @@ bool Mat::InelasticDefgradTransvIsotropElastViscoplast::check_elastic_predictor(
   state_quantities_ = evaluate_state_quantities(local_integration_input,
       local_integration_input.elastic_predictor_inverse_plastic_defgrad,
       local_integration_input.last_plastic_strain, err_status,
-      ViscoplastUtils::StateQuantityEvalType::plastic_strain_rate_only);
+      ViscoplastUtils::StateQuantityEvalType::equiv_stress_only);
 
   // check if plastic flow is exhibited; in that case, or if the evaluation failed, we need to
   // perform the return mapping
