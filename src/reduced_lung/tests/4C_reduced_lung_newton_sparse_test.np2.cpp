@@ -135,7 +135,6 @@ namespace
     assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
 
     TerminalUnits::create_evaluators(terminal_units);
-    Airways::create_evaluators(airways);
 
     auto global_ele_ids_per_node = create_global_ele_ids_per_node(discretization, MPI_COMM_WORLD);
 

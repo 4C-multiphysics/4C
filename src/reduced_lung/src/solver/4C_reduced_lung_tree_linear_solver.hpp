@@ -10,6 +10,7 @@
 
 #include "4C_config.hpp"
 
+#include "4C_reduced_lung_tree_coefficient_slots.hpp"
 #include "4C_reduced_lung_tree_metadata.hpp"
 #include "4C_utils_exceptions.hpp"
 
@@ -232,42 +233,6 @@ namespace ReducedLung
     std::vector<double> inlet_pressure_by_element_;
     std::vector<int> inlet_pressure_stamp_;
     int current_solve_stamp_ = 0;
-  };
-
-  /**
-   * @brief Cached storage locations for a fixed set of tree-solver coefficients.
-   *
-   * Dynamic tree-linearization kernels write the same (row, dof) pairs in every Newton iteration.
-   * bind() resolves these pairs once on first use; afterwards values are written directly to the
-   * coefficient storage without repeating the row/dof lookup of
-   * TreeLinearSolver::set_value().
-   *
-   * The slots stay bound to the solver of the first bind() call. Each assembly pipeline, and thus
-   * every TreeCoefficientSlots captured by its kernels, must be used with a single
-   * TreeLinearSolver and always with the same (row, dof) pairs.
-   */
-  class TreeCoefficientSlots
-  {
-   public:
-    /**
-     * @brief Bind the pairs (local_row_ids[i] + row_offset, local_dof_ids[i]) to @p target on the
-     * first call; later calls only check (with assertions enabled) that the binding matches.
-     */
-    void bind(TreeLinearSolver& target, std::span<const int> local_row_ids,
-        std::span<const int> local_dof_ids, int row_offset = 0);
-
-    [[nodiscard]] std::size_t size() const { return slots_.size(); }
-
-    double& operator[](std::size_t i) const
-    {
-      FOUR_C_ASSERT(i < slots_.size(), "TreeCoefficientSlots index {} is out of range [0, {}).", i,
-          slots_.size());
-      return *slots_[i];
-    }
-
-   private:
-    std::vector<double*> slots_;
-    const TreeLinearSolver* bound_solver_ = nullptr;  ///< nullptr while unbound.
   };
 
 }  // namespace ReducedLung

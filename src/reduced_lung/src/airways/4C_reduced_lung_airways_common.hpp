@@ -13,9 +13,11 @@
 #include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_reduced_lung_input.hpp"
+#include "4C_reduced_lung_tree_coefficient_slots.hpp"
 
 #include <cstddef>
-#include <functional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -23,7 +25,6 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung
 {
   struct RuntimeOutputCollector;
-  class TreeLinearSolver;
 }  // namespace ReducedLung
 namespace ReducedLung::Airways
 {
@@ -75,49 +76,47 @@ namespace ReducedLung::Airways
     [[nodiscard]] size_t number_of_elements() const { return global_element_id.size(); }
   };
 
-  ///< Callback type for residual block assembly.
-  using ResidualEvaluator =
-      std::function<void(const AirwayData& data, Core::LinAlg::Vector<double>& target_vector,
-          const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)>;
-
-  ///< Callback type for Jacobian block assembly.
-  using JacobianEvaluator =
-      std::function<void(const AirwayData& data, Core::LinAlg::SparseMatrix& target_mat,
-          const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)>;
+  /**
+   * @brief Buffers and cached tree-solver slots of one airway model block, reused in every Newton
+   * iteration so the assembly does not allocate.
+   *
+   * The buffers are overwritten by every evaluation. Rigid walls only use the momentum-row slots.
+   */
+  struct AssemblyScratch
+  {
+    std::vector<double> resistance_q1;
+    std::vector<double> resistance_q2;
+    std::vector<double> inertia_q1;
+    std::vector<double> inertia_q2;
+    std::vector<double> wall_q1;
+    std::vector<double> wall_q2;
+    TreeCoefficientSlots momentum_q1;
+    TreeCoefficientSlots momentum_q2;
+    TreeCoefficientSlots mass_q1;
+    TreeCoefficientSlots mass_q2;
+  };
 
   /**
-   * @brief Callback type for state-dependent structured tree coefficient assembly.
-   *
-   * Implementations write directly to a TreeLinearSolver coefficient target.
+   * @brief Resize @p buffer to @p size and return it as a span.
    */
-  using TreeLinearizationEvaluator =
-      std::function<void(const AirwayData& data, TreeLinearSolver& target,
-          const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)>;
+  inline std::span<double> resized(std::vector<double>& buffer, std::size_t size)
+  {
+    buffer.resize(size);
+    return {buffer.data(), buffer.size()};
+  }
 
   /**
-   * @brief Callback type for one-time structured tree coefficient pattern assembly.
-   *
-   * Static callbacks append pressure-column entries and placeholder dynamic coefficients that are
-   * replaced by TreeLinearizationEvaluator during Newton iterations.
+   * @brief Values of the input @p field for all @p global_element_ids, in the same order.
    */
-  using StaticTreeLinearizationEvaluator =
-      std::function<void(const AirwayData& data, TreeLinearSolver& target)>;
-
-  ///< Callback type for nonlinear-iteration internal state synchronization.
-  using InternalStateUpdater = std::function<void(AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)>;
-
-  ///< Callback type for flow-model-only internal state synchronization.
-  using FlowModelInternalStateUpdater = std::function<void(
-      AirwayData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs)>;
-
-  ///< Callback type for end-of-timestep history updates.
-  using EndOfTimestepRoutine = std::function<void(AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)>;
-
-  ///< Callback type for collecting additional runtime output.
-  using OutputEvaluator = std::function<void(const AirwayData& data,
-      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)>;
+  template <typename T>
+  std::vector<T> gather(const Core::IO::InputField<T>& field,
+      const std::vector<int>& global_element_ids, std::string_view field_name)
+  {
+    std::vector<T> values;
+    values.reserve(global_element_ids.size());
+    for (const int id : global_element_ids) values.push_back(field.at(id, field_name));
+    return values;
+  }
 }  // namespace ReducedLung::Airways
 
 FOUR_C_NAMESPACE_CLOSE

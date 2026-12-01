@@ -51,6 +51,9 @@ namespace ReducedLung::Airways::ModelRegistry
   /**
    * @brief Add one airway element by resolving the selected model pair in the registry.
    *
+   * Only sorts the element into its model block; initialize_models() reads the model parameters
+   * once all elements are added.
+   *
    * @param ref_length Reference length of the element, i.e. the distance between its two nodes.
    *
    * @return Number of state equations for the selected model pair.

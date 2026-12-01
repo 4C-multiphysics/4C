@@ -21,22 +21,14 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung::Airways
 {
   /**
-   * @brief One airway model block (data + selected constitutive pair + evaluator callbacks).
+   * @brief One airway model block: the elements sharing a flow model and a wall model.
    */
   struct AirwayModel
   {
     AirwayData data;
     FlowModel flow_model;
     WallModel wall_model;
-    ResidualEvaluator residual_evaluator;
-    JacobianEvaluator jacobian_evaluator;
-    StaticTreeLinearizationEvaluator
-        static_tree_linearization_evaluator;  ///< One-time structured coefficient pattern callback.
-    TreeLinearizationEvaluator
-        tree_linearization_evaluator;  ///< Dynamic structured coefficient refresh callback.
-    InternalStateUpdater internal_state_updater;
-    EndOfTimestepRoutine end_of_timestep_routine;
-    OutputEvaluator output_evaluator;
+    AssemblyScratch scratch;
   };
 
   /**
@@ -46,6 +38,48 @@ namespace ReducedLung::Airways
   {
     std::vector<AirwayModel> models;
   };
+
+  /**
+   * @brief Read the model parameters of all blocks from the input and initialize their state.
+   *
+   * Called once after all elements have been added to their blocks.
+   */
+  void initialize_models(
+      AirwayContainer& airways, const ReducedLungParameters::LungTree::Airways& parameters);
+
+  /*
+   * Evaluation of one model block. The container functions below loop over all blocks.
+   */
+
+  /**
+   * @brief Write the residuals of the block @p model into @p residual.
+   */
+  void evaluate_residual(AirwayModel& model, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Assemble the Jacobian rows of the block @p model.
+   */
+  void evaluate_jacobian(AirwayModel& model, Core::LinAlg::SparseMatrix& jacobian,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Update the flow- and wall-model state of the block @p model from the current dofs.
+   */
+  void update_internal_state(
+      AirwayModel& model, const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Advance the history of the block @p model to the accepted solution.
+   */
+  void end_of_timestep(
+      AirwayModel& model, const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Append the runtime output of the block @p model.
+   */
+  void append_output(const AirwayModel& model, RuntimeOutputCollector& collector,
+      ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
    * @brief Assemble airway residual contributions for all local model blocks.
@@ -75,11 +109,6 @@ namespace ReducedLung::Airways
    */
   void update_tree_linearization(TreeLinearSolver& target, AirwayContainer& airways,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
-
-  /**
-   * @brief Build residual/Jacobian/state callback objects for all model blocks.
-   */
-  void create_evaluators(AirwayContainer& airways);
 
   /**
    * @brief Assign local row ids for airway equations.

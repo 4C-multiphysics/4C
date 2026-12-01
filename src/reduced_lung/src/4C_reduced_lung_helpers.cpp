@@ -496,6 +496,8 @@ namespace ReducedLung
         FOUR_C_THROW("Unknown reduced lung element type.");
       }
     }
+
+    Airways::initialize_models(airways, parameters.lung_tree.airways);
   }
 
   void create_global_dof_maps(const std::map<int, int>& local_dof_per_ele, const MPI_Comm& comm,
@@ -796,10 +798,7 @@ namespace ReducedLung
 
       for (const auto& model : airways.models)
       {
-        if (model.output_evaluator)
-        {
-          model.output_evaluator(model.data, collector, verbosity);
-        }
+        Airways::append_output(model, collector, verbosity);
       }
 
       for (const auto& model : terminal_units.models)

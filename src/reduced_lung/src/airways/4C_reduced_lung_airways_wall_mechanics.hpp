@@ -28,6 +28,8 @@ namespace ReducedLung::Airways
    */
   struct RigidWall
   {
+    //! Wall equations per airway element.
+    static constexpr int n_state_equations = 0;
   };
 
   /**
@@ -40,6 +42,9 @@ namespace ReducedLung::Airways
    */
   struct KelvinVoigtWall
   {
+    //! Wall equations per airway element: the mass balance of the compliant airway.
+    static constexpr int n_state_equations = 1;
+
     std::vector<double> wall_poisson_ratio;
     std::vector<double> wall_elasticity;
     std::vector<double> wall_thickness;
@@ -112,75 +117,66 @@ namespace ReducedLung::Airways::WallMechanics
     FOUR_C_THROW("Unknown airway wall model type enum value.");
   }
 
-  /**
-   * @brief Compile-time number of wall state equations per airway element for model type @p W.
+  /*
+   * The wall model owns the equations of an airway: the momentum equation, and for compliant walls
+   * also the mass balance. The flow model supplies the resistance and inertia in them. All
+   * functions act on one model block; the buffers in @p scratch are overwritten.
    */
-  template <typename W>
-  struct WallModelStateCount
-  {
-  };
-
-  template <>
-  struct WallModelStateCount<RigidWall>
-  {
-    static constexpr int value = 0;
-  };
-
-  template <>
-  struct WallModelStateCount<KelvinVoigtWall>
-  {
-    static constexpr int value = 1;
-  };
 
   /**
-   * @brief Build residual evaluator callback for the concrete wall-model variant.
+   * @brief Write the airway residuals of the block into @p residual.
    */
-  ResidualEvaluator make_residual_evaluator(WallModel& wall_model, FlowModel& flow_model);
+  void evaluate_residual(const WallModel& wall_model, const FlowModel& flow_model,
+      const AirwayData& data, AssemblyScratch& scratch, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build Jacobian evaluator callback for the concrete wall-model variant.
+   * @brief Assemble the airway rows of the sparse Jacobian. Inserts the full rows into an unfilled
+   * matrix and replaces only the state-dependent flow entries afterwards.
    */
-  JacobianEvaluator make_jacobian_evaluator(WallModel& wall_model, FlowModel& flow_model);
+  void evaluate_jacobian(const WallModel& wall_model, const FlowModel& flow_model,
+      const AirwayData& data, AssemblyScratch& scratch, Core::LinAlg::SparseMatrix& jacobian,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build static structured tree-linearization row-pattern evaluator for a wall model.
+   * @brief Insert the fixed row pattern of the airway equations into the tree solver once.
    *
-   * The callback appends wall-model-specific row entries once so later dynamic assembly can replace
-   * only the flow-dependent coefficients.
+   * The flow entries are placeholders that evaluate_tree_linearization() replaces.
    */
-  StaticTreeLinearizationEvaluator make_static_tree_linearization_evaluator(WallModel& wall_model);
+  void initialize_tree_linearization(
+      const WallModel& wall_model, const AirwayData& data, TreeLinearSolver& target);
 
   /**
-   * @brief Build dynamic structured tree-linearization evaluator callback for a wall/flow-model
-   * pair.
-   *
-   * The callback evaluates resistance, inertia, and wall derivatives into reusable scratch buffers
-   * and writes them through TreeLinearSolver.
+   * @brief Write the state-dependent flow coefficients of the airway rows into the tree solver.
    */
-  TreeLinearizationEvaluator make_tree_linearization_evaluator(
-      WallModel& wall_model, FlowModel& flow_model);
+  void evaluate_tree_linearization(const WallModel& wall_model, const FlowModel& flow_model,
+      const AirwayData& data, AssemblyScratch& scratch, TreeLinearSolver& target,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build internal-state updater callback for the concrete wall-model variant.
+   * @brief Update the state-dependent wall quantities, e.g. area and compliance, from the dofs.
    */
-  InternalStateUpdater make_internal_state_updater(
-      WallModel& wall_model, FlowModelInternalStateUpdater flow_state_updater);
+  void update_internal_state(WallModel& wall_model, const AirwayData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build output evaluator callback for the concrete wall-model variant.
+   * @brief Advance the wall history to the accepted solution of the time step @p dt.
    */
-  OutputEvaluator make_output_evaluator(WallModel& wall_model);
+  void end_of_timestep(WallModel& wall_model, const AirwayData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build end-of-timestep callback for the concrete wall-model variant.
+   * @brief Append the runtime output of the wall model.
    */
-  EndOfTimestepRoutine make_end_of_timestep_routine(WallModel& wall_model);
+  void append_output(const WallModel& wall_model, const AirwayData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
-   * @brief Append element parameters and initialize vectors for a concrete wall model.
+   * @brief Read the parameters of all elements of the block from the input and initialize the
+   * wall state at the reference area.
    */
-  void append_model_parameters(WallModel& wall_model, int global_element_id,
-      const ReducedLungParameters::LungTree::Airways::WallModel& parameters, double ref_area);
+  void initialize(WallModel& wall_model, const AirwayData& data,
+      const ReducedLungParameters::LungTree::Airways::WallModel& parameters);
 }  // namespace ReducedLung::Airways::WallMechanics
 
 FOUR_C_NAMESPACE_CLOSE

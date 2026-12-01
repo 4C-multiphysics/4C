@@ -164,6 +164,8 @@ namespace
       }
     }
 
+    Airways::initialize_models(airways, params.lung_tree.airways);
+
     {
       SCOPED_TRACE("Model creation");
       ASSERT_EQ(airways.models.size(), 1u);

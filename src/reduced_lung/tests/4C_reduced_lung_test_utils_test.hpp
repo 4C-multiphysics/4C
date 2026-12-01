@@ -83,10 +83,25 @@ namespace ReducedLung::TestUtils
     return make_line2_discretization(name, node_coordinates, element_nodes);
   }
 
+  //! Update the model state from @p dofs and write the residual of the block @p model.
+  inline void evaluate_residual_at(TerminalUnits::TerminalUnitModel& model,
+      Core::LinAlg::Vector<double>& residual, const Core::LinAlg::Vector<double>& dofs, double dt)
+  {
+    model.internal_state_updater(model.data, dofs, dt);
+    model.residual_evaluator(model.data, residual, dofs, dt);
+  }
+
+  inline void evaluate_residual_at(Airways::AirwayModel& model,
+      Core::LinAlg::Vector<double>& residual, const Core::LinAlg::Vector<double>& dofs, double dt)
+  {
+    Airways::update_internal_state(model, dofs, dt);
+    Airways::evaluate_residual(model, residual, dofs, dt);
+  }
+
   // Generalized helper to check a Jacobian column against a central finite-difference
-  // approximation of the residual. Works for both TerminalUnitModel and AirwayModel as long
-  // as the model exposes `data`, `residual_evaluator` and the data structure
-  // provides `number_of_elements()` and per-element lid vectors passed in `dof_lids`.
+  // approximation of the residual. Works for both TerminalUnitModel and AirwayModel through
+  // evaluate_residual_at(); the data structure provides `number_of_elements()` and per-element lid
+  // vectors passed in `dof_lids`.
   template <typename Model>
   void check_jacobian_column_against_fd(const std::vector<int>& dof_lids, int jac_col, Model& model,
       Core::LinAlg::SparseMatrix& jac, Core::LinAlg::Vector<double>& locally_relevant_dofs,
@@ -98,14 +113,12 @@ namespace ReducedLung::TestUtils
     // Perturb in +epsilon direction
     for (int lid : dof_lids) locally_relevant_dofs.get_values()[lid] += eps;
     Core::LinAlg::Vector<double> res_plus(row_map, true);
-    model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-    model.residual_evaluator(model.data, res_plus, locally_relevant_dofs, dt);
+    evaluate_residual_at(model, res_plus, locally_relevant_dofs, dt);
 
     // Perturb in -epsilon direction
     for (int lid : dof_lids) locally_relevant_dofs.get_values()[lid] -= 2 * eps;
     Core::LinAlg::Vector<double> res_minus(row_map, true);
-    model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-    model.residual_evaluator(model.data, res_minus, locally_relevant_dofs, dt);
+    evaluate_residual_at(model, res_minus, locally_relevant_dofs, dt);
 
     // Restore original state
     for (int lid : dof_lids) locally_relevant_dofs.get_values()[lid] += eps;

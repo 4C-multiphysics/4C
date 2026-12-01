@@ -66,33 +66,16 @@ namespace
     return params;
   }
 
-  void assign_model_evaluators(AirwayModel& model)
-  {
-    model.internal_state_updater = WallMechanics::make_internal_state_updater(
-        model.wall_model, FlowResistance::make_internal_state_updater(model.flow_model));
-    model.residual_evaluator =
-        WallMechanics::make_residual_evaluator(model.wall_model, model.flow_model);
-    model.jacobian_evaluator =
-        WallMechanics::make_jacobian_evaluator(model.wall_model, model.flow_model);
-  }
-
   void check_rigid_residual_matches_generic(AirwayModel& model, const Map& row_map,
       const Vector<double>& locally_relevant_dofs, double dt)
   {
-    assign_model_evaluators(model);
-
     Vector<double> optimized_residual(row_map, true);
-    model.residual_evaluator(model.data, optimized_residual, locally_relevant_dofs, dt);
+    evaluate_residual(model, optimized_residual, locally_relevant_dofs, dt);
 
-    auto resistance_evaluator =
-        FlowResistance::make_flow_resistance_evaluator_rigid(model.flow_model);
-    auto inertia_evaluator = FlowResistance::make_inertia_evaluator(model.flow_model);
     std::vector<double> resistance(model.data.number_of_elements());
     std::vector<double> inertia(model.data.number_of_elements());
-    resistance_evaluator(model.data, locally_relevant_dofs, model.data.ref_area,
-        std::span<double>(resistance.data(), resistance.size()));
-    inertia_evaluator(
-        model.data, model.data.ref_area, std::span<double>(inertia.data(), inertia.size()));
+    FlowResistance::evaluate_resistance_rigid(model.flow_model, model.data, resistance);
+    FlowResistance::evaluate_inertia(model.flow_model, model.data, model.data.ref_area, inertia);
 
     const auto residual_values = optimized_residual.local_values_as_span();
     const auto dof_values = locally_relevant_dofs.local_values_as_span();
@@ -108,21 +91,15 @@ namespace
   void check_kelvin_voigt_residual_matches_generic(AirwayModel& model, const Map& row_map,
       const Vector<double>& locally_relevant_dofs, double dt)
   {
-    assign_model_evaluators(model);
-
     auto& wall_model = std::get<KelvinVoigtWall>(model.wall_model);
     Vector<double> optimized_residual(row_map, true);
-    model.residual_evaluator(model.data, optimized_residual, locally_relevant_dofs, dt);
+    evaluate_residual(model, optimized_residual, locally_relevant_dofs, dt);
 
-    auto resistance_evaluator =
-        FlowResistance::make_flow_resistance_evaluator_kelvin_voigt(model.flow_model);
-    auto inertia_evaluator = FlowResistance::make_inertia_evaluator(model.flow_model);
     std::vector<double> resistance(model.data.number_of_elements());
     std::vector<double> inertia(model.data.number_of_elements());
-    resistance_evaluator(model.data, locally_relevant_dofs, wall_model.area,
-        std::span<double>(resistance.data(), resistance.size()));
-    inertia_evaluator(
-        model.data, wall_model.area, std::span<double>(inertia.data(), inertia.size()));
+    FlowResistance::evaluate_resistance_kelvin_voigt(
+        model.flow_model, model.data, locally_relevant_dofs, wall_model.area, resistance);
+    FlowResistance::evaluate_inertia(model.flow_model, model.data, wall_model.area, inertia);
 
     const auto residual_values = optimized_residual.local_values_as_span();
     const auto dof_values = locally_relevant_dofs.local_values_as_span();
@@ -185,31 +162,7 @@ namespace
         std::array<double, 9>{2.0, 2.5, 3.0, 1.2, 1.1, 0.9, 10.0, -3.0, 4.5}.data(),
         std::array<int, 9>{0, 1, 2, 3, 4, 5, 6, 7, 8}.data());
 
-    assign_model_evaluators(model);
-
-    const double dt = 0.2;
-    Vector<double> optimized_residual(row_map, true);
-    model.residual_evaluator(model.data, optimized_residual, locally_relevant_dofs, dt);
-
-    auto resistance_evaluator =
-        FlowResistance::make_flow_resistance_evaluator_rigid(model.flow_model);
-    auto inertia_evaluator = FlowResistance::make_inertia_evaluator(model.flow_model);
-    std::vector<double> resistance(model.data.number_of_elements());
-    std::vector<double> inertia(model.data.number_of_elements());
-    resistance_evaluator(model.data, locally_relevant_dofs, model.data.ref_area,
-        std::span<double>(resistance.data(), resistance.size()));
-    inertia_evaluator(
-        model.data, model.data.ref_area, std::span<double>(inertia.data(), inertia.size()));
-
-    const auto residual_values = optimized_residual.local_values_as_span();
-    const auto dof_values = locally_relevant_dofs.local_values_as_span();
-    for (size_t i = 0; i < model.data.number_of_elements(); ++i)
-    {
-      const double q1 = dof_values[model.data.lid_q1[i]];
-      const double expected = dof_values[model.data.lid_p1[i]] - dof_values[model.data.lid_p2[i]] -
-                              resistance[i] * q1 - inertia[i] / dt * (q1 - model.data.q1_n[i]);
-      EXPECT_NEAR(residual_values[model.data.local_row_id[i]], expected, 1e-14);
-    }
+    check_rigid_residual_matches_generic(model, row_map, locally_relevant_dofs, 0.2);
   }
 
   TEST(AirwayTests, RigidNonlinearResidualMatchesGenericPath)
@@ -425,9 +378,7 @@ namespace
       model.flow_model = LinearResistive{.has_inertia = std::vector<bool>{false, false, false}};
       model.wall_model = RigidWall{};
 
-      assign_model_evaluators(model);
-
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
 
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
@@ -444,9 +395,7 @@ namespace
       // Wall model: rigid
       model.wall_model = RigidWall{};
 
-      assign_model_evaluators(model);
-
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -466,10 +415,8 @@ namespace
       // Wall model: rigid
       model.wall_model = RigidWall{};
 
-      assign_model_evaluators(model);
-
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
 
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
@@ -489,10 +436,8 @@ namespace
       // Wall model: rigid
       model.wall_model = RigidWall{};
 
-      assign_model_evaluators(model);
-
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -570,9 +515,8 @@ namespace
           .has_inertia = std::vector<bool>{false, false, false},
       };
 
-      assign_model_evaluators(model);
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -590,9 +534,8 @@ namespace
           .has_inertia = std::vector<bool>{true, true, true},
       };
 
-      assign_model_evaluators(model);
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -611,9 +554,8 @@ namespace
               .has_inertia = std::vector<bool>{false, false, false},
               .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
 
-      assign_model_evaluators(model);
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -632,9 +574,8 @@ namespace
               .has_inertia = std::vector<bool>{true, true, true},
               .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
 
-      assign_model_evaluators(model);
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -720,19 +661,17 @@ namespace
     AirwayModel raised = make_model();
     auto& raised_wall = std::get<KelvinVoigtWall>(raised.wall_model);
     raised_wall.external_pressure.assign(shift.begin(), shift.end());
-    assign_model_evaluators(raised);
     Vector<double> raised_dofs(col_map, true);
     raised_dofs.replace_global_values(12, dofs.data(), gids.data());
     Vector<double> raised_residual(row_map, true);
-    raised.residual_evaluator(raised.data, raised_residual, raised_dofs, dt);
+    evaluate_residual(raised, raised_residual, raised_dofs, dt);
 
     // ... equals the airway pressure lowered by the shift.
     AirwayModel lowered = make_model();
-    assign_model_evaluators(lowered);
     Vector<double> lowered_dofs(col_map, true);
     lowered_dofs.replace_global_values(12, shifted_dofs.data(), gids.data());
     Vector<double> lowered_residual(row_map, true);
-    lowered.residual_evaluator(lowered.data, lowered_residual, lowered_dofs, dt);
+    evaluate_residual(lowered, lowered_residual, lowered_dofs, dt);
 
     for (int row = 0; row < raised_residual.local_length(); ++row)
     {
@@ -741,7 +680,7 @@ namespace
           << "residual row " << row;
     }
 
-    WallMechanics::make_end_of_timestep_routine(raised.wall_model)(raised.data, raised_dofs, dt);
+    WallMechanics::end_of_timestep(raised.wall_model, raised.data, raised_dofs, dt);
     for (std::size_t i = 0; i < 3; ++i)
     {
       EXPECT_DOUBLE_EQ(raised_wall.external_pressure_n[i], shift[i]);

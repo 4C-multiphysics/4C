@@ -15,12 +15,82 @@ FOUR_C_NAMESPACE_OPEN
 
 namespace ReducedLung::Airways
 {
+  void initialize_models(
+      AirwayContainer& airways, const ReducedLungParameters::LungTree::Airways& parameters)
+  {
+    for (auto& model : airways.models)
+    {
+      const size_t n = model.data.number_of_elements();
+      model.data.q1_n.assign(n, 0.0);
+      model.data.q2_n.assign(n, 0.0);
+      model.data.p1_n.assign(n, 0.0);
+      model.data.p2_n.assign(n, 0.0);
+      FlowResistance::initialize(model.flow_model, model.data, parameters.flow_model);
+      WallMechanics::initialize(model.wall_model, model.data, parameters.wall_model);
+    }
+  }
+
+  void evaluate_residual(AirwayModel& model, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    WallMechanics::evaluate_residual(model.wall_model, model.flow_model, model.data, model.scratch,
+        residual, locally_relevant_dofs, dt);
+  }
+
+  void evaluate_jacobian(AirwayModel& model, Core::LinAlg::SparseMatrix& jacobian,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    WallMechanics::evaluate_jacobian(model.wall_model, model.flow_model, model.data, model.scratch,
+        jacobian, locally_relevant_dofs, dt);
+  }
+
+  void update_internal_state(
+      AirwayModel& model, const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    FlowResistance::update_internal_state(model.flow_model, model.data, locally_relevant_dofs);
+    WallMechanics::update_internal_state(model.wall_model, model.data, locally_relevant_dofs, dt);
+  }
+
+  void end_of_timestep(
+      AirwayModel& model, const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    auto& data = model.data;
+    const auto dofs = locally_relevant_dofs.local_values_as_span();
+    for (size_t i = 0; i < data.number_of_elements(); i++)
+    {
+      data.p1_n[i] = dofs[data.lid_p1[i]];
+      data.p2_n[i] = dofs[data.lid_p2[i]];
+      data.q1_n[i] = dofs[data.lid_q1[i]];
+      if (data.n_state_equations == 2)
+      {
+        data.q2_n[i] = dofs[data.lid_q2[i]];
+      }
+    }
+    WallMechanics::end_of_timestep(model.wall_model, data, locally_relevant_dofs, dt);
+  }
+
+  void append_output(const AirwayModel& model, RuntimeOutputCollector& collector,
+      ReducedLungParameters::OutputVerbosity verbosity)
+  {
+    FlowResistance::append_output(model.flow_model, model.data, collector, verbosity);
+    WallMechanics::append_output(model.wall_model, model.data, collector, verbosity);
+  }
+
+  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector, AirwayContainer& airways,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    for (auto& model : airways.models)
+    {
+      evaluate_residual(model, res_vector, locally_relevant_dofs, dt);
+    }
+  }
+
   void update_jacobian(Core::LinAlg::SparseMatrix& jac, AirwayContainer& airways,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : airways.models)
     {
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
     }
   }
 
@@ -28,7 +98,7 @@ namespace ReducedLung::Airways
   {
     for (auto& model : airways.models)
     {
-      model.static_tree_linearization_evaluator(model.data, target);
+      WallMechanics::initialize_tree_linearization(model.wall_model, model.data, target);
     }
   }
 
@@ -37,16 +107,8 @@ namespace ReducedLung::Airways
   {
     for (auto& model : airways.models)
     {
-      model.tree_linearization_evaluator(model.data, target, locally_relevant_dofs, dt);
-    }
-  }
-
-  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector, AirwayContainer& airways,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
-  {
-    for (auto& model : airways.models)
-    {
-      model.residual_evaluator(model.data, res_vector, locally_relevant_dofs, dt);
+      WallMechanics::evaluate_tree_linearization(model.wall_model, model.flow_model, model.data,
+          model.scratch, target, locally_relevant_dofs, dt);
     }
   }
 
@@ -96,7 +158,7 @@ namespace ReducedLung::Airways
   {
     for (auto& model : airways.models)
     {
-      model.internal_state_updater(model.data, locally_relevant_dofs, dt);
+      update_internal_state(model, locally_relevant_dofs, dt);
     }
   }
 
@@ -105,46 +167,7 @@ namespace ReducedLung::Airways
   {
     for (auto& model : airways.models)
     {
-      for (size_t i = 0; i < model.data.number_of_elements(); i++)
-      {
-        model.data.p1_n[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_p1[i]];
-        model.data.p2_n[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_p2[i]];
-        model.data.q1_n[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_q1[i]];
-        if (model.data.n_state_equations == 2)
-        {
-          model.data.q2_n[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_q2[i]];
-        }
-      }
-
-      model.end_of_timestep_routine(model.data, locally_relevant_dofs, dt);
-    }
-  }
-
-  void create_evaluators(AirwayContainer& airways)
-  {
-    for (auto& model : airways.models)
-    {
-      model.residual_evaluator =
-          WallMechanics::make_residual_evaluator(model.wall_model, model.flow_model);
-      model.jacobian_evaluator =
-          WallMechanics::make_jacobian_evaluator(model.wall_model, model.flow_model);
-      model.static_tree_linearization_evaluator =
-          WallMechanics::make_static_tree_linearization_evaluator(model.wall_model);
-      model.tree_linearization_evaluator =
-          WallMechanics::make_tree_linearization_evaluator(model.wall_model, model.flow_model);
-      model.internal_state_updater = WallMechanics::make_internal_state_updater(
-          model.wall_model, FlowResistance::make_internal_state_updater(model.flow_model));
-      model.end_of_timestep_routine = WallMechanics::make_end_of_timestep_routine(model.wall_model);
-      auto flow_output_evaluator = FlowResistance::make_output_evaluator(model.flow_model);
-      auto wall_output_evaluator = WallMechanics::make_output_evaluator(model.wall_model);
-      model.output_evaluator = [flow_output_evaluator, wall_output_evaluator](
-                                   const AirwayData& data,
-                                   ReducedLung::RuntimeOutputCollector& collector,
-                                   ReducedLungParameters::OutputVerbosity verbosity)
-      {
-        flow_output_evaluator(data, collector, verbosity);
-        wall_output_evaluator(data, collector, verbosity);
-      };
+      end_of_timestep(model, locally_relevant_dofs, dt);
     }
   }
 }  // namespace ReducedLung::Airways

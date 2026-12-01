@@ -50,9 +50,7 @@ namespace ReducedLung
       auto& model = airways.models.back();
       model.flow_model = FlowModelT{};
       model.wall_model = WallModelT{};
-      model.data.n_state_equations =
-          Airways::FlowResistance::FlowModelStateCount<FlowModelT>::value +
-          Airways::WallMechanics::WallModelStateCount<WallModelT>::value;
+      model.data.n_state_equations = FlowModelT::n_state_equations + WallModelT::n_state_equations;
 
       return model;
     }
@@ -73,16 +71,6 @@ namespace ReducedLung
       model.data.air_properties.dynamic_viscosity = parameters.air_properties.dynamic_viscosity;
       model.data.air_properties.density = parameters.air_properties.density;
       model.data.ref_area.push_back(area);
-
-      model.data.q1_n.push_back(0.0);
-      model.data.q2_n.push_back(0.0);
-      model.data.p1_n.push_back(0.0);
-      model.data.p2_n.push_back(0.0);
-
-      Airways::FlowResistance::append_model_parameters(
-          model.flow_model, global_element_id, parameters.lung_tree.airways.flow_model);
-      Airways::WallMechanics::append_model_parameters(
-          model.wall_model, global_element_id, parameters.lung_tree.airways.wall_model, area);
     }
 
     const AirwayFactoryMap& airway_factory_registry()
@@ -95,28 +83,27 @@ namespace ReducedLung
         {
           const FlowModelType flow_model_type = compatible_pair.first;
           const WallModelType wall_model_type = compatible_pair.second;
-          const auto [it, inserted] = factories.emplace(
-              AirwayModelKey{flow_model_type, wall_model_type},
-              [flow_model_type, wall_model_type](Airways::AirwayContainer& airways,
-                  int global_element_id, int local_element_id, double ref_length,
-                  const ReducedLungParameters& parameters) -> int
-              {
-                int n_state_equations = 0;
-                Airways::FlowResistance::dispatch_flow_model_type(flow_model_type,
-                    [&]<typename FlowModelT>()
-                    {
-                      Airways::WallMechanics::dispatch_wall_model_type(wall_model_type,
-                          [&]<typename WallModelT>()
-                          {
-                            add_airway_element<FlowModelT, WallModelT>(airways, global_element_id,
-                                local_element_id, ref_length, parameters);
-                            n_state_equations =
-                                Airways::FlowResistance::FlowModelStateCount<FlowModelT>::value +
-                                Airways::WallMechanics::WallModelStateCount<WallModelT>::value;
-                          });
-                    });
-                return n_state_equations;
-              });
+          const auto [it, inserted] =
+              factories.emplace(AirwayModelKey{flow_model_type, wall_model_type},
+                  [flow_model_type, wall_model_type](Airways::AirwayContainer& airways,
+                      int global_element_id, int local_element_id, double ref_length,
+                      const ReducedLungParameters& parameters) -> int
+                  {
+                    int n_state_equations = 0;
+                    Airways::FlowResistance::dispatch_flow_model_type(flow_model_type,
+                        [&]<typename FlowModelT>()
+                        {
+                          Airways::WallMechanics::dispatch_wall_model_type(wall_model_type,
+                              [&]<typename WallModelT>()
+                              {
+                                add_airway_element<FlowModelT, WallModelT>(airways,
+                                    global_element_id, local_element_id, ref_length, parameters);
+                                n_state_equations =
+                                    FlowModelT::n_state_equations + WallModelT::n_state_equations;
+                              });
+                        });
+                    return n_state_equations;
+                  });
 
           if (!inserted)
           {
