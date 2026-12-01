@@ -38,6 +38,11 @@ namespace ReducedLung
 
           if (quantity == "p_in") return dof_values[data.lid_p1[i]];
           if (quantity == "q_in") return dof_values[data.lid_q1[i]];
+          if (quantity == "q_out")
+          {
+            // Airways with a single flow have the same flow at inlet and outlet.
+            return dof_values[data.n_state_equations == 2 ? data.lid_q2[i] : data.lid_q1[i]];
+          }
           FOUR_C_THROW("Unsupported airway result quantity '{}'.", quantity);
         }
       }

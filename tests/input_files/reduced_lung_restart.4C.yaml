@@ -1,7 +1,8 @@
 TITLE:
   - "3 airways forming a bifurcation with 2 attached terminal units, covering every model with"
-  - "history for restart: viscoelastic airway walls with inertia, a 4-element Maxwell and a"
-  - "Kelvin-Voigt terminal unit, and recruitment with exponential relaxation."
+  - "history for restart: viscoelastic airway walls with inertia that see the pleural pressure"
+  - "as external pressure, a 4-element Maxwell and a Kelvin-Voigt terminal unit, and recruitment"
+  - "with exponential relaxation."
   - "The restart test restarts at step 9, where the hysteresis path has already switched and the"
   - "two branches of the recruitment law still differ, and checks the same final results."
 PROBLEM TYPE:
@@ -45,6 +46,11 @@ reduced_dimensional_lung:
               constant: 0.1
             viscous_phase_shift:
               constant: 0.1
+          external_pressure:
+            type:
+              constant: FromBoundaryCondition
+            bc_id:
+              constant: 2
     terminal_units:
       element_blocks: [2]
       v0:
@@ -105,30 +111,35 @@ SOLVER 1:
 FUNCT1:
   - SYMBOLIC_FUNCTION_OF_TIME: "1.5*sin(pi*t)"
 FUNCT2:
-  - SYMBOLIC_FUNCTION_OF_TIME: "0"
+  - SYMBOLIC_FUNCTION_OF_TIME: "-0.2*sin(pi*t)"
 RESULT DESCRIPTION:
   - REDUCED_LUNG:
       ELEMENT: 2
       QUANTITY: "p_in"
-      VALUE: -0.00024641205527048084
+      VALUE: -0.00025784245753034661
       TOLERANCE: 1e-8
   - REDUCED_LUNG:
       ELEMENT: 3
       QUANTITY: "q_in"
-      VALUE: 16.512425535717387
+      VALUE: 18.736218883103891
       TOLERANCE: 1e-8
   - REDUCED_LUNG:
       ELEMENT: 4
       QUANTITY: "volume"
-      VALUE: 2.0692019754047255
+      VALUE: 1.9397379343340968
       TOLERANCE: 1e-8
   - REDUCED_LUNG:
       ELEMENT: 5
       QUANTITY: "volume"
-      VALUE: 2.85704622152224
+      VALUE: 2.8381160938874896
       TOLERANCE: 1e-8
   - REDUCED_LUNG:
       ELEMENT: 5
       QUANTITY: "q_in"
-      VALUE: 13.768289218245085
+      VALUE: 15.607302417997833
+      TOLERANCE: 1e-8
+  - REDUCED_LUNG:
+      ELEMENT: 2
+      QUANTITY: "q_out"
+      VALUE: 12.436119430970152
       TOLERANCE: 1e-8

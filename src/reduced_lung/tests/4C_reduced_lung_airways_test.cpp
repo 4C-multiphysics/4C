@@ -137,6 +137,7 @@ namespace
           inertia[i] / (2.0 * dt) * (model.data.q1_n[i] + model.data.q2_n[i]);
       const double expected_mass =
           p1 + p2 - model.data.p1_n[i] - model.data.p2_n[i] -
+          2.0 * (wall_model.external_pressure[i] - wall_model.external_pressure_n[i]) -
           2.0 * (wall_model.viscous_resistance_Rvisc[i] + dt / wall_model.compliance_C[i]) *
               (q1 - q2) +
           2.0 * wall_model.viscous_resistance_Rvisc[i] * (model.data.q1_n[i] - model.data.q2_n[i]);
@@ -291,7 +292,12 @@ namespace
         .viscous_resistance_Rvisc = std::vector<double>{0.11, 0.12, 0.13},
         .compliance_C = std::vector<double>{0.7, 0.8, 0.9},
         .gamma_w = std::vector<double>{1.0, 1.0, 1.0},
-        .beta_w = std::vector<double>{1.0, 1.0, 1.0}};
+        .beta_w = std::vector<double>{1.0, 1.0, 1.0},
+        .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
+            3, KelvinVoigtWall::ExternalPressureType::None),
+        .external_pressure_bc_id = std::vector<int>(3, -1),
+        .external_pressure = std::vector<double>{0.4, -0.3, 1.2},
+        .external_pressure_n = std::vector<double>{0.1, 0.2, 0.9}};
     airways.models.push_back(model);
 
     const auto row_map =
@@ -348,7 +354,12 @@ namespace
         .viscous_resistance_Rvisc = std::vector<double>{0.11, 0.12, 0.13},
         .compliance_C = std::vector<double>{0.7, 0.8, 0.9},
         .gamma_w = std::vector<double>{1.0, 1.0, 1.0},
-        .beta_w = std::vector<double>{1.0, 1.0, 1.0}};
+        .beta_w = std::vector<double>{1.0, 1.0, 1.0},
+        .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
+            3, KelvinVoigtWall::ExternalPressureType::None),
+        .external_pressure_bc_id = std::vector<int>(3, -1),
+        .external_pressure = std::vector<double>{0.4, -0.3, 1.2},
+        .external_pressure_n = std::vector<double>{0.1, 0.2, 0.9}};
     airways.models.push_back(model);
 
     const auto row_map =
@@ -544,7 +555,12 @@ namespace
         .viscous_resistance_Rvisc = std::vector<double>(3, 1.0),
         .compliance_C = std::vector<double>(3, 1.0),
         .gamma_w = std::vector<double>(3, 1.0),
-        .beta_w = std::vector<double>(3, 1.0)};
+        .beta_w = std::vector<double>(3, 1.0),
+        .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
+            3, KelvinVoigtWall::ExternalPressureType::None),
+        .external_pressure_bc_id = std::vector<int>(3, -1),
+        .external_pressure = std::vector<double>{0.4, -0.3, 1.2},
+        .external_pressure_n = std::vector<double>{0.1, 0.2, 0.9}};
 
     {
       SCOPED_TRACE("Linear resistive (no inertia) - KV wall model");
@@ -627,6 +643,109 @@ namespace
           model.data.lid_q1, 2, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_q2, 3, model, jac, locally_relevant_dofs, dt, eps, row_map);
+    }
+  }
+
+  /*!
+   * The Kelvin-Voigt wall responds to the transmural pressure: raising the external pressure by
+   * some amount acts exactly like lowering the airway pressure by the same amount, and the external
+   * pressure becomes history at the end of the time step.
+   */
+  TEST(AirwayTests, KelvinVoigtWallSeesTransmuralPressure)
+  {
+    const auto make_model = []()
+    {
+      AirwayModel model;
+      model.data.global_element_id = {0, 1, 2};
+      model.data.local_element_id = {0, 1, 2};
+      model.data.local_row_id = {0, 2, 4};
+      model.data.gid_p1 = {0, 1, 2};
+      model.data.gid_p2 = {3, 4, 5};
+      model.data.gid_q1 = {6, 7, 8};
+      model.data.gid_q2 = {9, 10, 11};
+      model.data.lid_p1 = {0, 1, 2};
+      model.data.lid_p2 = {3, 4, 5};
+      model.data.lid_q1 = {6, 7, 8};
+      model.data.lid_q2 = {9, 10, 11};
+      model.data.ref_length = {1.0, 1.3, 0.7};
+      model.data.ref_area = {0.5, 0.4, 0.3};
+      model.data.n_state_equations = 2;
+      model.data.air_properties.dynamic_viscosity = 1.79105e-05;
+      model.data.air_properties.density = 1.176e-06;
+      model.data.q1_n = {1.0, -0.5, 0.2};
+      model.data.q2_n = {0.8, -0.2, -0.1};
+      model.data.p1_n = {1.9, 2.4, 2.8};
+      model.data.p2_n = {1.1, 1.0, 0.7};
+      model.flow_model = LinearResistive{.has_inertia = std::vector<bool>{true, false, true}};
+      model.wall_model = KelvinVoigtWall{.wall_poisson_ratio = std::vector<double>(3, 0.3),
+          .wall_elasticity = std::vector<double>{50000.0, 51000.0, 52000.0},
+          .wall_thickness = std::vector<double>(3, 0.001),
+          .viscous_time_constant = std::vector<double>(3, 0.01),
+          .viscous_phase_shift = std::vector<double>(3, 0.0),
+          .area_n = std::vector<double>{0.5, 0.4, 0.3},
+          .area = std::vector<double>{0.52, 0.43, 0.31},
+          .viscous_resistance_Rvisc = std::vector<double>{0.11, 0.12, 0.13},
+          .compliance_C = std::vector<double>{0.7, 0.8, 0.9},
+          .gamma_w = std::vector<double>(3, 1.0),
+          .beta_w = std::vector<double>(3, 1.0),
+          .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
+              3, KelvinVoigtWall::ExternalPressureType::None),
+          .external_pressure_bc_id = std::vector<int>(3, -1),
+          .external_pressure = std::vector<double>(3, 0.0),
+          .external_pressure_n = std::vector<double>(3, 0.0)};
+      return model;
+    };
+
+    AirwayContainer airways;
+    airways.models.push_back(make_model());
+    const auto row_map =
+        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto col_map =
+        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
+            {{0, 4}, {1, 4}, {2, 4}}, {{0, 0}, {1, 4}, {2, 8}}, {}, {}, {});
+
+    const std::array<double, 3> shift{0.7, -1.5, 2.25};
+    const std::array<double, 12> dofs{
+        2.0, 2.5, 3.0, 1.2, 1.1, 0.9, 10.0, -3.0, 4.5, 8.0, -2.0, 5.0};
+    std::array<double, 12> shifted_dofs = dofs;
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      shifted_dofs[i] -= shift[i];
+      shifted_dofs[3 + i] -= shift[i];
+    }
+    const std::array<int, 12> gids{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    const double dt = 0.2;
+
+    // External pressure raised by the shift ...
+    AirwayModel raised = make_model();
+    auto& raised_wall = std::get<KelvinVoigtWall>(raised.wall_model);
+    raised_wall.external_pressure.assign(shift.begin(), shift.end());
+    assign_model_evaluators(raised);
+    Vector<double> raised_dofs(col_map, true);
+    raised_dofs.replace_global_values(12, dofs.data(), gids.data());
+    Vector<double> raised_residual(row_map, true);
+    raised.residual_evaluator(raised.data, raised_residual, raised_dofs, dt);
+
+    // ... equals the airway pressure lowered by the shift.
+    AirwayModel lowered = make_model();
+    assign_model_evaluators(lowered);
+    Vector<double> lowered_dofs(col_map, true);
+    lowered_dofs.replace_global_values(12, shifted_dofs.data(), gids.data());
+    Vector<double> lowered_residual(row_map, true);
+    lowered.residual_evaluator(lowered.data, lowered_residual, lowered_dofs, dt);
+
+    for (int row = 0; row < raised_residual.local_length(); ++row)
+    {
+      EXPECT_NEAR(raised_residual.local_values_as_span()[row],
+          lowered_residual.local_values_as_span()[row], 1e-12)
+          << "residual row " << row;
+    }
+
+    WallMechanics::make_end_of_timestep_routine(raised.wall_model)(raised.data, raised_dofs, dt);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      EXPECT_DOUBLE_EQ(raised_wall.external_pressure_n[i], shift[i]);
+      EXPECT_DOUBLE_EQ(raised_wall.external_pressure[i], shift[i]);
     }
   }
 

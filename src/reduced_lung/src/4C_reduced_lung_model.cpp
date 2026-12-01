@@ -33,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -52,6 +53,11 @@ namespace ReducedLung
       build_discretization();
       build_element_models();
       build_node_entities();
+      // The wall equation only sees the change of the external pressure over a step, so the
+      // initial state starts from the pleural pressure at the initial time.
+      BoundaryConditions::refresh_total_terminal_unit_volume(
+          boundary_conditions_, terminal_units_, comm_);
+      set_airway_external_pressures(accepted_time_, true);
       assign_equation_ids();
       build_maps_and_local_ids();
       build_linear_system_and_solver();
@@ -67,6 +73,7 @@ namespace ReducedLung
       // see the same value.
       BoundaryConditions::refresh_total_terminal_unit_volume(
           boundary_conditions_, terminal_units_, comm_);
+      set_airway_external_pressures(accepted_time_ + dt, false);
 
       const unsigned int iterations = nonlinear_solver_->solve(accepted_time_ + dt, dt);
 
@@ -208,6 +215,29 @@ namespace ReducedLung
           BoundaryConditions::count_boundary_conditions(boundary_conditions_);
       print_instantiated_object_counts(comm_, n_airways_, n_terminal_units_, n_connections,
           n_bifurcations, n_boundary_conditions);
+    }
+
+    /**
+     * Set the external pressure of every airway that follows a pleural pressure to the value a
+     * terminal unit on the same element sees at @p time; for the @p initial_state also as the
+     * history value.
+     */
+    void set_airway_external_pressures(double time, bool initial_state)
+    {
+      for (auto& model : airways_.models)
+      {
+        auto* wall = std::get_if<Airways::KelvinVoigtWall>(&model.wall_model);
+        if (wall == nullptr) continue;
+        for (size_t i = 0; i < model.data.number_of_elements(); ++i)
+        {
+          if (wall->external_pressure_type[i] !=
+              Airways::KelvinVoigtWall::ExternalPressureType::FromBoundaryCondition)
+            continue;
+          wall->external_pressure[i] = BoundaryConditions::prescribed_pressure(boundary_conditions_,
+              wall->external_pressure_bc_id[i], model.data.global_element_id[i], time);
+          if (initial_state) wall->external_pressure_n[i] = wall->external_pressure[i];
+        }
+      }
     }
 
     /**

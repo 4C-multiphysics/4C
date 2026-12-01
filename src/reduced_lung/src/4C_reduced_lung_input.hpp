@@ -139,6 +139,27 @@ namespace ReducedLung
               Core::IO::InputField<double> viscous_time_constant;
               Core::IO::InputField<double> viscous_phase_shift;
             } viscosity;
+
+            /**
+             * Pressure acting on the outside of the airway wall; the wall responds to the
+             * transmural pressure, airway pressure minus external pressure.
+             */
+            struct ExternalPressure
+            {
+              enum class Type : std::uint8_t
+              {
+                //! No external pressure.
+                None,
+                //! The pressure of a pressure or volume-dependent pleural pressure boundary
+                //! condition definition, evaluated at the airway as for a terminal unit at the
+                //! same location.
+                FromBoundaryCondition
+              };
+
+              Core::IO::InputField<Type> type{Type::None};
+              //! Id of the boundary condition definition the external pressure follows.
+              Core::IO::InputField<int> bc_id;
+            } external_pressure;
           } kelvin_voigt;
         } wall_model;
       } airways;
