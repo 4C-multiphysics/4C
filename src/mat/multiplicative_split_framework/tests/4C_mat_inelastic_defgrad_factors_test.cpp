@@ -3140,14 +3140,14 @@ namespace
     auto comparison = set_up_thermo_viscoplast_linearization_comparison();
     FOUR_C_EXPECT_NEAR(comparison.iFin_analytic, comparison.iFin_fd, 1.0e-10);
 
-    const Mat::AdditionalHeatSource tq_heat_analytic =
-        comparison.analytic_material.material->evaluate_taylor_quinney_heat_source(
-            comparison.context, 0, 0, make_tensor_view(comparison.FM),
+    const Mat::InternalDissipation tq_heat_analytic =
+        comparison.analytic_material.material->evaluate_internal_dissipation(comparison.context, 0,
+            0, make_tensor_view(comparison.FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             comparison.temperature);
-    const Mat::AdditionalHeatSource tq_heat_fd =
-        comparison.fd_material.material->evaluate_taylor_quinney_heat_source(comparison.context, 0,
-            0, make_tensor_view(comparison.FM),
+    const Mat::InternalDissipation tq_heat_fd =
+        comparison.fd_material.material->evaluate_internal_dissipation(comparison.context, 0, 0,
+            make_tensor_view(comparison.FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             comparison.temperature);
 
@@ -3246,7 +3246,7 @@ namespace
 
     struct ThermoEvaluationResults
     {
-      Mat::AdditionalHeatSource heat_source;
+      Mat::InternalDissipation heat_source;
       static void assert_equal(
           const ThermoEvaluationResults& actual, const ThermoEvaluationResults& expected)
       {
@@ -3337,8 +3337,8 @@ namespace
         reference.solid_results =
             solid_evaluation(material, requested_gp, requested_FM, requested_temperature);
         // 2.: thermo evaluation
-        reference.thermo_results.heat_source = material->evaluate_taylor_quinney_heat_source(
-            context, requested_gp, 0, make_tensor_view(requested_FM),
+        reference.thermo_results.heat_source = material->evaluate_internal_dissipation(context,
+            requested_gp, 0, make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
 
@@ -3361,8 +3361,8 @@ namespace
         // 1.: solid evaluation with stale temperature
         solid_evaluation(material, requested_gp, requested_FM, stale_temperature);
         // 2.: thermo evaluation with the requested temperature
-        current.heat_source = material->evaluate_taylor_quinney_heat_source(context, requested_gp,
-            0, make_tensor_view(requested_FM),
+        current.heat_source = material->evaluate_internal_dissipation(context, requested_gp, 0,
+            make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
 
@@ -3377,8 +3377,8 @@ namespace
         // 1.: solid evaluation with stale deformation gradient
         solid_evaluation(material, requested_gp, stale_FM, requested_temperature);
         // 2.: thermo evaluation with the requested deformation gradient
-        current.heat_source = material->evaluate_taylor_quinney_heat_source(context, requested_gp,
-            0, make_tensor_view(requested_FM),
+        current.heat_source = material->evaluate_internal_dissipation(context, requested_gp, 0,
+            make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
         ThermoEvaluationResults::assert_equal(current, reference.thermo_results);
@@ -3398,7 +3398,7 @@ namespace
                                  // gauss point caches are not leaking into each other
         // 2.: thermo evaluation at the requested gauss point (should use the cache filled by the
         // first solid evaluation)
-        current.thermo_results.heat_source = material->evaluate_taylor_quinney_heat_source(context,
+        current.thermo_results.heat_source = material->evaluate_internal_dissipation(context,
             requested_gp, 0, make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
@@ -3416,7 +3416,7 @@ namespace
         auto material = make_material();
         EvaluationResults current;
         // 1.: thermo evaluation
-        current.thermo_results.heat_source = material->evaluate_taylor_quinney_heat_source(context,
+        current.thermo_results.heat_source = material->evaluate_internal_dissipation(context,
             requested_gp, 0, make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
@@ -3432,7 +3432,7 @@ namespace
             "evaluation.");
         auto material = make_material();
         // 1.: thermo evaluation with stale temperature
-        (void)material->evaluate_taylor_quinney_heat_source(context, requested_gp, 0,
+        (void)material->evaluate_internal_dissipation(context, requested_gp, 0,
             make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>), stale_temperature);
         // 2.: solid evaluation with the requested temperature
@@ -3447,7 +3447,7 @@ namespace
             "evaluation.");
         auto material = make_material();
         // 1.: thermo evaluation with stale deformation gradient
-        (void)material->evaluate_taylor_quinney_heat_source(context, requested_gp, 0,
+        (void)material->evaluate_internal_dissipation(context, requested_gp, 0,
             make_tensor_view(stale_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
@@ -3464,11 +3464,11 @@ namespace
         EvaluationResults current;
         // 1.: thermo evaluation at two different gauss points, the most previous one with stale
         // values
-        current.thermo_results.heat_source = material->evaluate_taylor_quinney_heat_source(context,
+        current.thermo_results.heat_source = material->evaluate_internal_dissipation(context,
             requested_gp, 0, make_tensor_view(requested_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             requested_temperature);
-        (void)material->evaluate_taylor_quinney_heat_source(context, stale_gp, 0,
+        (void)material->evaluate_internal_dissipation(context, stale_gp, 0,
             make_tensor_view(stale_FM),
             get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
             stale_temperature);  // evaluate the next gauss point with different values to test that

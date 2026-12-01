@@ -1537,8 +1537,8 @@ namespace Mat
         const Core::LinAlg::Matrix<6, 9>& dSdiFinj, Core::LinAlg::Matrix<6, 1>& dstressdT) override;
 
     /*!
-     * @brief Evaluate the Tayor-Quinney heat source and its linearizations introduced by
-     * this inelastic factor.
+     * @brief Evaluate the internal dissipation of this inelastic factor and its linearizations,
+     * approximated by the Taylor-Quinney ansatz.
      *
      * @param[in] context Evaluation context, providing access to the current timestep and total
      * time
@@ -1548,10 +1548,10 @@ namespace Mat
      * @param[in] iFin_other Already computed inverse inelastic deformation gradient
      *              (from already computed inelastic factors in the multiplicative split material)
      * @param[in] temperature Absolute current temperature
-     * @return mechanical dissipation heat source and derivatives w.r.t. temperature and the
+     * @return internal dissipation and its derivatives w.r.t. temperature and the
      *         Green-Lagrange strain
      */
-    [[nodiscard]] AdditionalHeatSource evaluate_taylor_quinney_heat_source(
+    [[nodiscard]] InternalDissipation evaluate_internal_dissipation(
         const EvaluationContext<3>& context, const int gp, const int eleGID,
         const Core::LinAlg::Tensor<double, 3, 3>& defgrad,
         const Core::LinAlg::Tensor<double, 3, 3>& iFin_other, const double temperature);
@@ -2028,13 +2028,13 @@ namespace Mat
         const Core::LinAlg::Matrix<6, 9>& dSdiFinj);
 
     /*!
-     * @brief Evaluate derivatives of the Taylor-Quinney heat source by perturbing the reduced
+     * @brief Evaluate derivatives of the internal dissipation by perturbing the reduced
      * deformation gradient and the temperature.
      *
      * @param[in] FredM reduced deformation gradient
      * @param[in] temperature absolute temperature
      */
-    AdditionalHeatSource evaluate_taylor_quinney_heat_source_perturb_based(
+    InternalDissipation evaluate_internal_dissipation_perturb_based(
         const Core::LinAlg::Matrix<3, 3>& FredM, const double temperature);
 
     /*!

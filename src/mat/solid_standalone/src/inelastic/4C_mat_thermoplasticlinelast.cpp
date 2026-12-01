@@ -749,14 +749,14 @@ Mat::StressTemperatureModulus Mat::ThermoPlasticLinElast::evaluate_stress_temper
   return stress_temperature_modulus;
 }
 
-Mat::AdditionalHeatSource Mat::ThermoPlasticLinElast::evaluate_additional_heat_source(
+Mat::InternalDissipation Mat::ThermoPlasticLinElast::evaluate_internal_dissipation(
     const double temperature, const DeformationState& deformation_state,
     const EvaluationContext<3>& context, const int gp, const int eleGID)
 {
-  AdditionalHeatSource source;
-  source.value = dmech_[gp];
-  source.derivative_wrt_strain = dmech_d_[gp];
-  return source;
+  InternalDissipation dissipation;
+  dissipation.value = dmech_[gp];
+  dissipation.derivative_wrt_strain = dmech_d_[gp];
+  return dissipation;
 }
 
 /*----------------------------------------------------------------------*

@@ -31,11 +31,11 @@ namespace Mat
    * \f[
    *   R_\text{mech}(\mathbf{E}, \dot{\mathbf{E}}, T)
    *     = T \frac{\partial \mathbf{S}}{\partial T} : \dot{\mathbf{E}}
-   *       + R_\text{add}(\mathbf{E}, T),
+   *       + \mathcal{D}_\text{int} - T \frac{\partial \mathcal{D}_\text{int}}{\partial T},
    * \f]
-   * i.e., the thermoelastic heating plus the additional heat source of the material (see
-   * \ref AdditionalHeatSource). \f$\mathbf{E}\f$ is the Green-Lagrange strain for finite strains
-   * and the engineering strain for small strains. Positive values heat the material.
+   * with the internal dissipation \f$\mathcal{D}_\text{int}\f$ (see \ref InternalDissipation).
+   * \f$\mathbf{E}\f$ is the Green-Lagrange strain for finite strains and the engineering strain for
+   * small strains. Positive values heat the material.
    */
   struct ThermoMechanicalHeatSource
   {
@@ -50,18 +50,36 @@ namespace Mat
   };
 
   /*!
-   * @brief Heat source \f$R_\text{add}(\mathbf{E}, T)\f$ of the internal variables of a material,
-   * e.g., the dissipation, and its linearizations. See \ref ThermoMechanicalHeatSource for the
+   * @brief Internal dissipation \f$\mathcal{D}_\text{int}\f$ of a material and its partial
+   * derivative \f$\partial \mathcal{D}_\text{int} / \partial T\f$ at fixed internal variables,
+   * both with their total linearizations. See \ref ThermoMechanicalHeatSource for the
    * notation. Default constructed with zero values.
    */
-  struct AdditionalHeatSource
+  struct InternalDissipation
   {
-    //! \f$R_\text{add}\f$
+    //! \f$\partial \mathcal{D}_\text{int} / \partial T\f$ and its total linearizations
+    struct PartialTemperatureDerivative
+    {
+      //! \f$\partial \mathcal{D}_\text{int} / \partial T\f$ (partial derivative at fixed internal
+      //! variables)
+      double value = 0.0;
+      //! \f$\mathrm{d} (\partial \mathcal{D}_\text{int} / \partial T) / \mathrm{d} T\f$ (total
+      //! derivative)
+      double derivative_wrt_temperature = 0.0;
+      //! \f$\mathrm{d} (\partial \mathcal{D}_\text{int} / \partial T) / \mathrm{d} \mathbf{E}\f$
+      //! (total derivative)
+      Core::LinAlg::SymmetricTensor<double, 3, 3> derivative_wrt_strain{};
+    };
+
+    //! \f$\mathcal{D}_\text{int}\f$
     double value = 0.0;
-    //! \f$\mathrm{d} R_\text{add} / \mathrm{d} T\f$
+    //! \f$\mathrm{d} \mathcal{D}_\text{int} / \mathrm{d} T\f$ (total derivative)
     double derivative_wrt_temperature = 0.0;
-    //! \f$\mathrm{d} R_\text{add} / \mathrm{d} \mathbf{E}\f$
+    //! \f$\mathrm{d} \mathcal{D}_\text{int} / \mathrm{d} \mathbf{E}\f$ (total derivative)
     Core::LinAlg::SymmetricTensor<double, 3, 3> derivative_wrt_strain{};
+    //! \f$\partial \mathcal{D}_\text{int} / \partial T\f$ (partial derivative at fixed internal
+    //! variables) and its total linearizations
+    PartialTemperatureDerivative partial_derivative_wrt_temperature{};
   };
 
   /*!
@@ -146,19 +164,27 @@ namespace Mat
       {
         const StressTemperatureModulus stm = evaluate_stress_temperature_modulus(
             temperature, deformation_state, context, gp, eleGID);
-        const AdditionalHeatSource additional_source =
-            evaluate_additional_heat_source(temperature, deformation_state, context, gp, eleGID);
+        const InternalDissipation D_int =
+            evaluate_internal_dissipation(temperature, deformation_state, context, gp, eleGID);
+        const auto& partial_D_int_partial_T = D_int.partial_derivative_wrt_temperature;
 
+        // p denotes partial derivatives at fixed internal variables
         return {
-            .value =
-                temperature * Core::LinAlg::ddot(stm.value, strain_rate) + additional_source.value,
+            // R = T pS/pT : dE/dt + D_int - T pD_int/pT
+            .value = temperature * Core::LinAlg::ddot(stm.value, strain_rate) + D_int.value -
+                     temperature * partial_D_int_partial_T.value,
+            // dR/dT = (pS/pT + T d(pS/pT)/dT) : dE/dt + dD_int/dT - pD_int/pT - T d(pD_int/pT)/dT
             .derivative_wrt_temperature =
                 Core::LinAlg::ddot(
                     stm.value + temperature * stm.derivative_wrt_temperature, strain_rate) +
-                additional_source.derivative_wrt_temperature,
+                D_int.derivative_wrt_temperature - partial_D_int_partial_T.value -
+                temperature * partial_D_int_partial_T.derivative_wrt_temperature,
+            // dR/dE = T dE/dt : d(pS/pT)/dE + dD_int/dE - T d(pD_int/pT)/dE
             .derivative_wrt_strain =
                 temperature * Core::LinAlg::ddot(strain_rate, stm.derivative_wrt_strain) +
-                additional_source.derivative_wrt_strain,
+                D_int.derivative_wrt_strain -
+                temperature * partial_D_int_partial_T.derivative_wrt_strain,
+            // dR/d(dE/dt) = T pS/pT
             .derivative_wrt_strain_rate = temperature * stm.value,
         };
       }
@@ -177,8 +203,8 @@ namespace Mat
           const EvaluationContext<3>& context, int gp, int eleGID) = 0;
 
       /*!
-       * Evaluate heat sources in addition to the thermoelastic heating, e.g., plastic dissipation.
-       * The default implementation returns zero values.
+       * Evaluate the internal dissipation and its derivatives, see \ref InternalDissipation. The
+       * default implementation returns zero values.
        *
        * @param temperature current temperature
        * @param deformation_state current deformation state
@@ -186,7 +212,7 @@ namespace Mat
        * @param gp Gauss-point index
        * @param eleGID global element id
        */
-      [[nodiscard]] virtual AdditionalHeatSource evaluate_additional_heat_source(
+      [[nodiscard]] virtual InternalDissipation evaluate_internal_dissipation(
           const double temperature, const DeformationState& deformation_state,
           const EvaluationContext<3>& context, const int gp, const int eleGID)
       {

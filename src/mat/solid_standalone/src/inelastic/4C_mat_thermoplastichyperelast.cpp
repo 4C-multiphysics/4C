@@ -366,19 +366,26 @@ Mat::StressTemperatureModulus Mat::ThermoPlasticHyperElast::evaluate_stress_temp
   return stress_temperature_modulus;
 }
 
-Mat::AdditionalHeatSource Mat::ThermoPlasticHyperElast::evaluate_additional_heat_source(
+Mat::InternalDissipation Mat::ThermoPlasticHyperElast::evaluate_internal_dissipation(
     const double temperature, const DeformationState& deformation_state,
     const EvaluationContext<3>& context, const int gp, const int eleGID)
 {
-  AdditionalHeatSource source;
-  source.value = temperature * thrplheat_->at(gp) + mechdiss_->at(gp);
-  source.derivative_wrt_temperature =
-      thrplheat_->at(gp) + temperature * thrplheat_k_tt_->at(gp) + mechdiss_k_tt_->at(gp);
-  source.derivative_wrt_strain =
-      temperature * Core::LinAlg::make_symmetric_tensor_from_stress_like_voigt_matrix(
-                        thrplheat_k_td_->at(gp)) +
+  InternalDissipation D_int;
+  auto& partial_D_int_partial_T = D_int.partial_derivative_wrt_temperature;
+
+  D_int.value = mechdiss_->at(gp);
+  D_int.derivative_wrt_temperature = mechdiss_k_tt_->at(gp);
+  D_int.derivative_wrt_strain =
       Core::LinAlg::make_symmetric_tensor_from_stress_like_voigt_matrix(mechdiss_k_td_->at(gp));
-  return source;
+
+  // the thermoplastic heating term is -pD_int/pT
+  partial_D_int_partial_T.value = -thrplheat_->at(gp);
+  partial_D_int_partial_T.derivative_wrt_temperature = -thrplheat_k_tt_->at(gp);
+  partial_D_int_partial_T.derivative_wrt_strain =
+      -1.0 *
+      Core::LinAlg::make_symmetric_tensor_from_stress_like_voigt_matrix(thrplheat_k_td_->at(gp));
+
+  return D_int;
 }
 
 /*----------------------------------------------------------------------*
@@ -823,7 +830,7 @@ void Mat::ThermoPlasticHyperElast::evaluate(const Core::LinAlg::Tensor<double, 3
       // thrplheat_ = dkappa/dT . sqrt(2/3) . Dgamma/Dt
       thrplheat_->at(gp) = dkappa_dT * sqrt(2.0 / 3.0) * Dgamma / dt;
       // H_p = T . thrplheat_
-      // be aware: multiplication with T is done in evaluate_additional_heat_source()
+      // be aware: multiplication with T is done in Trait::ThermoSolid
 
       // ----------------------------------------------- dH_p/dT for k_TT
 
@@ -833,7 +840,7 @@ void Mat::ThermoPlasticHyperElast::evaluate(const Core::LinAlg::Tensor<double, 3
       //                        + dkappa/dT . dastrain^p'/dT ]
       //
       //       = [ thrplheat_ + T . thrplheat_kTT_ ] . N_T
-      // be aware: multiplication with T is done in evaluate_additional_heat_source()
+      // be aware: multiplication with T is done in Trait::ThermoSolid
       thrplheat_k_tt_->at(gp) =
           (ddkappa_dTT * sqrt(2.0 / 3.0) * Dgamma + dkappa_dT * sqrt(2.0 / 3.0) * dDgamma_dT) / dt;
 
@@ -849,7 +856,7 @@ void Mat::ThermoPlasticHyperElast::evaluate(const Core::LinAlg::Tensor<double, 3
       //
       // dH_p/dE = [ dkappa_dTdastrain . (2/3) . dDgamma + dkappa/dT. sqrt{2/3} ]
       //           . 1/Dt . dDgamma/dE
-      // be aware: multiplication with T is done in evaluate_additional_heat_source() and with
+      // be aware: multiplication with T is done in Trait::ThermoSolid and with
       //           dE/dd in the thermo element
       double fac_thrpl_kTd =
           (dkappa_dTdastrain * (2.0 / 3.0) * Dgamma + dkappa_dT * sqrt(2.0 / 3.0)) / dt;

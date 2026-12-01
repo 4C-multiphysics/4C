@@ -479,7 +479,7 @@ namespace Mat
         const DeformationState& deformation_state, const EvaluationContext<3>& context,
         const int gp, const int eleGID) override;
 
-    [[nodiscard]] AdditionalHeatSource evaluate_additional_heat_source(const double temperature,
+    [[nodiscard]] InternalDissipation evaluate_internal_dissipation(const double temperature,
         const DeformationState& deformation_state, const EvaluationContext<3>& context,
         const int gp, const int eleGID) override;
 
