@@ -134,8 +134,6 @@ namespace
         dof_per_ele, MPI_COMM_WORLD, global_dof_per_ele, first_global_dof_of_ele);
     assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
 
-    TerminalUnits::create_evaluators(terminal_units);
-
     auto global_ele_ids_per_node = create_global_ele_ids_per_node(discretization, MPI_COMM_WORLD);
 
     BoundaryConditions::BoundaryConditionContainer boundary_conditions;

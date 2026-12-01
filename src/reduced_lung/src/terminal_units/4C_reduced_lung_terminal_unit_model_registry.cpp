@@ -81,34 +81,17 @@ namespace ReducedLung
     }
 
     /**
-     * Add one element to the selected terminal-unit model block and append model parameters.
+     * Add one element to the selected terminal-unit model block.
      */
     template <typename RheologicalModel, typename ElasticityModel, typename RecruitmentModel>
     void add_terminal_unit_element(TerminalUnits::TerminalUnitContainer& terminal_units,
-        const int global_element_id, const int local_element_id,
-        const ReducedLungParameters& parameters)
+        const int global_element_id, const int local_element_id)
     {
       auto& model = register_or_access_terminal_unit_model<RheologicalModel, ElasticityModel,
           RecruitmentModel>(terminal_units);
 
       model.data.global_element_id.push_back(global_element_id);
       model.data.local_element_id.push_back(local_element_id);
-
-      const double v0 = parameters.lung_tree.terminal_units.v0.at(global_element_id, "v0");
-      TerminalUnits::Recruitment::append_model_parameters(model.recruitment_model,
-          global_element_id, v0, parameters.lung_tree.terminal_units.recruitment_model);
-      const size_t element_index = model.data.number_of_elements() - 1;
-      const double initial_volume =
-          TerminalUnits::Recruitment::reference_volume_n(model.recruitment_model, element_index);
-      model.data.volume_v.push_back(initial_volume);
-      // Initial value of the cache the internal state updater recomputes on every dof change.
-      model.data.reference_volume_context.push_back(
-          TerminalUnits::make_reference_volume_context(initial_volume, 0.0));
-
-      TerminalUnits::Rheology::append_model_parameters(model.rheological_model, global_element_id,
-          parameters.lung_tree.terminal_units.rheological_model);
-      TerminalUnits::Elasticity::append_model_parameters(model.elasticity_model, global_element_id,
-          parameters.lung_tree.terminal_units.elasticity_model);
     }
 
     /**
@@ -130,7 +113,7 @@ namespace ReducedLung
                     rheological_model_type, elasticity_model_type, recruitment_model_type},
                 [rheological_model_type, elasticity_model_type, recruitment_model_type](
                     TerminalUnits::TerminalUnitContainer& terminal_units, int global_element_id,
-                    int local_element_id, const ReducedLungParameters& parameters)
+                    int local_element_id)
                 {
                   TerminalUnits::Rheology::dispatch_rheological_model_type(rheological_model_type,
                       [&]<typename RheologicalModel>()
@@ -144,8 +127,8 @@ namespace ReducedLung
                                   [&]<typename RecruitmentModel>()
                                   {
                                     add_terminal_unit_element<RheologicalModel, ElasticityModel,
-                                        RecruitmentModel>(terminal_units, global_element_id,
-                                        local_element_id, parameters);
+                                        RecruitmentModel>(
+                                        terminal_units, global_element_id, local_element_id);
                                   });
                             });
                       });
@@ -175,9 +158,8 @@ namespace ReducedLung
   namespace TerminalUnits::ModelRegistry
   {
     void add_terminal_unit_with_model_selection(TerminalUnitContainer& terminal_units,
-        int global_element_id, int local_element_id, const ReducedLungParameters& parameters,
-        RheologicalModelType rheological_model_type, ElasticityModelType elasticity_model_type,
-        RecruitmentModelType recruitment_model_type)
+        int global_element_id, int local_element_id, RheologicalModelType rheological_model_type,
+        ElasticityModelType elasticity_model_type, RecruitmentModelType recruitment_model_type)
     {
       const TerminalUnitModelKey key{
           rheological_model_type, elasticity_model_type, recruitment_model_type};
@@ -193,7 +175,7 @@ namespace ReducedLung
             TerminalUnits::Recruitment::pressure_law_name(recruitment_model_type));
       }
 
-      factory_it->second(terminal_units, global_element_id, local_element_id, parameters);
+      factory_it->second(terminal_units, global_element_id, local_element_id);
     }
   }  // namespace TerminalUnits::ModelRegistry
 }  // namespace ReducedLung

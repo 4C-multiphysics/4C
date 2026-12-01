@@ -97,55 +97,64 @@ namespace ReducedLung::TerminalUnits::Rheology
     FOUR_C_THROW("Unknown rheological model type enum value.");
   }
 
-  /**
-   * @brief Build residual evaluator callback for the concrete rheology variant.
+  /*
+   * The rheological model owns the terminal-unit equation
+   *   p1 - p2 - p_el(V, v0) - (viscous terms) = 0,
+   * the elasticity model supplies p_el and its derivatives. All functions act on one model block.
    */
-  ResidualEvaluator make_residual_evaluator(
-      RheologicalModel& rheological_model, Elasticity::ElasticPressureEvaluator pressure_evaluator);
 
   /**
-   * @brief Build Jacobian evaluator callback for the concrete rheology variant.
+   * @brief Write the terminal-unit residuals of the block into @p residual.
    */
-  JacobianEvaluator make_jacobian_evaluator(RheologicalModel& rheological_model,
-      Elasticity::ElasticPressurePartialsEvaluator elastic_pressure_partials_evaluator);
+  void evaluate_residual(const RheologicalModel& rheological_model,
+      ElasticityModel& elasticity_model, const TerminalUnitData& data,
+      Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build static structured tree-linearization row-pattern evaluator.
+   * @brief Assemble the terminal-unit rows of the sparse Jacobian. Inserts the rows into an
+   * unfilled matrix and replaces their values afterwards.
+   */
+  void evaluate_jacobian(const RheologicalModel& rheological_model,
+      ElasticityModel& elasticity_model, const TerminalUnitData& data,
+      Core::LinAlg::SparseMatrix& jacobian,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Insert the fixed p1, p2, and q row pattern of the terminal-unit equations into the tree
+   * solver once. The pattern is the same for all rheological models.
    *
-   * The callback appends the terminal-unit p1, p2, and q entries once so dynamic assembly can
-   * replace their values without changing the row pattern.
+   * evaluate_tree_linearization() replaces the values without changing the pattern.
    */
-  StaticTreeLinearizationEvaluator make_static_tree_linearization_evaluator(
-      RheologicalModel& rheological_model);
+  void initialize_tree_linearization(const TerminalUnitData& data, TreeLinearSolver& target);
 
   /**
-   * @brief Build dynamic structured tree-linearization evaluator for the concrete rheology variant.
+   * @brief Write the p1, p2, and q coefficients of the terminal-unit rows into the tree solver.
    *
-   * The callback combines elastic-pressure partials, recruitment derivatives, and rheology terms
-   * before writing p1, p2, and q coefficients through TreeLinearSolver.
+   * Coupled recruitment makes the pressure coefficients state-dependent as well as the q one.
    */
-  TreeLinearizationEvaluator make_tree_linearization_evaluator(RheologicalModel& rheological_model,
-      Elasticity::ElasticPressurePartialsEvaluator elastic_pressure_partials_evaluator);
+  void evaluate_tree_linearization(const RheologicalModel& rheological_model,
+      ElasticityModel& elasticity_model, const TerminalUnitData& data, AssemblyScratch& scratch,
+      TreeLinearSolver& target, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      double dt);
 
   /**
-   * @brief Build internal-state updater callback for the concrete rheology variant.
+   * @brief Advance the rheology history to the accepted solution of the time step @p dt.
    */
-  InternalStateUpdater make_internal_state_updater(RheologicalModel& rheological_model);
+  void end_of_timestep(RheologicalModel& rheological_model, const TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build end-of-timestep callback for the concrete rheology variant.
+   * @brief Append the runtime output of the rheological model.
    */
-  EndOfTimestepRoutine make_end_of_timestep_routine(RheologicalModel& rheological_model);
+  void append_output(const RheologicalModel& rheological_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
-   * @brief Build output evaluator callback for the concrete rheology variant.
+   * @brief Read the parameters of all elements of the block from the input and initialize the
+   * history.
    */
-  OutputEvaluator make_output_evaluator(RheologicalModel& rheological_model);
-
-  /**
-   * @brief Append element parameters and initialize internal vectors for a concrete rheology model.
-   */
-  void append_model_parameters(RheologicalModel& rheological_model, int global_element_id,
+  void initialize(RheologicalModel& rheological_model, const TerminalUnitData& data,
       const ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel& parameters);
 }  // namespace ReducedLung::TerminalUnits::Rheology
 

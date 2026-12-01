@@ -13,8 +13,8 @@
 #include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_reduced_lung_input.hpp"
+#include "4C_reduced_lung_tree_coefficient_slots.hpp"
 
-#include <functional>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -94,46 +94,16 @@ namespace ReducedLung::TerminalUnits
     [[nodiscard]] size_t number_of_elements() const { return global_element_id.size(); }
   };
 
-  ///< Callback type for residual block assembly.
-  using ResidualEvaluator = std::function<void(TerminalUnitData& model_data,
-      Core::LinAlg::Vector<double>& target_vector,
-      const Core::LinAlg::Vector<double>& locally_relevant_dof_vector, double time_step_size_dt)>;
-
-  ///< Callback type for Jacobian block assembly.
-  using JacobianEvaluator = std::function<void(TerminalUnitData& model_data,
-      Core::LinAlg::SparseMatrix& target_matrix,
-      const Core::LinAlg::Vector<double>& locally_relevant_dof_vector, double time_step_size_dt)>;
-
   /**
-   * @brief Callback type for state-dependent structured tree coefficient assembly.
-   *
-   * Implementations write directly to a TreeLinearSolver coefficient target.
+   * @brief Storage locations of the state-dependent p1, p2, and q coefficients of one block in the
+   * structured tree solver. Bound to the first solver they are used with.
    */
-  using TreeLinearizationEvaluator = std::function<void(TerminalUnitData& model_data,
-      TreeLinearSolver& target, const Core::LinAlg::Vector<double>& locally_relevant_dof_vector,
-      double time_step_size_dt)>;
-
-  /**
-   * @brief Callback type for one-time structured tree coefficient pattern assembly.
-   *
-   * Static callbacks append the coefficient pattern and placeholders that are replaced by
-   * TreeLinearizationEvaluator during Newton iterations.
-   */
-  using StaticTreeLinearizationEvaluator =
-      std::function<void(TerminalUnitData& model_data, TreeLinearSolver& target)>;
-
-  ///< Callback type for nonlinear-iteration internal state synchronization.
-  using InternalStateUpdater = std::function<void(TerminalUnitData& model_data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dof_vector, double time_step_size_dt)>;
-
-  ///< Callback type for end-of-timestep history updates.
-  using EndOfTimestepRoutine = std::function<void(TerminalUnitData& model_data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dof_vector, double time_step_size_dt)>;
-
-  ///< Callback type for collecting additional runtime output.
-  using OutputEvaluator = std::function<void(const TerminalUnitData& model_data,
-      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)>;
-
+  struct AssemblyScratch
+  {
+    TreeCoefficientSlots p1;
+    TreeCoefficientSlots p2;
+    TreeCoefficientSlots q;
+  };
 }  // namespace ReducedLung::TerminalUnits
 
 FOUR_C_NAMESPACE_CLOSE

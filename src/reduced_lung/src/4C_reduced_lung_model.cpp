@@ -189,8 +189,6 @@ namespace ReducedLung
 
       create_global_dof_maps(dof_per_ele_, comm_, global_dof_per_ele_, first_global_dof_of_ele_);
       assign_global_dof_ids_to_models(first_global_dof_of_ele_, airways_, terminal_units_);
-
-      TerminalUnits::create_evaluators(terminal_units_);
     }
 
     /**

@@ -159,42 +159,42 @@ namespace ReducedLung::TerminalUnits::Recruitment
       const RecruitmentModel& recruitment_model, size_t element_index);
 
   /**
-   * @brief Build internal-state updater callback for the concrete recruitment variant.
+   * @brief Refresh TerminalUnitData::reference_volume_context of all elements in one model block.
    *
-   * The returned callback refreshes TerminalUnitData::reference_volume_context of all elements in
-   * one model block, so that elasticity and rheology can consume the reference volume without
-   * knowing which recruitment law produced it. Everything reading the reference volume runs after
-   * it. Under the frozen linearization the reference volume stays at the last converged value and
-   * the derivatives vanish; under the coupled one it follows the recruitment law within the Newton
-   * step, exactly as the end-of-timestep routine will advance it. Blocks without a recruitment law
-   * report their constant reference volume.
+   * Elasticity and rheology consume the reference volume without knowing which recruitment law
+   * produced it, so everything reading it runs after this. Under the frozen linearization the
+   * reference volume stays at the last converged value and the derivatives vanish; under the
+   * coupled one it follows the recruitment law within the Newton step, exactly as end_of_timestep()
+   * will advance it. Blocks without a recruitment law report their constant reference volume.
    */
-  InternalStateUpdater make_internal_state_updater(const RecruitmentModel& recruitment_model);
+  void update_internal_state(const RecruitmentModel& recruitment_model, TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build end-of-timestep callback for the concrete recruitment variant.
-   *
-   * The returned callback advances reference volume and hysteresis branch of all elements in one
-   * model block by one time step. Blocks without a recruitment law have no state to advance.
+   * @brief Advance reference volume and hysteresis branch of all elements in one model block by
+   * one time step. Blocks without a recruitment law have no state to advance.
    */
-  EndOfTimestepRoutine make_end_of_timestep_routine(RecruitmentModel& recruitment_model);
+  void end_of_timestep(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Append element parameters and initialize the recruitment state vectors.
-   *
-   * @p v0 is the reference volume at simulation start: the constant reference volume without a
-   * recruitment law, the initial reference volume state with one.
-   */
-  void append_model_parameters(RecruitmentModel& recruitment_model, int global_element_id,
-      double v0,
-      const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters);
-
-  /**
-   * @brief Build output evaluator callback for the concrete recruitment variant.
+   * @brief Append the runtime output of the recruitment model.
    *
    * Blocks without a recruitment law contribute no output fields.
    */
-  OutputEvaluator make_output_evaluator(const RecruitmentModel& recruitment_model);
+  void append_output(const RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
+
+  /**
+   * @brief Read and check the parameters of all elements of the block and initialize the
+   * recruitment state.
+   *
+   * @p v0 holds the reference volume of each element at simulation start: the constant reference
+   * volume without a recruitment law, the initial reference volume state with one.
+   */
+  void initialize(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      const std::vector<double>& v0,
+      const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters);
 }  // namespace ReducedLung::TerminalUnits::Recruitment
 
 FOUR_C_NAMESPACE_CLOSE

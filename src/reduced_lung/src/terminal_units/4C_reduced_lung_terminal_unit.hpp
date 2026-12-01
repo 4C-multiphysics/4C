@@ -23,7 +23,8 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung::TerminalUnits
 {
   /**
-   * @brief One terminal-unit model block (data + selected constitutive pair + evaluator callbacks).
+   * @brief One terminal-unit model block: the elements sharing a rheological, an elasticity, and a
+   * recruitment model.
    */
   struct TerminalUnitModel
   {
@@ -31,15 +32,7 @@ namespace ReducedLung::TerminalUnits
     RheologicalModel rheological_model;
     ElasticityModel elasticity_model;
     RecruitmentModel recruitment_model;
-    ResidualEvaluator residual_evaluator;
-    JacobianEvaluator jacobian_evaluator;
-    StaticTreeLinearizationEvaluator
-        static_tree_linearization_evaluator;  ///< One-time structured coefficient pattern callback.
-    TreeLinearizationEvaluator
-        tree_linearization_evaluator;  ///< Dynamic structured coefficient refresh callback.
-    InternalStateUpdater internal_state_updater;
-    EndOfTimestepRoutine end_of_timestep_routine;
-    OutputEvaluator output_evaluator;
+    AssemblyScratch scratch;
   };
 
   /**
@@ -49,6 +42,52 @@ namespace ReducedLung::TerminalUnits
   {
     std::vector<TerminalUnitModel> models;
   };
+
+  /**
+   * @brief Read the model parameters of all blocks from the input and initialize their state.
+   *
+   * Called once after all elements have been added to their blocks. Seeds the gas volume of each
+   * element with its initial reference volume.
+   */
+  void initialize_models(TerminalUnitContainer& terminal_units,
+      const ReducedLungParameters::LungTree::TerminalUnits& parameters);
+
+  /*
+   * Evaluation of one model block. The container functions below loop over all blocks.
+   */
+
+  /**
+   * @brief Write the residuals of the block @p model into @p residual.
+   */
+  void evaluate_residual(TerminalUnitModel& model, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Assemble the Jacobian rows of the block @p model.
+   */
+  void evaluate_jacobian(TerminalUnitModel& model, Core::LinAlg::SparseMatrix& jacobian,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Bring the block @p model in sync with the current dofs.
+   *
+   * Assembly reads the reference volume from TerminalUnitData::reference_volume_context, so the
+   * solver calls this whenever the dofs change, before any assembler.
+   */
+  void update_internal_state(TerminalUnitModel& model,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Advance volume and model history of the block @p model to the accepted solution.
+   */
+  void end_of_timestep(TerminalUnitModel& model,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Append the runtime output of the block @p model.
+   */
+  void append_output(const TerminalUnitModel& model, RuntimeOutputCollector& collector,
+      ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
    * @brief Assemble terminal-unit residual contributions for all local model blocks.
@@ -75,19 +114,11 @@ namespace ReducedLung::TerminalUnits
   /**
    * @brief Update dynamic terminal-unit structured tree-linearization coefficients.
    *
-   * Replaces all three coefficients in the row pattern. Coupled recruitment makes the pressure
-   * coefficients state-dependent as well as the q coefficient.
+   * Replaces all three coefficients in the row pattern created by
+   * update_static_tree_linearization().
    */
   void update_tree_linearization(TreeLinearSolver& target, TerminalUnitContainer& terminal_units,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
-
-  /**
-   * @brief Build residual/Jacobian/state callback objects for all model blocks.
-   *
-   * This routine composes elasticity and rheology module callbacks into executable evaluator
-   * functions stored in each @ref TerminalUnitModel.
-   */
-  void create_evaluators(TerminalUnitContainer& terminal_units);
 
   /**
    * @brief Assign local row ids for terminal-unit equations.

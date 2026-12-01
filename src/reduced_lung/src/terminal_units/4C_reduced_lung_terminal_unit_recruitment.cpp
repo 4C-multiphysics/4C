@@ -191,53 +191,121 @@ namespace ReducedLung::TerminalUnits::Recruitment
           global_element_id);
     }
 
-    /**
-     * Append one element to the linear-pressure recruitment block.
-     */
-    void append_linear_pressure_parameters(LinearPressureRecruitment& recruitment_model,
-        const int global_element_id, const double v0,
+    void update_state(const NoRecruitment& model, TerminalUnitData& data,
+        const Core::LinAlg::Vector<double>& /*locally_relevant_dofs*/, double /*dt*/)
+    {
+      for (size_t i = 0; i < data.number_of_elements(); ++i)
+      {
+        data.reference_volume_context[i] = make_reference_volume_context(model.v0[i], 0.0);
+      }
+    }
+
+    void update_state(const LinearPressureRecruitment& model, TerminalUnitData& data,
+        const Core::LinAlg::Vector<double>& locally_relevant_dofs, const double dt)
+    {
+      for (size_t i = 0; i < data.number_of_elements(); ++i)
+      {
+        data.reference_volume_context[i] =
+            evaluate_reference_volume_context(data, model, locally_relevant_dofs, i, dt);
+      }
+    }
+
+    void advance_history(NoRecruitment& /*model*/, const TerminalUnitData& /*data*/,
+        const Core::LinAlg::Vector<double>& /*locally_relevant_dofs*/, double /*dt*/)
+    {
+      // The reference volume is constant; there is no state to advance.
+    }
+
+    void advance_history(LinearPressureRecruitment& model, const TerminalUnitData& data,
+        const Core::LinAlg::Vector<double>& locally_relevant_dofs, const double dt)
+    {
+      for (size_t i = 0; i < data.number_of_elements(); ++i)
+      {
+        TargetContext target;
+        // The state advance always follows the coupled law; the linearization mode only decides
+        // whether Newton is told about the pressure dependence on the way there.
+        const double v0_next =
+            evaluate_recruitment_law(data, model, locally_relevant_dofs, i, dt, target).v0_eff;
+
+        // The law reads the state of the last converged step, so overwrite it afterwards.
+        model.v0_target[i] = target.v0_target;
+        model.pressure_law.active_path_n[i] = maybe_switch_path(model.pressure_law.active_path_n[i],
+            v0_next, model.pressure_law.v0_min[i], model.pressure_law.v0_max[i],
+            model.pressure_law.epsilon_v0_switch[i]);
+        model.v0_n[i] = v0_next;
+      }
+    }
+
+    void output(const NoRecruitment& /*model*/, const TerminalUnitData& /*data*/,
+        RuntimeOutputCollector& /*collector*/, ReducedLungParameters::OutputVerbosity /*verbosity*/)
+    {
+    }
+
+    void output(const LinearPressureRecruitment& model, const TerminalUnitData& data,
+        RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)
+    {
+      if (verbosity < ReducedLungParameters::OutputVerbosity::high) return;
+
+      auto& v0_target = collector.get_or_create_vector("v0_target");
+      for (size_t i = 0; i < data.number_of_elements(); ++i)
+      {
+        v0_target.replace_local_value(data.local_element_id[i], model.v0_target[i]);
+      }
+    }
+
+    void initialize_model(NoRecruitment& model, const TerminalUnitData& data,
+        const std::vector<double>& v0,
         const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters)
     {
-      const TimeLawType time_law_type =
-          parameters.time_law_type.at(global_element_id, "time_law_type");
-      const double v0_min = parameters.linear_pressure.v0_min.at(global_element_id, "v0_min");
-      const double v0_max = parameters.linear_pressure.v0_max.at(global_element_id, "v0_max");
-      const double p_closing_min =
-          parameters.linear_pressure.p_closing_min.at(global_element_id, "p_closing_min");
-      const double p_opening_min =
-          parameters.linear_pressure.p_opening_min.at(global_element_id, "p_opening_min");
-      const double delta_p_minmax =
-          parameters.linear_pressure.delta_p_minmax.at(global_element_id, "delta_p_minmax");
-      const double epsilon_v0_switch =
-          parameters.linear_pressure.epsilon_v0_switch.at(global_element_id, "epsilon_v0_switch");
-      const double tau = time_law_type == TimeLawType::ExponentialRelaxation
-                             ? parameters.exponential_relaxation.tau.at(global_element_id, "tau")
-                             : 0.0;
+      for (const int global_element_id : data.global_element_id)
+      {
+        if (parameters.time_law_type.at(global_element_id, "time_law_type") != TimeLawType::None)
+        {
+          FOUR_C_THROW("Terminal unit {}: recruitment time law requires an active pressure law.",
+              global_element_id);
+        }
+      }
+      model.v0 = v0;
+    }
 
-      validate_linear_pressure_parameters(time_law_type, v0_min, v0_max, v0, p_closing_min,
-          p_opening_min, delta_p_minmax, epsilon_v0_switch, tau, global_element_id);
+    void initialize_model(LinearPressureRecruitment& model, const TerminalUnitData& data,
+        const std::vector<double>& v0,
+        const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters)
+    {
+      const auto& ids = data.global_element_id;
+      const auto& linear_pressure = parameters.linear_pressure;
+      auto& pressure_law = model.pressure_law;
+      model.time_law.type = gather(parameters.time_law_type, ids, "time_law_type");
+      model.reference_volume_linearization =
+          gather(parameters.reference_volume_linearization, ids, "reference_volume_linearization");
+      pressure_law.active_path_n = gather(linear_pressure.initial_path, ids, "initial_path");
+      pressure_law.v0_min = gather(linear_pressure.v0_min, ids, "v0_min");
+      pressure_law.v0_max = gather(linear_pressure.v0_max, ids, "v0_max");
+      pressure_law.p_closing_min = gather(linear_pressure.p_closing_min, ids, "p_closing_min");
+      pressure_law.p_opening_min = gather(linear_pressure.p_opening_min, ids, "p_opening_min");
+      pressure_law.delta_p_minmax = gather(linear_pressure.delta_p_minmax, ids, "delta_p_minmax");
+      pressure_law.epsilon_v0_switch =
+          gather(linear_pressure.epsilon_v0_switch, ids, "epsilon_v0_switch");
 
-      recruitment_model.time_law.type.push_back(time_law_type);
-      recruitment_model.time_law.tau.push_back(tau);
-      recruitment_model.reference_volume_linearization.push_back(
-          parameters.reference_volume_linearization.at(
-              global_element_id, "reference_volume_linearization"));
-      recruitment_model.pressure_law.active_path_n.push_back(
-          parameters.linear_pressure.initial_path.at(global_element_id, "initial_path"));
-      recruitment_model.pressure_law.v0_min.push_back(v0_min);
-      recruitment_model.pressure_law.v0_max.push_back(v0_max);
-      recruitment_model.pressure_law.p_closing_min.push_back(p_closing_min);
-      recruitment_model.pressure_law.p_opening_min.push_back(p_opening_min);
-      recruitment_model.pressure_law.delta_p_minmax.push_back(delta_p_minmax);
-      recruitment_model.pressure_law.epsilon_v0_switch.push_back(epsilon_v0_switch);
-      recruitment_model.v0_n.push_back(v0);
-      recruitment_model.v0_target.push_back(v0);
+      // tau is only required for elements on the exponential relaxation time law.
+      model.time_law.tau.assign(ids.size(), 0.0);
+      for (size_t i = 0; i < ids.size(); ++i)
+      {
+        if (model.time_law.type[i] == TimeLawType::ExponentialRelaxation)
+        {
+          model.time_law.tau[i] = parameters.exponential_relaxation.tau.at(ids[i], "tau");
+        }
+        validate_linear_pressure_parameters(model.time_law.type[i], pressure_law.v0_min[i],
+            pressure_law.v0_max[i], v0[i], pressure_law.p_closing_min[i],
+            pressure_law.p_opening_min[i], pressure_law.delta_p_minmax[i],
+            pressure_law.epsilon_v0_switch[i], model.time_law.tau[i], ids[i]);
+      }
+
+      model.v0_n = v0;
+      model.v0_target = v0;
     }
   }  // namespace
 
-  /**
-   * Resolve the reference volume of one element at the last converged time step.
-   */
   double reference_volume_n(const RecruitmentModel& recruitment_model, const size_t element_index)
   {
     return std::visit(
@@ -248,174 +316,41 @@ namespace ReducedLung::TerminalUnits::Recruitment
           {
             return model.v0[element_index];
           }
-          else if constexpr (std::is_same_v<ModelType, LinearPressureRecruitment>)
+          else
           {
             return model.v0_n[element_index];
           }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit recruitment model.");
-          }
         },
         recruitment_model);
   }
 
-  /**
-   * Resolve variant-based nonlinear-state updater.
-   */
-  InternalStateUpdater make_internal_state_updater(const RecruitmentModel& recruitment_model)
+  void update_internal_state(const RecruitmentModel& recruitment_model, TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, const double dt)
   {
-    return std::visit(
-        [&](const auto& model) -> InternalStateUpdater
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, NoRecruitment>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& /*locally_relevant_dofs*/, double /*dt*/)
-            {
-              for (size_t i = 0; i < data.number_of_elements(); ++i)
-              {
-                data.reference_volume_context[i] = make_reference_volume_context(model.v0[i], 0.0);
-              }
-            };
-          }
-          else if constexpr (std::is_same_v<ModelType, LinearPressureRecruitment>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& locally_relevant_dofs, const double dt)
-            {
-              for (size_t i = 0; i < data.number_of_elements(); ++i)
-              {
-                data.reference_volume_context[i] =
-                    evaluate_reference_volume_context(data, model, locally_relevant_dofs, i, dt);
-              }
-            };
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit recruitment model.");
-          }
-        },
+    std::visit([&](const auto& model) { update_state(model, data, locally_relevant_dofs, dt); },
         recruitment_model);
   }
 
-  /**
-   * Resolve variant-based end-of-step recruitment state advance.
-   */
-  EndOfTimestepRoutine make_end_of_timestep_routine(RecruitmentModel& recruitment_model)
+  void end_of_timestep(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, const double dt)
   {
-    return std::visit(
-        [&](auto& model) -> EndOfTimestepRoutine
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, NoRecruitment>)
-          {
-            // The reference volume is constant; there is no state to advance.
-            return [](TerminalUnitData& /*data*/,
-                       const Core::LinAlg::Vector<double>& /*locally_relevant_dofs*/,
-                       double /*dt*/) {};
-          }
-          else if constexpr (std::is_same_v<ModelType, LinearPressureRecruitment>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& locally_relevant_dofs, const double dt)
-            {
-              for (size_t i = 0; i < data.number_of_elements(); ++i)
-              {
-                TargetContext target;
-                // The state advance always follows the coupled law; the linearization mode only
-                // decides whether Newton is told about the pressure dependence on the way there.
-                const double v0_next =
-                    evaluate_recruitment_law(data, model, locally_relevant_dofs, i, dt, target)
-                        .v0_eff;
-
-                // The law reads the state of the last converged step, so overwrite it afterwards.
-                model.v0_target[i] = target.v0_target;
-                model.pressure_law.active_path_n[i] = maybe_switch_path(
-                    model.pressure_law.active_path_n[i], v0_next, model.pressure_law.v0_min[i],
-                    model.pressure_law.v0_max[i], model.pressure_law.epsilon_v0_switch[i]);
-                model.v0_n[i] = v0_next;
-              }
-            };
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit recruitment model.");
-          }
-        },
+    std::visit([&](auto& model) { advance_history(model, data, locally_relevant_dofs, dt); },
         recruitment_model);
   }
 
-  /**
-   * Append input parameters and initialize the recruitment state vectors.
-   */
-  void append_model_parameters(RecruitmentModel& recruitment_model, const int global_element_id,
-      const double v0,
+  void append_output(const RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)
+  {
+    std::visit(
+        [&](const auto& model) { output(model, data, collector, verbosity); }, recruitment_model);
+  }
+
+  void initialize(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      const std::vector<double>& v0,
       const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters)
   {
     std::visit(
-        [&](auto& model)
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, NoRecruitment>)
-          {
-            if (parameters.time_law_type.at(global_element_id, "time_law_type") !=
-                TimeLawType::None)
-            {
-              FOUR_C_THROW(
-                  "Terminal unit {}: recruitment time law requires an active pressure law.",
-                  global_element_id);
-            }
-            model.v0.push_back(v0);
-          }
-          else if constexpr (std::is_same_v<ModelType, LinearPressureRecruitment>)
-          {
-            append_linear_pressure_parameters(model, global_element_id, v0, parameters);
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit recruitment model.");
-          }
-        },
-        recruitment_model);
-  }
-
-  /**
-   * Resolve variant-based output evaluator.
-   */
-  OutputEvaluator make_output_evaluator(const RecruitmentModel& recruitment_model)
-  {
-    return std::visit(
-        [&](const auto& model) -> OutputEvaluator
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, NoRecruitment>)
-          {
-            return [](const TerminalUnitData&, RuntimeOutputCollector&,
-                       ReducedLungParameters::OutputVerbosity) {};
-          }
-          else if constexpr (std::is_same_v<ModelType, LinearPressureRecruitment>)
-          {
-            return [&model](const TerminalUnitData& data, RuntimeOutputCollector& collector,
-                       ReducedLungParameters::OutputVerbosity verbosity)
-            {
-              if (verbosity < ReducedLungParameters::OutputVerbosity::high) return;
-
-              auto& v0_target = collector.get_or_create_vector("v0_target");
-
-              for (size_t i = 0; i < data.number_of_elements(); ++i)
-              {
-                v0_target.replace_local_value(data.local_element_id[i], model.v0_target[i]);
-              }
-            };
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit recruitment model.");
-          }
-        },
-        recruitment_model);
+        [&](auto& model) { initialize_model(model, data, v0, parameters); }, recruitment_model);
   }
 }  // namespace ReducedLung::TerminalUnits::Recruitment
 

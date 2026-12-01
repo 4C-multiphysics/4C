@@ -41,8 +41,8 @@ namespace ReducedLung::TerminalUnits::ModelRegistry
   /**
    * @brief Factory callback that appends one terminal-unit element to the proper model block.
    */
-  using TerminalUnitFactory = std::function<void(TerminalUnitContainer& terminal_units,
-      int global_element_id, int local_element_id, const ReducedLungParameters& parameters)>;
+  using TerminalUnitFactory = std::function<void(
+      TerminalUnitContainer& terminal_units, int global_element_id, int local_element_id)>;
 
   /**
    * @brief Composite registry key: (rheology type, elasticity type, recruitment type).
@@ -58,18 +58,19 @@ namespace ReducedLung::TerminalUnits::ModelRegistry
   /**
    * @brief Add a terminal-unit element by resolving the requested model key in the registry.
    *
+   * Only sorts the element into its model block; TerminalUnits::initialize_models() reads the
+   * model parameters once all elements are added.
+   *
    * @param terminal_units Container of terminal-unit model blocks.
    * @param global_element_id Global element id.
    * @param local_element_id Local element id in element row map.
-   * @param parameters Reduced-lung input parameters.
    * @param rheological_model_type Selected rheology model type.
    * @param elasticity_model_type Selected elasticity model type.
    * @param recruitment_model_type Selected recruitment model type.
    */
   void add_terminal_unit_with_model_selection(TerminalUnitContainer& terminal_units,
-      int global_element_id, int local_element_id, const ReducedLungParameters& parameters,
-      RheologicalModelType rheological_model_type, ElasticityModelType elasticity_model_type,
-      RecruitmentModelType recruitment_model_type);
+      int global_element_id, int local_element_id, RheologicalModelType rheological_model_type,
+      ElasticityModelType elasticity_model_type, RecruitmentModelType recruitment_model_type);
 }  // namespace ReducedLung::TerminalUnits::ModelRegistry
 
 FOUR_C_NAMESPACE_CLOSE

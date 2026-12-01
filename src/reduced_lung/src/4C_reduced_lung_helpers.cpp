@@ -485,8 +485,8 @@ namespace ReducedLung
                 global_element_id, "pressure_law_type");
 
         TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units,
-            global_element_id, local_element_id, parameters, rheological_model_name,
-            elasticity_model_name, recruitment_model_type);
+            global_element_id, local_element_id, rheological_model_name, elasticity_model_name,
+            recruitment_model_type);
 
         dof_per_ele[global_element_id] = 3;
         n_terminal_units++;
@@ -498,6 +498,7 @@ namespace ReducedLung
     }
 
     Airways::initialize_models(airways, parameters.lung_tree.airways);
+    TerminalUnits::initialize_models(terminal_units, parameters.lung_tree.terminal_units);
   }
 
   void create_global_dof_maps(const std::map<int, int>& local_dof_per_ele, const MPI_Comm& comm,
@@ -803,10 +804,7 @@ namespace ReducedLung
 
       for (const auto& model : terminal_units.models)
       {
-        if (model.output_evaluator)
-        {
-          model.output_evaluator(model.data, collector, verbosity);
-        }
+        TerminalUnits::append_output(model, collector, verbosity);
       }
 
       for (const auto& [name, vector] : collector.vectors)
