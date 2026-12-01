@@ -131,7 +131,7 @@ namespace
     std::shared_ptr<Mat::ThermoPlasticHyperElast> material_;
   };
 
-  TEST_P(ThermoPlasticHyperElastTest, CmatEqualsFiniteDifference)
+  TEST_P(ThermoPlasticHyperElastTest, DStressDDefgradEqualsFiniteDifference)
   {
     // analytic: dS_ij/dF_kl = 1/2 C_ijmn dC_mn/dF_kl = C_ijml F_km
     const Core::LinAlg::Tensor<double, 3, 3, 3, 3> dSdF =
