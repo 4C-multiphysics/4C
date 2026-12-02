@@ -37,8 +37,8 @@ The material models are in general in alphabetical order, so, please, put the  n
 Definition of the classes needed for the new material
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A new file needs to be created: ``/src/mat/mat_<matname>.cpp`` (here: ``mat_mynewmaterial.cpp``, again all lowercase),
-including the corresponding header file.
+A new file needs to be created: ``/src/mat/<folder>/src/mat_<matname>.cpp`` (here: ``mat_mynewmaterial.cpp``, again all lowercase),
+including the corresponding header file. ``<folder>`` is the topic folder the material belongs to (e.g. ``thermo``).
 
 All material related classes are defined in this directory, within the namespace ``MAT``.
 
@@ -155,8 +155,8 @@ Unit test of the material model
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 One should also write a unit test for the new material routine.
-The respective source file should be located in ``/unittests/mat/unit_mynewmaterial.cpp``.
-This file must also be included in the ``/unittests/mat/CMakeLists.txt`` file.
+The respective source file should be located in the ``tests`` folder next to the material, e.g. ``/src/mat/<folder>/tests/4C_mat_mynewmaterial_test.cpp``.
+It is picked up automatically. If the ``tests`` folder does not exist yet, create it together with a ``CMakeLists.txt`` containing ``four_c_auto_define_tests(MODULE mat)``.
 
 Remark on the dimensionality of the material model
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

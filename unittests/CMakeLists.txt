@@ -11,7 +11,6 @@ add_subdirectory(common)
 # List all test directories here
 add_subdirectory(geometry_pair)
 add_subdirectory(io)
-add_subdirectory(mat)
 add_subdirectory(porofluid_pressure_based_elast_scatra)
 add_subdirectory(scatra)
 add_subdirectory(solid_ele)
