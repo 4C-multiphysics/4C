@@ -45,6 +45,19 @@ namespace Core::Geo
    */
   double polygon_area(
       std::span<const std::array<double, 3>> points, const std::array<double, 3>& unit_normal);
+
+  /**
+   * @brief Computes the area-weighted center of a planar convex polygon in three-dimensional space.
+   *
+   * The polygon is decomposed into triangles using the arithmetic mean of its vertices as a
+   * reference point. The polygon vertices must be ordered consecutively along its boundary.
+   *
+   * @param points Coordinates of the polygon vertices.
+   * @param unit_normal Unit normal of the polygon plane.
+   * @return The coordinate of the polygon center.
+   */
+  std::array<double, 3> polygon_center(
+      std::span<const std::array<double, 3>> points, const std::array<double, 3>& unit_normal);
 }  // namespace Core::Geo
 
 FOUR_C_NAMESPACE_CLOSE

@@ -9,6 +9,7 @@
 
 #include "4C_fem_geometry_intersection_math.hpp"
 #include "4C_linalg_fixedsizematrix.hpp"
+#include "4C_utils_exceptions.hpp"
 
 #include <boost/geometry/algorithms/area.hpp>
 #include <boost/geometry/algorithms/convex_hull.hpp>
@@ -91,6 +92,77 @@ double Core::Geo::polygon_area(
   }
 
   return 0.5 * std::abs(twice_oriented_area);
+}
+
+
+std::array<double, 3> Core::Geo::polygon_center(
+    std::span<const std::array<double, 3>> points, const std::array<double, 3>& unit_normal)
+{
+  FOUR_C_ASSERT_ALWAYS(points.size() >= 3, "A polygon must contain at least three vertices.");
+
+  // In assertion-enabled builds, verify that the supplied normal is normalized and that all polygon
+  // vertices lie in the plane through the first vertex with this normal.
+#ifdef FOUR_C_ENABLE_ASSERTIONS
+  const LinAlg::Matrix<3, 1> plane_point(points[0].data(), true);
+  const LinAlg::Matrix<3, 1> normal(unit_normal.data(), true);
+
+  FOUR_C_ASSERT(std::abs(normal.norm2() - 1.0) < TOL12,
+      "Expected a unit normal, but its norm is {}.", normal.norm2());
+
+  for (const auto& point : points)
+  {
+    LinAlg::Matrix<3, 1> offset(Core::LinAlg::Initialization::uninitialized);
+    offset.update(1.0, LinAlg::Matrix<3, 1>(point.data(), true), -1.0, plane_point, 0.0);
+
+    const double distance_from_plane = std::abs(offset.dot(normal));
+
+    FOUR_C_ASSERT_ALWAYS(distance_from_plane < TOL8,
+        "Polygon vertices must be coplanar. The distance from the polygon plane is {} with "
+        "tolerance {}.",
+        distance_from_plane, TOL8);
+  }
+#endif
+
+  LinAlg::Matrix<3, 1> reference_point(Core::LinAlg::Initialization::zero);
+  for (const auto& point : points) reference_point += LinAlg::Matrix<3, 1>(point.data(), true);
+
+  reference_point.scale(1.0 / static_cast<double>(points.size()));
+
+  LinAlg::Matrix<3, 1> weighted_center(Core::LinAlg::Initialization::zero);
+  double polygon_area = 0.0;
+
+  for (std::size_t point = 0; point < points.size(); ++point)
+  {
+    const std::size_t next_point = (point + 1) % points.size();
+
+    LinAlg::Matrix<3, 1> first_edge(Core::LinAlg::Initialization::uninitialized);
+    first_edge.update(
+        1.0, LinAlg::Matrix<3, 1>(points[point].data(), true), -1.0, reference_point, 0.0);
+
+    LinAlg::Matrix<3, 1> second_edge(Core::LinAlg::Initialization::uninitialized);
+    second_edge.update(
+        1.0, LinAlg::Matrix<3, 1>(points[next_point].data(), true), -1.0, reference_point, 0.0);
+
+    LinAlg::Matrix<3, 1> cross_product(Core::LinAlg::Initialization::uninitialized);
+    cross_product.cross_product(first_edge, second_edge);
+
+    const double triangle_area = 0.5 * cross_product.norm2();
+    polygon_area += triangle_area;
+
+    LinAlg::Matrix<3, 1> triangle_center = reference_point;
+    triangle_center += LinAlg::Matrix<3, 1>(points[point].data(), true);
+    triangle_center += LinAlg::Matrix<3, 1>(points[next_point].data(), true);
+    triangle_center.scale(triangle_area / 3.0);
+
+    weighted_center += triangle_center;
+  }
+
+  FOUR_C_ASSERT_ALWAYS(polygon_area > 0.0 && std::isfinite(polygon_area),
+      "The polygon area {} must be greater than zero.", polygon_area);
+
+  weighted_center.scale(1.0 / polygon_area);
+
+  return std::array{weighted_center(0), weighted_center(1), weighted_center(2)};
 }
 
 FOUR_C_NAMESPACE_CLOSE
