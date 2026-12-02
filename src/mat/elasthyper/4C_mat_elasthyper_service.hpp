@@ -390,6 +390,19 @@ namespace Mat
       Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3>& dCedC,
       Core::LinAlg::Tensor<double, 3, 3, 3, 3>& dCediFin);
 
+  /**
+   * \brief Evaluate only the derivative of the elastic right Cauchy-Green deformation tensor
+   * w.r.t. the inverse inelastic deformation gradient
+   *
+   * Cheaper variant of elast_hyper_get_derivs_of_elastic_right_cg_tensor() for callers that do
+   * not need the derivative w.r.t. the right Cauchy-Green deformation tensor, e.g. the local
+   * Newton Jacobian.
+   *
+   * @param[in] iFinM      Inverse inelastic deformation gradient
+   * @param[in] CM         Right Cauchy-Green deformation tensor
+   * @param[out] dCediFin  Partial derivative of the elastic right CG tensor w.r.t. inverse
+   *                       inelastic deformation gradient (full 4th order tensor)
+   */
   void elast_hyper_get_deriv_of_elastic_right_cg_tensor_wrt_inverse_inelastic_defgrad(
       const Core::LinAlg::Tensor<double, 3, 3>& iFinM,
       const Core::LinAlg::SymmetricTensor<double, 3, 3>& CM,
