@@ -193,4 +193,162 @@ namespace
     EXPECT_ANY_THROW(Core::Geo::polygon_area(nonplanar_rectangle, unit_normal));
   }
 #endif
+
+
+  // Polygon center tests
+  namespace PolygonCenter
+  {
+    void expect_center_near(
+        const std::array<double, 3>& center, const std::array<double, 3>& expected)
+    {
+      for (std::size_t dim = 0; dim < 3; ++dim) EXPECT_NEAR(center[dim], expected[dim], 1.0e-12);
+    }
+
+    // Test that the center of a triangle is the arithmetic mean of its vertices in a plane.
+    TEST(PolygonCenter, TriangleCenterIsVertexAverage)
+    {
+      const std::vector<std::array<double, 3>> triangle = {
+          {0.0, 0.0, 2.0}, {3.0, 0.0, 2.0}, {0.0, 3.0, 2.0}};
+
+      const std::array<double, 3> unit_normal{0.0, 0.0, 1.0};
+
+      expect_center_near(Core::Geo::polygon_center(triangle, unit_normal), {1.0, 1.0, 2.0});
+    }
+
+    // Test that the center is weighted by area and is generally different from the arithmetic mean
+    // of the polygon vertices in a plane.
+    TEST(PolygonCenter, ComputesAreaWeightedCenter)
+    {
+      const std::vector<std::array<double, 3>> trapezoid = {
+          {0.0, 0.0, 3.0}, {4.0, 0.0, 3.0}, {3.0, 2.0, 3.0}, {0.0, 2.0, 3.0}};
+
+      const std::array<double, 3> unit_normal{0.0, 0.0, 1.0};
+
+      expect_center_near(
+          Core::Geo::polygon_center(trapezoid, unit_normal), {37.0 / 21.0, 20.0 / 21.0, 3.0});
+    }
+
+    // Test that the calculation works for polygons in arbitrarily oriented planes.
+    TEST(PolygonCenter, ComputesCenterInThreeDimensionalSpace)
+    {
+      const std::vector<std::array<double, 3>> rectangle = {
+          {2.0, -1.0, 4.0}, {4.0, -1.0, 6.0}, {4.0, 1.0, 5.0}, {2.0, 1.0, 3.0}};
+
+      const std::array<double, 3> unit_normal{-2.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0};
+
+      expect_center_near(Core::Geo::polygon_center(rectangle, unit_normal), {3.0, 0.0, 4.5});
+    }
+
+    // Test that the polygon orientation does not change its center calculation.
+    TEST(PolygonCenter, IsIndependentOfVertexOrientation)
+    {
+      const std::vector<std::array<double, 3>> counterclockwise = {
+          {0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, {2.0, 1.0, 0.0}, {0.0, 1.0, 0.0}};
+
+      auto clockwise = counterclockwise;
+      std::ranges::reverse(clockwise);
+
+      const std::array<double, 3> counterclockwise_normal{0.0, 0.0, 1.0};
+      const std::array<double, 3> clockwise_normal{0.0, 0.0, -1.0};
+
+      const auto counterclockwise_center =
+          Core::Geo::polygon_center(counterclockwise, counterclockwise_normal);
+      const auto clockwise_center = Core::Geo::polygon_center(clockwise, clockwise_normal);
+
+      expect_center_near(counterclockwise_center, clockwise_center);
+    }
+
+    // Test a valid polygon with an extreme aspect ratio but an area of 7.
+    TEST(PolygonCenter, ComputesCenterOfHighlyAnisotropicPolygon)
+    {
+      constexpr double stretch = 1.0e6;
+
+      const std::vector<std::array<double, 3>> sliver = {{0.0, 0.0, 0.0}, {4.0 * stretch, 0.0, 0.0},
+          {3.0 * stretch, 2.0 / stretch, 0.0}, {0.0, 2.0 / stretch, 0.0}};
+      const std::array<double, 3> unit_normal{0.0, 0.0, 1.0};
+
+      const auto center = Core::Geo::polygon_center(sliver, unit_normal);
+
+      // Compare normalized coordinates. A fixed absolute tolerance could accept
+      // an incorrectly computed value of zero in the thin direction.
+      EXPECT_NEAR(center[0] / stretch, 37.0 / 21.0, 1.0e-12);
+      EXPECT_NEAR(center[1] * stretch, 20.0 / 21.0, 1.0e-12);
+      EXPECT_NEAR(center[2], 0.0, 1.0e-12);
+    }
+
+    // Test that zero-length and nearly zero-length edges and collinear vertices
+    // do not affect the center of an otherwise valid polygon.
+    TEST(PolygonCenter, IgnoresLocallyDegenerateBoundaryVertices)
+    {
+      constexpr double tiny_edge = 1.0e-14;
+
+      const std::vector<std::array<double, 3>> trapezoid = {{0.0, 0.0, 3.0},
+          {tiny_edge, 0.0, 3.0},             // Nearly coincident vertex.
+          {2.0, 0.0, 3.0},                   // Collinear intermediate vertex.
+          {4.0, 0.0, 3.0}, {4.0, 0.0, 3.0},  // Consecutive duplicate.
+          {3.5, 1.0, 3.0},                   // Collinear point on the slanted edge.
+          {3.0, 2.0, 3.0}, {0.0, 2.0, 3.0}, {0.0, 0.0, 3.0}};  // Explicitly closed polygon.
+
+      const std::array<double, 3> unit_normal{0.0, 0.0, 1.0};
+
+      expect_center_near(
+          Core::Geo::polygon_center(trapezoid, unit_normal), {37.0 / 21.0, 20.0 / 21.0, 3.0});
+    }
+
+    // Test that polygon centers are defined only for nondegenerate, coplanar polygons,
+    // irrespective of their orientation in three-dimensional space. This needs the 4C assertions
+    // to be activated, such that actual throws can happen.
+#ifdef FOUR_C_ENABLE_ASSERTIONS
+    // Test that a polygon degenerating to a line or a point has zero area and therefore no center.
+    TEST(PolygonCenter, DegeneratePolygonHasNoCenter)
+    {
+      const std::vector<std::array<double, 3>> line = {
+          {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}};
+
+      const std::vector<std::array<double, 3>> point = {
+          {1.0, 2.0, 3.0}, {1.0, 2.0, 3.0}, {1.0, 2.0, 3.0}};
+
+      // The supplied normal defines the intended plane, but neither polygon encloses any area.
+      const std::array<double, 3> unit_normal{0.0, 0.0, 1.0};
+
+      EXPECT_ANY_THROW(Core::Geo::polygon_center(line, unit_normal));
+      EXPECT_ANY_THROW(Core::Geo::polygon_center(point, unit_normal));
+    }
+
+    // Test that the points spanning the polygon must be coplanar.
+    TEST(PolygonCenter, TiltedPolygonMustBeCoplanar)
+    {
+      const double inverse_sqrt_two = 1.0 / std::sqrt(2.0);
+      const std::array<double, 3> unit_normal{0.0, -inverse_sqrt_two, inverse_sqrt_two};
+
+      std::vector<std::array<double, 3>> tilted_rectangle{{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0},
+          {2.0, 3.0 * inverse_sqrt_two, 3.0 * inverse_sqrt_two},
+          {0.0, 3.0 * inverse_sqrt_two, 3.0 * inverse_sqrt_two}};
+
+      // The planar tilted rectangle is accepted.
+      const auto center = Core::Geo::polygon_center(tilted_rectangle, unit_normal);
+
+      EXPECT_NEAR(center[0], 1.0, 1.0e-12);
+      EXPECT_NEAR(center[1], 1.5 * inverse_sqrt_two, 1.0e-12);
+      EXPECT_NEAR(center[2], 1.5 * inverse_sqrt_two, 1.0e-12);
+
+      // Move one vertex out of the plane.
+      for (std::size_t dim = 0; dim < 3; ++dim) tilted_rectangle[3][dim] += unit_normal[dim] * 2.0;
+
+      EXPECT_ANY_THROW(Core::Geo::polygon_center(tilted_rectangle, unit_normal));
+    }
+
+    // Test that a non-coplanar polygon does not have a well-defined center.
+    TEST(PolygonCenter, NonplanarPolygonHasNoCenter)
+    {
+      const std::vector<std::array<double, 3>> nonplanar_rectangle = {
+          {2.0, -1.0, 4.0}, {4.0, -1.0, 6.0}, {4.0, 1.0, 5.0 + 2.0e-8}, {2.0, 1.0, 3.0}};
+
+      // Normal of the corresponding planar rectangle before perturbing its third vertex.
+      const std::array<double, 3> unit_normal{-2.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0};
+
+      EXPECT_ANY_THROW(Core::Geo::polygon_center(nonplanar_rectangle, unit_normal));
+    }
+#endif
+  }  // namespace PolygonCenter
 }  // namespace
