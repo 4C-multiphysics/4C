@@ -7,11 +7,12 @@
 
 #include <gtest/gtest.h>
 
+#include "4C_mat_thermoplastichyperelast.hpp"
+
 #include "4C_linalg_symmetric_tensor.hpp"
 #include "4C_linalg_tensor.hpp"
 #include "4C_linalg_tensor_einstein.hpp"
 #include "4C_linalg_tensor_generators.hpp"
-#include "4C_mat_thermoplastichyperelast.hpp"
 #include "4C_material_parameter_base.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 #include "4C_utils_enum.hpp"
