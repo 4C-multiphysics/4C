@@ -21,6 +21,11 @@
 
 FOUR_C_NAMESPACE_OPEN
 
+namespace ReducedLung::BoundaryConditions
+{
+  struct BoundaryConditionContainer;
+}
+
 namespace ReducedLung::Airways
 {
   /**
@@ -158,6 +163,19 @@ namespace ReducedLung::Airways::WallMechanics
    */
   void update_internal_state(WallModel& wall_model, const AirwayData& data,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Evaluate the inputs of the wall that stay constant over the Newton solve of the step
+   * ending at @p time, e.g. an external pressure that follows a pleural pressure definition.
+   */
+  void prepare_step(WallModel& wall_model, const AirwayData& data,
+      const BoundaryConditions::BoundaryConditionContainer& boundary_conditions, double time);
+
+  /**
+   * @brief Take the inputs of the last prepare_step() as the history, as if that step had been
+   * accepted. Starts the simulation from the inputs at the initial time.
+   */
+  void accept_step_inputs(WallModel& wall_model, const AirwayData& data);
 
   /**
    * @brief Advance the wall history to the accepted solution of the time step @p dt.

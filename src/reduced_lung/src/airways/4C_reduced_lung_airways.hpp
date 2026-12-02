@@ -47,6 +47,21 @@ namespace ReducedLung::Airways
   void initialize_models(
       AirwayContainer& airways, const ReducedLungParameters::LungTree::Airways& parameters);
 
+  /**
+   * @brief Evaluate the inputs of all blocks that stay constant over the Newton solve of the step
+   * ending at @p time, e.g. the external pressure of compliant walls.
+   *
+   * Reads the boundary conditions, so it runs after BoundaryConditions::prepare_step().
+   */
+  void prepare_step(AirwayContainer& airways,
+      const BoundaryConditions::BoundaryConditionContainer& boundary_conditions, double time);
+
+  /**
+   * @brief Take the inputs of the last prepare_step() as the history of all blocks, as if that
+   * step had been accepted. Starts the simulation from the inputs at the initial time.
+   */
+  void accept_step_inputs(AirwayContainer& airways);
+
   /*
    * Evaluation of one model block. The container functions below loop over all blocks.
    */

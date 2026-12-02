@@ -30,6 +30,23 @@ namespace ReducedLung::Airways
     }
   }
 
+  void prepare_step(AirwayContainer& airways,
+      const BoundaryConditions::BoundaryConditionContainer& boundary_conditions, double time)
+  {
+    for (auto& model : airways.models)
+    {
+      WallMechanics::prepare_step(model.wall_model, model.data, boundary_conditions, time);
+    }
+  }
+
+  void accept_step_inputs(AirwayContainer& airways)
+  {
+    for (auto& model : airways.models)
+    {
+      WallMechanics::accept_step_inputs(model.wall_model, model.data);
+    }
+  }
+
   void evaluate_residual(AirwayModel& model, Core::LinAlg::Vector<double>& residual,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {

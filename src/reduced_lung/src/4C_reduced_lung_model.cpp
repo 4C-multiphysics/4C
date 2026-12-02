@@ -33,7 +33,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <variant>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -54,10 +53,9 @@ namespace ReducedLung
       build_element_models();
       build_node_entities();
       // The wall equation only sees the change of the external pressure over a step, so the
-      // initial state starts from the pleural pressure at the initial time.
-      BoundaryConditions::refresh_total_terminal_unit_volume(
-          boundary_conditions_, terminal_units_, comm_);
-      set_airway_external_pressures(accepted_time_, true);
+      // history starts from the inputs at the initial time.
+      prepare_step(accepted_time_);
+      Airways::accept_step_inputs(airways_);
       assign_equation_ids();
       build_maps_and_local_ids();
       build_linear_system_and_solver();
@@ -69,12 +67,7 @@ namespace ReducedLung
       FOUR_C_ASSERT_ALWAYS(nonlinear_solver_ != nullptr,
           "Reduced lung solver must be initialized before time integration.");
 
-      // Evaluated from the accepted terminal-unit volumes, so repeated solves of the same step
-      // see the same value.
-      BoundaryConditions::refresh_total_terminal_unit_volume(
-          boundary_conditions_, terminal_units_, comm_);
-      set_airway_external_pressures(accepted_time_ + dt, false);
-
+      prepare_step(accepted_time_ + dt);
       const unsigned int iterations = nonlinear_solver_->solve(accepted_time_ + dt, dt);
 
       trial_dt_ = dt;
@@ -215,26 +208,15 @@ namespace ReducedLung
     }
 
     /**
-     * Set the external pressure of every airway that follows a pleural pressure to the value a
-     * terminal unit on the same element sees at @p time; for the @p initial_state also as the
-     * history value.
+     * Evaluate the inputs that stay constant over the Newton solve of the step ending at @p time.
+     * They follow from the accepted state, so repeated solves of the same step see the same
+     * values. Collective.
      */
-    void set_airway_external_pressures(double time, bool initial_state)
+    void prepare_step(double time)
     {
-      for (auto& model : airways_.models)
-      {
-        auto* wall = std::get_if<Airways::KelvinVoigtWall>(&model.wall_model);
-        if (wall == nullptr) continue;
-        for (size_t i = 0; i < model.data.number_of_elements(); ++i)
-        {
-          if (wall->external_pressure_type[i] !=
-              Airways::KelvinVoigtWall::ExternalPressureType::FromBoundaryCondition)
-            continue;
-          wall->external_pressure[i] = BoundaryConditions::prescribed_pressure(boundary_conditions_,
-              wall->external_pressure_bc_id[i], model.data.global_element_id[i], time);
-          if (initial_state) wall->external_pressure_n[i] = wall->external_pressure[i];
-        }
-      }
+      // The boundary conditions go first: the airways read the pressures they prescribe.
+      BoundaryConditions::prepare_step(boundary_conditions_, terminal_units_, comm_);
+      Airways::prepare_step(airways_, boundary_conditions_, time);
     }
 
     /**

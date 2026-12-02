@@ -565,7 +565,7 @@ namespace ReducedLung
       }
     }
 
-    void refresh_total_terminal_unit_volume(BoundaryConditionContainer& boundary_conditions,
+    void prepare_step(BoundaryConditionContainer& boundary_conditions,
         const TerminalUnits::TerminalUnitContainer& terminal_units, MPI_Comm comm)
     {
       if (!boundary_conditions.requires_total_terminal_unit_volume)

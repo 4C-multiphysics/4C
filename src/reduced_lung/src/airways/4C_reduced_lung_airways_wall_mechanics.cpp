@@ -7,6 +7,7 @@
 
 #include "4C_reduced_lung_airways_wall_mechanics.hpp"
 
+#include "4C_reduced_lung_boundary_conditions.hpp"
 #include "4C_reduced_lung_helpers.hpp"
 #include "4C_reduced_lung_tree_linear_solver.hpp"
 
@@ -426,6 +427,30 @@ namespace ReducedLung::Airways::WallMechanics
       }
     }
 
+    void prepare(RigidWall& /*wall*/, const AirwayData& /*data*/,
+        const BoundaryConditions::BoundaryConditionContainer& /*boundary_conditions*/,
+        double /*time*/)
+    {
+    }
+
+    void prepare(KelvinVoigtWall& wall, const AirwayData& data,
+        const BoundaryConditions::BoundaryConditionContainer& boundary_conditions, double time)
+    {
+      for (size_t i = 0; i < data.number_of_elements(); ++i)
+      {
+        if (wall.external_pressure_type[i] !=
+            KelvinVoigtWall::ExternalPressureType::FromBoundaryCondition)
+          continue;
+        // The value a terminal unit attached to the same element sees.
+        wall.external_pressure[i] = BoundaryConditions::prescribed_pressure(
+            boundary_conditions, wall.external_pressure_bc_id[i], data.global_element_id[i], time);
+      }
+    }
+
+    void accept_inputs(RigidWall& /*wall*/) {}
+
+    void accept_inputs(KelvinVoigtWall& wall) { wall.external_pressure_n = wall.external_pressure; }
+
     void output(const KelvinVoigtWall& wall, const AirwayData& data,
         RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)
     {
@@ -485,8 +510,7 @@ namespace ReducedLung::Airways::WallMechanics
         if (wall.external_pressure_type[i] ==
             KelvinVoigtWall::ExternalPressureType::FromBoundaryCondition)
         {
-          wall.external_pressure_bc_id[i] =
-              external.bc_id.at(ids[i], "bc_id");
+          wall.external_pressure_bc_id[i] = external.bc_id.at(ids[i], "bc_id");
         }
       }
       wall.external_pressure.assign(n, 0.0);
@@ -538,6 +562,17 @@ namespace ReducedLung::Airways::WallMechanics
   {
     std::visit(
         [&](auto& wall) { update_state(wall, data, locally_relevant_dofs, dt); }, wall_model);
+  }
+
+  void prepare_step(WallModel& wall_model, const AirwayData& data,
+      const BoundaryConditions::BoundaryConditionContainer& boundary_conditions, double time)
+  {
+    std::visit([&](auto& wall) { prepare(wall, data, boundary_conditions, time); }, wall_model);
+  }
+
+  void accept_step_inputs(WallModel& wall_model, const AirwayData& /*data*/)
+  {
+    std::visit([](auto& wall) { accept_inputs(wall); }, wall_model);
   }
 
   void end_of_timestep(WallModel& wall_model, const AirwayData& data,

@@ -218,7 +218,7 @@ namespace ReducedLung
      *
      * This is the value a terminal unit attached to that element would see, including a pressure
      * offset that varies in space. A volume-dependent pleural pressure is evaluated from the
-     * volume of the last refresh_total_terminal_unit_volume(). Available on all ranks. Throws if
+     * volume of the last prepare_step(). Available on all ranks. Throws if
      * the definition does not prescribe a pressure.
      */
     [[nodiscard]] double prescribed_pressure(const BoundaryConditionContainer& boundary_conditions,
@@ -267,11 +267,12 @@ namespace ReducedLung
         const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time);
 
     /**
-     * @brief Refresh the total terminal unit volume the boundary conditions evaluate against.
+     * @brief Evaluate the state the boundary conditions depend on that stays constant over the
+     * Newton solve of a step: the total terminal unit volume of the accepted state.
      *
      * Must be called once per timestep, before the Newton solve, and collectively on all ranks.
      */
-    void refresh_total_terminal_unit_volume(BoundaryConditionContainer& boundary_conditions,
+    void prepare_step(BoundaryConditionContainer& boundary_conditions,
         const TerminalUnits::TerminalUnitContainer& terminal_units, MPI_Comm comm);
 
     /**
