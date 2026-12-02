@@ -38,36 +38,6 @@ void Mortar::Element::shape_functions(Mortar::Element::ShapeType shape, const do
       break;
     }
     // *********************************************************************
-    // 1D modified standard shape functions (const replacing linear, line2)
-    // (used for interpolation of Lagrange mult. field near boundaries)
-    // *********************************************************************
-    case Mortar::Element::lin1D_edge0:
-    {
-      FOUR_C_THROW(
-          "ERROR: explicit edge modification is outdated! We apply a genreal transformaiton "
-          "instead");
-      val[0] = 0.0;
-      val[1] = 1.0;
-      deriv(0, 0) = 0.0;
-      deriv(1, 0) = 0.0;
-      break;
-    }
-    // *********************************************************************
-    // 1D modified standard shape functions (const replacing linear, line2)
-    // (used for interpolation of Lagrange mult. field near boundaries)
-    // *********************************************************************
-    case Mortar::Element::lin1D_edge1:
-    {
-      FOUR_C_THROW(
-          "ERROR: explicit edge modification is outdated! We apply a genreal transformaiton "
-          "instead");
-      val[0] = 1.0;
-      val[1] = 0.0;
-      deriv(0, 0) = 0.0;
-      deriv(1, 0) = 0.0;
-      break;
-    }
-    // *********************************************************************
     // 2D standard linear shape functions (tri3)
     // (used for interpolation of displacement field)
     // *********************************************************************
@@ -131,49 +101,6 @@ void Mortar::Element::shape_functions(Mortar::Element::ShapeType shape, const do
       deriv(0, 0) = -0.5;
       deriv(1, 0) = 0.5;
       deriv(2, 0) = -2.0 * xi[0];
-      break;
-    }
-      // *********************************************************************
-      // 1D modified quadratic shape functions (line3)
-      // (used in combination with quadr dual LM field in 2D quadratic mortar)
-      // *********************************************************************
-    case Mortar::Element::quad1D_modified:
-    {
-      FOUR_C_THROW("Quadratic LM for quadratic interpolation in 2D not available!");
-      break;
-    }
-      // *********************************************************************
-      // 1D modified standard shape functions (linear replacing quad, line3)
-      // (used for interpolation of Lagrange mult. field near boundaries)
-      // *********************************************************************
-    case Mortar::Element::quad1D_edge0:
-    {
-      FOUR_C_THROW(
-          "ERROR: explicit edge modification is outdated! We apply a genreal transformaiton "
-          "instead");
-      val[0] = 0.0;
-      val[1] = xi[0];
-      val[2] = 1.0 - xi[0];
-      deriv(0, 0) = 0.0;
-      deriv(1, 0) = 1.0;
-      deriv(2, 0) = -1.0;
-      break;
-    }
-      // *********************************************************************
-      // 1D modified standard shape functions (linear replacing quad, line3)
-      // (used for interpolation of Lagrange mult. field near boundaries)
-      // *********************************************************************
-    case Mortar::Element::quad1D_edge1:
-    {
-      FOUR_C_THROW(
-          "ERROR: explicit edge modification is outdated! We apply a genreal transformaiton "
-          "instead");
-      val[0] = -xi[0];
-      val[1] = 0.0;
-      val[2] = 1.0 + xi[0];
-      deriv(0, 0) = -1.0;
-      deriv(1, 0) = 0.0;
-      deriv(2, 0) = 1.0;
       break;
     }
       // *********************************************************************
@@ -848,36 +775,6 @@ void Mortar::Element::shape_functions(Mortar::Element::ShapeType shape, const do
           }
         }
       }
-      break;
-    }
-      // *********************************************************************
-      // 1D modified dual shape functions (const replacing linear, line2)
-      // (used for interpolation of Lagrange mult. field near boundaries)
-      // *********************************************************************
-    case Mortar::Element::lindual1D_edge0:
-    {
-      FOUR_C_THROW(
-          "ERROR: explicit edge modification is outdated! We apply a genreal transformaiton "
-          "instead");
-      val[0] = 0.0;
-      val[1] = 1.0;
-      deriv(0, 0) = 0.0;
-      deriv(1, 0) = 0.0;
-      break;
-    }
-      // *********************************************************************
-      // 1D modified dual shape functions (const replacing linear, line2)
-      // (used for interpolation of Lagrange mult. field near boundaries)
-      // *********************************************************************
-    case Mortar::Element::lindual1D_edge1:
-    {
-      FOUR_C_THROW(
-          "ERROR: explicit edge modification is outdated! We apply a genreal transformaiton "
-          "instead");
-      val[0] = 1.0;
-      val[1] = 0.0;
-      deriv(0, 0) = 0.0;
-      deriv(1, 0) = 0.0;
       break;
     }
       // *********************************************************************
