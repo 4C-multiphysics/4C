@@ -28,8 +28,9 @@ Core::LinAlg::Matrix<3, 1> Core::Geo::IntCell::compute_physical_center_position(
 
 ////////////// Integration cell ////////////////////////////////////////
 
-Core::Geo::IntCell::IntCell(const Core::FE::CellType& distype)
-    : distype_(distype), indomainplus_(false)
+Core::Geo::IntCell::IntCell(
+    const Core::FE::CellType& distype, const Core::LinAlg::SerialDenseMatrix& coords)
+    : distype_(distype), nodalpos_xyz_domain_(coords), indomainplus_(false)
 {
 }
 
@@ -51,11 +52,10 @@ Core::Geo::BoundaryIntCell::BoundaryIntCell(const Core::FE::CellType& distype,
     const int surface_ele_gid, const Core::LinAlg::SerialDenseMatrix& xfemEleDomainCoordinates,
     const Core::LinAlg::SerialDenseMatrix& eleBoundaryCoordinates,
     const Core::LinAlg::SerialDenseMatrix& physDomainCoordinates)
-    : IntCell(distype),
+    : IntCell(distype, physDomainCoordinates),
       surface_ele_gid_(surface_ele_gid),
       nodalpos_xi_domain_(xfemEleDomainCoordinates),
       nodalpos_xi_boundary_(eleBoundaryCoordinates),
-      nodalpos_xyz_domain_(physDomainCoordinates),
       phys_center_(compute_physical_center_position(distype, physDomainCoordinates))
 {
   indomainplus_ = true;
@@ -65,11 +65,10 @@ Core::Geo::BoundaryIntCell::BoundaryIntCell(const Core::FE::CellType& distype,
     const int surface_ele_gid, const Core::LinAlg::SerialDenseMatrix& xfemEleDomainCoordinates,
     const Core::LinAlg::SerialDenseMatrix& eleBoundaryCoordinates,
     const Core::LinAlg::SerialDenseMatrix& physDomainCoordinates, const bool indomainplus)
-    : IntCell(distype),
+    : IntCell(distype, physDomainCoordinates),
       surface_ele_gid_(surface_ele_gid),
       nodalpos_xi_domain_(xfemEleDomainCoordinates),
       nodalpos_xi_boundary_(eleBoundaryCoordinates),
-      nodalpos_xyz_domain_(physDomainCoordinates),
       phys_center_(compute_physical_center_position(distype, physDomainCoordinates))
 {
   indomainplus_ = indomainplus;
@@ -79,8 +78,7 @@ Core::Geo::BoundaryIntCell::BoundaryIntCell(const BoundaryIntCell& old)
     : IntCell(old),
       surface_ele_gid_(old.surface_ele_gid_),
       nodalpos_xi_domain_(old.nodalpos_xi_domain_),
-      nodalpos_xi_boundary_(old.nodalpos_xi_boundary_),
-      nodalpos_xyz_domain_(old.nodalpos_xyz_domain_)
+      nodalpos_xi_boundary_(old.nodalpos_xi_boundary_)
 {
   indomainplus_ = old.indomainplus_;
 }
@@ -97,8 +95,9 @@ Core::Geo::BoundaryIntCell& Core::Geo::BoundaryIntCell::operator=(
   return *this;
 }
 
-Core::Geo::BoundaryIntCell::BoundaryIntCell(Core::FE::CellType distype, const int& surface_ele_gid)
-    : IntCell(distype),
+Core::Geo::BoundaryIntCell::BoundaryIntCell(Core::FE::CellType distype,
+    const Core::LinAlg::SerialDenseMatrix& physDomainCoordinates, const int& surface_ele_gid)
+    : IntCell(distype, physDomainCoordinates),
       surface_ele_gid_(surface_ele_gid),
       phys_center_(Core::LinAlg::Initialization::zero)
 { /* intentionally left blank */
