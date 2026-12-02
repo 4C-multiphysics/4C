@@ -11,142 +11,171 @@
 #include "4C_config.hpp"
 
 #include "4C_io_input_field.hpp"
-#include "4C_utils_function_of_time.hpp"
+#include "4C_io_input_spec.hpp"
 
-#include <map>
-#include <string>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <vector>
 
 FOUR_C_NAMESPACE_OPEN
 
-namespace ReducedLung1dPipeFlow
+namespace ReducedLung::PipeFlow1D
 {
+  /**
+   * @brief Input of the 1D pipe flow model, read from the section `reduced_lung_1d_pipe_flow`.
+   */
   struct Parameters
   {
-    double final_time;
-    int n_steps;
-    int result_every;
-    struct Fluid
+    struct Dynamics
     {
-      double density_rho;
-      double viscosity_mu;
-      // viscous resistance of flow per unit length of tube: K_R = 8.0 * pi * viscosity / density
-      double viscous_resistance_K_R;
-    } fluid;
-    struct Material
-    {
-      Core::IO::InputField<double> youngs_modulus_E;
-      double poisson_ratio_nu;
-    } material;
+      double time_increment;
+      int number_of_steps;
+      int results_every;
+      int linear_solver;
+    } dynamics;
+
+    /**
+     * The geometry of the vessel network is read from a VTU mesh file. The mesh provides the
+     * nodes and the line2 cells of the network, and it is also the source of all input fields
+     * that are specified as `from_mesh` in the input file.
+     */
     struct Geometry
     {
-      Core::IO::InputField<double> reference_radius_r0;
-      Core::IO::InputField<double> thickness_th;
+      std::filesystem::path file;
     } geometry;
+
+    struct FluidProperties
+    {
+      double density;
+      double dynamic_viscosity;
+    } fluid_properties;
+
+    /// Geometry and wall properties of the vessels, i.e. of all cells of the mesh. The fields may
+    /// vary per element.
+    struct Vessels
+    {
+      Core::IO::InputField<double> radius;
+      Core::IO::InputField<double> wall_thickness;
+      Core::IO::InputField<double> young_modulus;
+      double wall_poisson_ratio;
+    } vessels;
+
+    /**
+     * Boundary conditions are attached to the nodes of the mesh via its `bc_id` point data
+     * array: a node with `bc_id == 0` is unconstrained, a node with `bc_id == N` carries the
+     * condition defined below under `id: N`.
+     */
     struct BoundaryConditions
     {
-      std::string input;
-      std::string output;
-      int function_id_inflow;
-      double condition_outflow;
-      const Core::Utils::FunctionOfTime* bc_fct;
-    } boundary_conditions;
-
-    // information on terminal units where 1D is coupled to 0D
-    struct TerminalUnits
-    {
       /**
-       * Enum to select the type of terminal unit model.
+       * One reusable boundary condition whose value follows a function of time. The variable it
+       * constrains follows from the list the definition sits in. Any number of nodes may carry
+       * the same id.
        */
-      enum class TerminalUnitType : std::uint8_t
+      struct FromFunctionDefinition
       {
-        RheologicalElasticity,  ///< Existing rheological + elasticity models
-        Windkessel,             ///< 3-element Windkessel (RCR) model
-        StructuredTree  ///< Structured tree outflow (Olufsen doi: 10.1152/ajpheart.1999.276.1.H257)
+        int id;
+        int function_id;
       };
 
-      Core::IO::InputField<TerminalUnitType> terminal_unit_type;
+      std::vector<FromFunctionDefinition> pressure;
+      std::vector<FromFunctionDefinition> flow;
 
-      struct RheologicalModel
+      /// The outlet model closes every outlet of the network. Its parameters may vary per element.
+      struct Outlet
       {
-        /**
-         * Enum to distinguish between different rheological models for the terminal units in
-         * the 1D reduced lung implementation.
-         */
-        enum class RheologicalModelType : std::uint8_t
+        enum class Type : std::uint8_t
         {
-          KelvinVoigt,
-          FourElementMaxwell
+          RheologicalElasticity,
+          Windkessel,
+          StructuredTree,
+          Reflection
         };
+        std::optional<Type> outlet_type{};
 
-        Core::IO::InputField<RheologicalModelType> rheological_model_type;
-
-        struct KelvinVoigt
+        struct RheologicalElasticity
         {
-          Core::IO::InputField<double> viscosity_kelvin_voigt_eta;
-        } kelvin_voigt;
+          /// Reference volume of the outlet at simulation start.
+          Core::IO::InputField<double> v0;
 
-        struct FourElementMaxwell
+          struct RheologicalModel
+          {
+            enum class RheologicalModelType : std::uint8_t
+            {
+              KelvinVoigt,
+              FourElementMaxwell,
+            };
+
+            Core::IO::InputField<RheologicalModelType> rheological_model_type;
+
+            struct KelvinVoigt
+            {
+              Core::IO::InputField<double> viscosity_kelvin_voigt_eta;
+            } kelvin_voigt;
+
+            struct FourElementMaxwell
+            {
+              Core::IO::InputField<double> viscosity_kelvin_voigt_eta;
+              Core::IO::InputField<double> viscosity_maxwell_eta_m;
+              Core::IO::InputField<double> elasticity_maxwell_e_m;
+            } four_element_maxwell;
+          } rheological_model;
+
+          struct ElasticityModel
+          {
+            enum class ElasticityModelType : std::uint8_t
+            {
+              Linear,
+              Ogden
+            };
+
+            Core::IO::InputField<ElasticityModelType> elasticity_model_type;
+
+            struct Linear
+            {
+              Core::IO::InputField<double> elasticity_e;
+            } linear;
+
+            struct Ogden
+            {
+              Core::IO::InputField<double> ogden_parameter_kappa;
+              Core::IO::InputField<double> ogden_parameter_beta;
+            } ogden;
+          } elasticity_model;
+        } rheological_elasticity;
+
+        struct Windkessel
         {
-          Core::IO::InputField<double> viscosity_kelvin_voigt_eta;
-          Core::IO::InputField<double> viscosity_maxwell_eta_m;
-          Core::IO::InputField<double> elasticity_maxwell_e_m;
-        } four_element_maxwell;
-      } rheological_model;
+          Core::IO::InputField<double> proximal_resistance_R_p;
+          Core::IO::InputField<double> compliance_C;
+          Core::IO::InputField<double> distal_resistance_R_d;
+          Core::IO::InputField<double> pressure_peripheral;
+        } windkessel;
 
-      struct ElasticityModel
-      {
-        Core::IO::InputField<double> acinar_volume_v;
-        /**
-         * Enum to distinguish between different elasticity models for the terminal units in the 1D
-         * reduced lung implementation.
-         */
-        enum class ElasticityModelType : std::uint8_t
+        struct StructuredTree
         {
-          Linear,
-          Ogden
-        };
+          Core::IO::InputField<double> exponent_xi;
+          Core::IO::InputField<double> asymmetry_ratio_gamma;
+          Core::IO::InputField<double> termination_radius_r_min;
+          Core::IO::InputField<double> peripheral_resistance_R_peri;
+          Core::IO::InputField<int> stiffness_function_id;
+          Core::IO::InputField<double> length_coefficient;
+          Core::IO::InputField<double> length_exponent;
+          std::optional<double> cardiac_period;
+        } structured_tree;
 
-        Core::IO::InputField<ElasticityModelType> elasticity_model_type;
-
-        struct Linear
+        struct Reflection
         {
-          Core::IO::InputField<double> elasticity_e;
-        } linear;
-
-        struct Ogden
-        {
-          Core::IO::InputField<double> ogden_parameter_kappa;
-          Core::IO::InputField<double> ogden_parameter_beta;
-        } ogden;
-      } elasticity_model;
-
-      struct WindkesselModel
-      {
-        Core::IO::InputField<double> proximal_resistance_R_p;  ///< Proximal resistance
-        Core::IO::InputField<double> compliance_C;             ///< Compliance
-        Core::IO::InputField<double> distal_resistance_R_d;    ///< Distal resistance
-        Core::IO::InputField<double> pressure_peripheral;      ///< Peripheral pressure
-      } windkessel_model;
-
-      struct StructuredTreeModel
-      {
-        Core::IO::InputField<double> exponent_xi;               ///< radius relation
-        Core::IO::InputField<double> asymmetry_ratio_gamma;     ///< asymmetry relation
-        Core::IO::InputField<double> termination_radius_r_min;  ///< Minimum r where tree terminates
-        Core::IO::InputField<double> peripheral_resistance_R_peri;  ///< R at term. arterioles
-        Core::IO::InputField<int> stiffness_function_id;            ///< FUNCT ID for Eh_over_r(r)
-        Core::IO::InputField<double>
-            length_coefficient;                        ///< Coefficient for length-radius relation
-        Core::IO::InputField<double> length_exponent;  ///< Exponent for length-radius relation
-        /// Duration of one cardiac cycle (structured tree impulse response built on this period)
-        std::optional<double> cardiac_period;
-      } structured_tree_model;
-    } terminal_units;
+          Core::IO::InputField<double> reflection_factor;
+        } reflection;
+      } outlet;
+    } boundary_conditions;
   };
   Core::IO::InputSpec valid_parameters();
-}  // namespace ReducedLung1dPipeFlow
+
+}  // namespace ReducedLung::PipeFlow1D
 
 FOUR_C_NAMESPACE_CLOSE
-
 
 #endif

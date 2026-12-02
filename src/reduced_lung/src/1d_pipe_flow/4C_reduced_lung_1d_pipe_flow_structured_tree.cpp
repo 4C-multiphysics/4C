@@ -7,7 +7,6 @@
 
 #include "4C_reduced_lung_1d_pipe_flow_structured_tree.hpp"
 
-#include "4C_global_data.hpp"
 #include "4C_utils_exceptions.hpp"
 #include "4C_utils_function.hpp"
 
@@ -22,9 +21,9 @@
 #endif
 
 FOUR_C_NAMESPACE_OPEN
-namespace ReducedLung1DPipe
+namespace ReducedLung::PipeFlow1D
 {
-  namespace TerminalUnit
+  namespace OutletModels
   {
     namespace
     {
@@ -311,7 +310,7 @@ namespace ReducedLung1DPipe
     }  // anonymous namespace
 
     std::vector<std::complex<double>> compute_structured_tree_impedance(
-        const StructuredTreeTerminalUnit& st_model, double density_rho, double viscosity_mu,
+        const StructuredTreeOutlet& st_model, double density_rho, double viscosity_mu,
         const std::function<double(double)>& evaluate_eh_over_r)
     {
       std::vector<TreeDagNode> dag = build_tree_dag(st_model.root_radius, st_model.exponent_xi,
@@ -321,26 +320,31 @@ namespace ReducedLung1DPipe
           density_rho, viscosity_mu, st_model.n_cycle, st_model.dt);
     }
 
-    StructuredTreeTerminalUnit create_structured_tree_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::StructuredTreeModel& st_model,
-        int global_id, double root_radius, double density_rho, double viscosity_mu, double dt,
-        double period)
+    StructuredTreeOutlet create_structured_tree_model(
+        const Parameters::BoundaryConditions::Outlet::StructuredTree& st_model,
+        const std::function<const Core::Utils::FunctionOfAnything&(int)>&
+            function_of_anything_by_id,
+        int outlet_element_id, double root_radius, double density_rho, double viscosity_mu,
+        double dt, double period)
     {
-      StructuredTreeTerminalUnit model;
+      StructuredTreeOutlet model;
 
       model.root_radius = root_radius;
-      model.exponent_xi = st_model.exponent_xi.at(global_id);
-      model.asymmetry_ratio_gamma = st_model.asymmetry_ratio_gamma.at(global_id);
-      model.termination_radius_r_min = st_model.termination_radius_r_min.at(global_id);
-      model.peripheral_resistance_R_peri = st_model.peripheral_resistance_R_peri.at(global_id);
-      const int stiffness_function_id = st_model.stiffness_function_id.at(global_id);
-      const auto* eh_over_r_function =
-          &Global::Problem::instance()->function_by_id<Core::Utils::FunctionOfAnything>(
-              stiffness_function_id);
+      model.exponent_xi = st_model.exponent_xi.at(outlet_element_id, "exponent_xi");
+      model.asymmetry_ratio_gamma =
+          st_model.asymmetry_ratio_gamma.at(outlet_element_id, "asymmetry_ratio_gamma");
+      model.termination_radius_r_min =
+          st_model.termination_radius_r_min.at(outlet_element_id, "termination_radius_r_min");
+      model.peripheral_resistance_R_peri = st_model.peripheral_resistance_R_peri.at(
+          outlet_element_id, "peripheral_resistance_R_peri");
+      const int stiffness_function_id =
+          st_model.stiffness_function_id.at(outlet_element_id, "stiffness_function_id");
+      model.length_coefficient =
+          st_model.length_coefficient.at(outlet_element_id, "length_coefficient");
+      model.length_exponent = st_model.length_exponent.at(outlet_element_id, "length_exponent");
+      const auto* eh_over_r_function = &function_of_anything_by_id(stiffness_function_id);
       std::function<double(double)> evaluate_eh_over_r = [eh_over_r_function](double r)
       { return eh_over_r_function->evaluate({{"r", r}}, {}, 0); };
-      model.length_coefficient = st_model.length_coefficient.at(global_id);
-      model.length_exponent = st_model.length_exponent.at(global_id);
 
       model.n_cycle = static_cast<int>(std::round(period / dt));
       model.dt = dt;
@@ -369,7 +373,7 @@ namespace ReducedLung1DPipe
     }
 
     double evaluate_structured_tree_residual(double area_A, double flow_Q, double reference_area_A0,
-        double beta, double Pext, const StructuredTreeTerminalUnit& st_model)
+        double beta, double Pext, const StructuredTreeOutlet& st_model)
     {
       // 1D pressure
       double p_1D = beta * (std::sqrt(area_A) - std::sqrt(reference_area_A0)) + Pext;
@@ -380,7 +384,7 @@ namespace ReducedLung1DPipe
     }
 
     double evaluate_structured_tree_jacobian(
-        double area_A, double dQdA, double beta, const StructuredTreeTerminalUnit& st_model)
+        double area_A, double dQdA, double beta, const StructuredTreeOutlet& st_model)
     {
       double dp1D_dA = 0.5 * beta / std::sqrt(area_A);
       double dpST_dA = st_model.impulse_response[0] * dQdA;
@@ -388,7 +392,7 @@ namespace ReducedLung1DPipe
       return dp1D_dA - dpST_dA;
     }
 
-    void update_structured_tree_data(StructuredTreeTerminalUnit& st_model, double flow_Q)
+    void update_structured_tree_data(StructuredTreeOutlet& st_model, double flow_Q)
     {
       st_model.flow_history[st_model.flow_history_write_index] = flow_Q;
       st_model.flow_history_write_index =
@@ -411,6 +415,6 @@ namespace ReducedLung1DPipe
         st_model.convolved_pressure +=
             st_model.impulse_response[k] * st_model.flow_history[flow_history_index];
     }
-  }  // namespace TerminalUnit
-}  // namespace ReducedLung1DPipe
+  }  // namespace OutletModels
+}  // namespace ReducedLung::PipeFlow1D
 FOUR_C_NAMESPACE_CLOSE

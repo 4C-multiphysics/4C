@@ -1,0 +1,35 @@
+<VTKFile type="UnstructuredGrid" version="1.0" byte_order="LittleEndian">
+  <UnstructuredGrid>
+    <!-- Straight tube of length 2 made of 8 cells in x-direction with a discontinuity in the
+         discretization at x = 1: points 4 and 5 have the same position and belong to cell 3 and
+         cell 4, respectively. All other neighboring cells share their point. -->
+    <Piece NumberOfPoints="10" NumberOfCells="8">
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">
+          0.00 0.0 0.0  0.25 0.0 0.0  0.50 0.0 0.0  0.75 0.0 0.0  1.00 0.0 0.0  1.00 0.0 0.0  1.25 0.0 0.0  1.50 0.0 0.0  1.75 0.0 0.0  2.00 0.0 0.0
+        </DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int64" Name="connectivity" format="ascii">
+          0 1 1 2 2 3 3 4 5 6 6 7 7 8 8 9
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="ascii">
+          2 4 6 8 10 12 14 16
+        </DataArray>
+        <DataArray type="UInt8" Name="types" format="ascii">
+          3 3 3 3 3 3 3 3
+        </DataArray>
+      </Cells>
+      <CellData>
+        <DataArray type="Int32" Name="block_id" format="ascii">
+          1 1 1 1 1 1 1 1
+        </DataArray>
+      </CellData>
+      <PointData>
+        <DataArray type="Int32" Name="bc_id" format="ascii">
+          1 0 0 0 0 0 0 0 0 0
+        </DataArray>
+      </PointData>
+    </Piece>
+  </UnstructuredGrid>
+</VTKFile>

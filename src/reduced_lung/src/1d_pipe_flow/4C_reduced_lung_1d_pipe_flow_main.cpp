@@ -7,6 +7,7 @@
 
 #include "4C_reduced_lung_1d_pipe_flow_main.hpp"
 
+#include "4C_comm_utils.hpp"
 #include "4C_fem_discretization.hpp"
 #include "4C_fem_general_assemblestrategy.hpp"
 #include "4C_fem_general_element.hpp"
@@ -19,28 +20,132 @@
 #include "4C_linalg_serialdensevector.hpp"
 #include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linear_solver_method_linalg.hpp"
-#include "4C_reduced_lung_1d_pipe_flow_input.hpp"
+#include "4C_rebalance.hpp"
+#include "4C_reduced_lung_1d_pipe_flow_outlet.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_resulttest.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_structured_tree.hpp"
-#include "4C_reduced_lung_1d_pipe_flow_terminal_unit.hpp"
+#include "4C_reduced_lung_helpers.hpp"
+#include "4C_utils_function.hpp"
 #include "4C_utils_function_of_time.hpp"
 #include "4C_utils_local_newton.hpp"
 
 #include <Teuchos_StandardParameterEntryValidators.hpp>
 
 #include <algorithm>
+#include <array>
 #include <functional>
+#include <ranges>
+#include <set>
+#include <unordered_map>
+#include <utility>
+#include <variant>
 
 FOUR_C_NAMESPACE_OPEN
-namespace ReducedLung1dPipeFlow
+namespace ReducedLung::PipeFlow1D
 {
   namespace
   {
-    struct ReducedLung1dPipeFlowContext
+    /**
+     * Condition prescribed at a boundary node of the 1D network.
+     */
+    enum class BoundaryConditionType
     {
-      std::shared_ptr<Core::FE::Discretization> artery_discretization;
-      const Teuchos::ParameterList* reduced_lung_parameters;
+      Flow,
+      Pressure,
+    };
+
+    struct NodeCondition
+    {
+      BoundaryConditionType bc_type;
+      const Core::Utils::FunctionOfTime* function = nullptr;
+    };
+
+    struct ReflectionOutlet
+    {
+      double factor;
+    };
+
+    struct OutletModelIndex
+    {
+      std::size_t index;
+    };
+
+    using OutletCondition = std::variant<NodeCondition, ReflectionOutlet, OutletModelIndex>;
+    using OutletConditionMap = std::unordered_map<int, OutletCondition>;
+
+    /**
+     * State at a boundary node of the network that is needed to close it with a boundary condition
+     * or an outlet model.
+     */
+    struct BoundaryConditionData
+    {
+      double time_n;
+      double dt;
+      double density_rho;
+      double boundary_A;
+      double boundary_u;
+      double reference_area_element;
+      double beta_element;
+      double boundary_Pext;
+      double characteristic_W_outgoing;
+      double c_0;
+      int normal;
+      double viscous_resistance_K_R;
+    };
+
+    using BoundaryNodes = decltype(ReducedLung::LungMesh::bc_nodes);
+
+    std::unordered_map<int, NodeCondition> make_node_conditions(
+        const Parameters::BoundaryConditions& boundary_conditions,
+        const std::function<const Core::Utils::FunctionOfTime&(int)>& function_of_time_by_id,
+        const BoundaryNodes& bc_nodes)
+    {
+      std::unordered_map<int, NodeCondition> node_conditions;
+      std::set<int> definition_ids;
+
+      const auto assign = [&](const int id, const NodeCondition& condition)
+      {
+        const bool is_new_id = definition_ids.insert(id).second;
+        FOUR_C_ASSERT_ALWAYS(
+            is_new_id, "Boundary condition definition id {} is defined more than once.", id);
+
+        const auto nodes_it = bc_nodes.find(id);
+        FOUR_C_ASSERT_ALWAYS(nodes_it != bc_nodes.end(),
+            "Boundary condition definition {} is not used by any node of the mesh. Assign it by "
+            "setting 'bc_id' to {} on the respective nodes.",
+            id, id);
+        for (const int node : nodes_it->second)
+        {
+          node_conditions.emplace(node, condition);
+        }
+      };
+
+      for (const auto& [id, function_id] : boundary_conditions.flow)
+      {
+        assign(id, {.bc_type = BoundaryConditionType::Flow,
+                       .function = &function_of_time_by_id(function_id)});
+      }
+      for (const auto& [id, function_id] : boundary_conditions.pressure)
+      {
+        assign(id, {.bc_type = BoundaryConditionType::Pressure,
+                       .function = &function_of_time_by_id(function_id)});
+      }
+
+      for (const int bc_id : bc_nodes | std::views::keys)
+      {
+        FOUR_C_ASSERT_ALWAYS(definition_ids.contains(bc_id),
+            "The mesh assigns the boundary condition id {} to some of its nodes, but no "
+            "definition with this id exists in the input file.",
+            bc_id);
+      }
+      return node_conditions;
+    }
+
+    struct OneDPipeFlowContext
+    {
+      const Parameters* parameters;
       std::function<const Core::Utils::FunctionOfTime&(int)> function_of_time_by_id;
+      std::function<const Core::Utils::FunctionOfAnything&(int)> function_of_anything_by_id;
       const Teuchos::ParameterList* io_parameters;
       std::shared_ptr<Core::IO::OutputControl> output_control_file;
       const Teuchos::ParameterList* linear_solver_parameters;
@@ -48,55 +153,262 @@ namespace ReducedLung1dPipeFlow
       Core::IO::Verbositylevel verbosity;
       std::function<void(std::shared_ptr<Core::Utils::ResultTest>)> add_field_test;
       std::function<void(MPI_Comm)> test_all;
+      MPI_Comm local_comm;
+      Core::Rebalance::RebalanceParameters rebalance_parameters;
     };
 
-    ReducedLung1dPipeFlowContext make_reduced_lung_1d_pipe_flow_context_from_problem(
-        Global::Problem& problem)
+    OneDPipeFlowContext make_reduced_lung_1d_pipe_flow_context_from_problem(
+        Global::Problem& problem, const Parameters& parameters)
     {
-      return ReducedLung1dPipeFlowContext{
-          .artery_discretization = problem.get_dis("artery"),
-          .reduced_lung_parameters = &problem.reduced_lung_parameters(),
+      return OneDPipeFlowContext{
+          .parameters = &parameters,
           .function_of_time_by_id = [&problem](
                                         int function_id) -> const Core::Utils::FunctionOfTime&
           {
             return problem.function_manager().function_by_id<Core::Utils::FunctionOfTime>(
                 function_id);
           },
+          .function_of_anything_by_id =
+              [&problem](int function_id) -> const Core::Utils::FunctionOfAnything&
+          { return problem.function_by_id<Core::Utils::FunctionOfAnything>(function_id); },
           .io_parameters = &problem.io_params(),
           .output_control_file = problem.output_control_file(),
-          .linear_solver_parameters = &problem.solver_params(1),
+          .linear_solver_parameters = &problem.solver_params(parameters.dynamics.linear_solver),
           .solver_params_callback = problem.solver_params_callback(),
           .verbosity =
               Teuchos::getIntegralValue<Core::IO::Verbositylevel>(problem.io_params(), "VERBOSITY"),
           .add_field_test = [&problem](std::shared_ptr<Core::Utils::ResultTest> result_test)
           { problem.add_field_test(result_test); },
           .test_all = [&problem](MPI_Comm comm) { problem.test_all(comm); },
+          .local_comm = problem.get_communicators().local_comm(),
+          .rebalance_parameters =
+              Core::Rebalance::RebalanceParameters{
+                  .mesh_partitioning_parameters =
+                      problem.parameters().get<Core::Rebalance::MeshPartitioningParameters>(
+                          "MESH PARTITIONING"),
+                  .geometric_search_parameters =
+                      Core::GeometricSearch::geometric_search_params_factory(problem.parameters())},
       };
+    }
+
+    /**
+     * Build the discretization of the vessel network from the VTU mesh. The parameters of the pipes
+     * are evaluated per element.
+     */
+    std::shared_ptr<Core::FE::Discretization> build_discretization_from_vtu(
+        const OneDPipeFlowContext& context, ReducedLung::LungMesh& mesh_info)
+    {
+      auto discretization =
+          std::make_shared<Core::FE::Discretization>("artery", context.local_comm, 3);
+
+      mesh_info = ReducedLung::build_discretization_from_mesh(
+          *discretization, context.parameters->geometry.file, context.rebalance_parameters, 2);
+      ReducedLung::resolve_mesh_data_fields(*discretization, mesh_info.mesh);
+
+      mesh_info.mesh = {};
+
+      discretization->fill_complete();
+      return discretization;
+    }
+
+    std::unordered_map<int, int> create_adjacent_pipe_element_of_node(
+        const Core::FE::Discretization& discretization)
+    {
+      std::unordered_map<int, int> adjacent_pipe_element_of_node;
+      for (const auto& element : discretization.my_col_element_range())
+      {
+        for (const auto& node : element.nodes())
+        {
+          adjacent_pipe_element_of_node.emplace(node.global_id(), element.global_id());
+        }
+      }
+      return adjacent_pipe_element_of_node;
+    }
+
+    OutletConditionMap make_outlet_conditions(const OneDPipeFlowContext& context,
+        const std::unordered_map<int, NodeCondition>& node_conditions,
+        const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
+        const Core::LinAlg::Vector<double>& reference_area_0_evaluation,
+        const std::vector<int>& outlet_boundary_nodes,
+        std::vector<OutletModels::Outlet>& all_outlets,
+        std::unordered_map<int, std::size_t>& outlet_model_index_by_global_nid)
+    {
+      using OutletType = Parameters::BoundaryConditions::Outlet::Type;
+      const auto& outlet_definition = context.parameters->boundary_conditions.outlet;
+
+      OutletConditionMap outlet_conditions;
+      for (const int node_id : outlet_boundary_nodes)
+      {
+        const auto condition_it = node_conditions.find(node_id);
+        if (!outlet_definition.outlet_type.has_value())
+        {
+          FOUR_C_ASSERT_ALWAYS(condition_it != node_conditions.end(),
+              "Outlet node {} needs a boundary condition 'flow' or 'pressure' when no global "
+              "'outlet' model is defined.",
+              node_id);
+          outlet_conditions.emplace(node_id, condition_it->second);
+          continue;
+        }
+
+        FOUR_C_ASSERT_ALWAYS(condition_it == node_conditions.end(),
+            "Outlet node {} cannot carry a boundary condition when a global 'outlet' model is "
+            "defined.",
+            node_id);
+
+        const auto adjacent_element_it = adjacent_pipe_element_of_node.find(node_id);
+        const int outlet_element_id = adjacent_element_it->second;
+
+        if (*outlet_definition.outlet_type == OutletType::Reflection)
+        {
+          const double reflection_factor =
+              outlet_definition.reflection.reflection_factor.at(outlet_element_id);
+          FOUR_C_ASSERT_ALWAYS(reflection_factor >= -1.0 && reflection_factor <= 1.0,
+              "Reflection factor {} of outlet element {} is outside [-1, 1].", reflection_factor,
+              outlet_element_id);
+          outlet_conditions.emplace(node_id, ReflectionOutlet{.factor = reflection_factor});
+          continue;
+        }
+
+        const int reference_area_lid = reference_area_0_evaluation.get_map().lid(node_id);
+        const double root_radius = std::sqrt(
+            reference_area_0_evaluation.get_values()[reference_area_lid] / std::numbers::pi);
+
+        OutletModels::Outlet outlet =
+            OutletModels::create_outlet_model(context.function_of_anything_by_id,
+                *context.parameters, outlet_definition, node_id, outlet_element_id, root_radius);
+
+        const std::size_t outlet_model_index = all_outlets.size();
+        outlet_model_index_by_global_nid[node_id] = outlet_model_index;
+        all_outlets.push_back(std::move(outlet));
+        outlet_conditions.emplace(node_id, OutletModelIndex{.index = outlet_model_index});
+      }
+
+      return outlet_conditions;
+    }
+
+    /**
+     * Closes a boundary node with a prescribed pressure or flow. Used for inlets and for outlets
+     * without an outlet model. Returns the boundary state (A, u).
+     */
+    std::pair<double, double> apply_node_condition(
+        const NodeCondition& condition, const BoundaryConditionData& data)
+    {
+      double A_condition = data.boundary_A;
+      double u_condition = data.boundary_u;
+      const double characteristic_W_outgoing =
+          data.characteristic_W_outgoing +
+          data.dt * (-data.viscous_resistance_K_R * data.boundary_u / data.boundary_A);
+
+      switch (condition.bc_type)
+      {
+        case BoundaryConditionType::Pressure:
+        {
+          const double pressure_fct = condition.function->evaluate(data.time_n, 0);
+          A_condition = std::pow((pressure_fct - data.boundary_Pext) / data.beta_element +
+                                     std::sqrt(data.reference_area_element),
+              2);
+          u_condition =
+              characteristic_W_outgoing - data.normal * 4 * std::pow(A_condition, 0.25) *
+                                              std::sqrt(0.5 * data.beta_element / data.density_rho);
+          break;
+        }
+        case BoundaryConditionType::Flow:
+        {
+          const double flow_fct = condition.function->evaluate(data.time_n, 0);
+          conditions_from_newton_raphson(data.density_rho, flow_fct, data.reference_area_element,
+              characteristic_W_outgoing, data.beta_element, A_condition, u_condition);
+          break;
+        }
+      }
+      return {A_condition, u_condition};
+    }
+
+    /// Combines several lambdas into one overload set for std::visit.
+    template <typename... Ts>
+    struct Overloaded : Ts...
+    {
+      using Ts::operator()...;
+    };
+
+    /**
+     * Closes an outlet node with its outlet condition. Every alternative of OutletCondition needs
+     * its own overload, so a new alternative does not compile until it is handled here. Returns
+     * the boundary state (A, u).
+     */
+    std::pair<double, double> apply_outlet_condition(const OutletCondition& outlet_condition,
+        const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets)
+    {
+      const double characteristic_W_outgoing = data.characteristic_W_outgoing;
+
+      return std::visit(
+          Overloaded{
+              [&](const NodeCondition& node_condition) -> std::pair<double, double>
+              { return apply_node_condition(node_condition, data); },
+              [&](const ReflectionOutlet& reflection) -> std::pair<double, double>
+              {
+                const double characteristic_W_incoming =
+                    -4 * data.c_0 - reflection.factor * (characteristic_W_outgoing - 4 * data.c_0);
+
+                const double A_condition =
+                    std::pow((characteristic_W_outgoing - characteristic_W_incoming) * 0.25, 4) *
+                    std::pow(data.density_rho * 0.5 / data.beta_element, 2);
+                const double u_condition =
+                    (characteristic_W_outgoing + characteristic_W_incoming) * 0.5;
+                return {A_condition, u_condition};
+              },
+              [&](const OutletModelIndex& outlet_model_index) -> std::pair<double, double>
+              {
+                OutletModels::Outlet& outlet = all_outlets[outlet_model_index.index];
+
+                auto residuum_and_jacobian = [&](double A_eval) -> std::tuple<double, double>
+                {
+                  return outlet.evaluate_residual_jacobian(A_eval, data.reference_area_element,
+                      data.beta_element, data.boundary_Pext, data.density_rho,
+                      characteristic_W_outgoing, data.dt);
+                };
+
+                const double A_condition = Core::Utils::solve_local_newton(
+                    residuum_and_jacobian, data.boundary_A, 1e-8, 100);
+
+                const double u_condition =
+                    characteristic_W_outgoing -
+                    4 * std::pow(A_condition, 0.25) *
+                        std::sqrt(0.5 * data.beta_element / data.density_rho);
+                const double Q_condition = A_condition * u_condition;
+                outlet.update_outlet_data(Q_condition, data.dt, A_condition, data.beta_element,
+                    data.density_rho, characteristic_W_outgoing);
+                return {A_condition, u_condition};
+              },
+          },
+          outlet_condition);
     }
   }  // namespace
 
-  void fill_parameters(Parameters& parameters, Core::LinAlg::Vector<double>& solution,
-      Core::LinAlg::Vector<double>& reference_area, Core::LinAlg::Vector<double>& thickness,
-      Core::LinAlg::Vector<double>& Young, Core::LinAlg::Vector<double>& beta,
-      Core::LinAlg::Vector<double>& radius, const Core::FE::Discretization& discretization)
+  void fill_parameters(const Parameters& parameters,
+      const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
+      Core::LinAlg::Vector<double>& solution, Core::LinAlg::Vector<double>& reference_area,
+      Core::LinAlg::Vector<double>& thickness, Core::LinAlg::Vector<double>& Young,
+      Core::LinAlg::Vector<double>& beta, Core::LinAlg::Vector<double>& radius,
+      const Core::FE::Discretization& discretization)
   {
-    // constants to be computed from the input parameters
-    parameters.fluid.viscous_resistance_K_R =
-        8.0 * std::numbers::pi * parameters.fluid.viscosity_mu / parameters.fluid.density_rho;
+    const auto& pipe = parameters.vessels;
+    const double poisson_ratio_nu = pipe.wall_poisson_ratio;
 
     // elemental vectors
     for (const auto& node : discretization.my_row_node_range())
     {
       const int node_gid = node.global_id();
-      const int element_global_id = node.adjacent_elements()[0].global_id();
+      const auto element_it = adjacent_pipe_element_of_node.find(node_gid);
+      FOUR_C_ASSERT(element_it != adjacent_pipe_element_of_node.end(),
+          "Node {} has no adjacent pipe element.", node_gid);
+      const int pipe_element_id = element_it->second;
 
-      const double Young_value = parameters.material.youngs_modulus_E.at(element_global_id);
-      const double r0_value = parameters.geometry.reference_radius_r0.at(element_global_id);
+      const double Young_value = pipe.young_modulus.at(pipe_element_id);
+      const double r0_value = pipe.radius.at(pipe_element_id);
       const double A0_value = std::numbers::pi * r0_value * r0_value;
-      const double th_value = parameters.geometry.thickness_th.at(element_global_id);
-      const double beta_value =
-          (std::sqrt(std::numbers::pi) * th_value * Young_value) /
-          ((1 - std::pow(parameters.material.poisson_ratio_nu, 2)) * A0_value);
+      const double th_value = pipe.wall_thickness.at(pipe_element_id);
+      const double beta_value = (std::sqrt(std::numbers::pi) * th_value * Young_value) /
+                                ((1 - std::pow(poisson_ratio_nu, 2)) * A0_value);
 
       Young.replace_global_value(node_gid, Young_value);
       reference_area.replace_global_value(node_gid, A0_value);
@@ -141,11 +453,11 @@ namespace ReducedLung1dPipeFlow
     }
   }
 
-  void conditions_from_newton_raphson(const Parameters& input, const double Q_condition,
+  void conditions_from_newton_raphson(const double density_rho, const double Q_condition,
       const double boundary_A0, const double characteristic_W_outgoing, const double beta,
       double& A_condition, double& u_condition)
   {
-    const double rho_beta = input.fluid.density_rho / beta;
+    const double rho_beta = density_rho / beta;
     const double residual_constant = rho_beta * rho_beta * 0.5 / 1024.0;
 
     auto residuum_and_jacobian = [&](double W_in) -> std::tuple<double, double>
@@ -383,36 +695,34 @@ namespace ReducedLung1dPipeFlow
     }
   }
 
-  void run_reduced_lung_1d_pipe_flow(const ReducedLung1dPipeFlowContext& context)
+  void run_one_d_pipe_flow(const OneDPipeFlowContext& context)
   {
-    FOUR_C_ASSERT_ALWAYS(
-        context.artery_discretization != nullptr, "Artery discretization is not initialized.");
-    FOUR_C_ASSERT_ALWAYS(
-        context.reduced_lung_parameters != nullptr, "Reduced lung parameters are not initialized.");
-    FOUR_C_ASSERT_ALWAYS(
-        context.function_of_time_by_id, "Function lookup callback is not initialized.");
-    FOUR_C_ASSERT_ALWAYS(context.io_parameters != nullptr, "I/O parameters are not initialized.");
-    FOUR_C_ASSERT_ALWAYS(
-        context.output_control_file != nullptr, "Output control file is not initialized.");
-    FOUR_C_ASSERT_ALWAYS(context.linear_solver_parameters != nullptr,
-        "Linear solver parameters are not initialized.");
-    FOUR_C_ASSERT_ALWAYS(
-        context.solver_params_callback, "Solver parameter callback is not initialized.");
-    FOUR_C_ASSERT_ALWAYS(context.add_field_test, "Result test callback is not initialized.");
-    FOUR_C_ASSERT_ALWAYS(context.test_all, "Result test runner callback is not initialized.");
-
-    std::shared_ptr<Core::FE::Discretization> discretization = context.artery_discretization;
-    if (!discretization->filled() || !discretization->have_dofs())
-    {
-      discretization->fill_complete({.assign_degrees_of_freedom = true,
-          .init_elements = true,
-          .do_boundary_conditions = true});
-    }
-
     // parameters for time and blood from input file
-    Parameters input = context.reduced_lung_parameters->get<Parameters>("general");
-    input.boundary_conditions.bc_fct =
-        &context.function_of_time_by_id(input.boundary_conditions.function_id_inflow);
+    const auto& pipe = context.parameters->vessels;
+    const auto& dynamics = context.parameters->dynamics;
+    const auto& fluid = context.parameters->fluid_properties;
+
+    // constants of the solver, derived from the input
+    const double density_rho = fluid.density;
+    const double viscosity_mu = fluid.dynamic_viscosity;
+    // viscous resistance of flow per unit length of tube
+    const double viscous_resistance_K_R = 8.0 * std::numbers::pi * viscosity_mu / density_rho;
+    const double poisson_ratio_nu = pipe.wall_poisson_ratio;
+    const int n_steps = dynamics.number_of_steps;
+    const int result_every = dynamics.results_every;
+
+    // geometry read from VTU mesh: the pipe cells form the discretization, boundary conditions
+    // are assigned to its nodes via their `bc_id`
+    ReducedLung::LungMesh mesh_info;
+    std::shared_ptr<Core::FE::Discretization> discretization =
+        build_discretization_from_vtu(context, mesh_info);
+
+    const auto adjacent_pipe_element_of_node =
+        create_adjacent_pipe_element_of_node(*discretization);
+
+    const std::unordered_map<int, NodeCondition> node_conditions =
+        make_node_conditions(context.parameters->boundary_conditions,
+            context.function_of_time_by_id, mesh_info.bc_nodes);
 
     // vectors with nodal properties (changing over time)
     Core::LinAlg::Vector<double> solution(*discretization->dof_row_map());
@@ -431,8 +741,8 @@ namespace ReducedLung1dPipeFlow
     Core::LinAlg::Vector<double> beta(*discretization->node_row_map());
     Core::LinAlg::Vector<double> beta_evaluation(*discretization->node_col_map());
 
-    fill_parameters(input, solution, reference_area_0, thickness_th, Young, beta, radius_solution,
-        *discretization);
+    fill_parameters(*context.parameters, adjacent_pipe_element_of_node, solution, reference_area_0,
+        thickness_th, Young, beta, radius_solution, *discretization);
 
     //  export to column vectors for parallel evaluation
     Core::LinAlg::export_to(solution, solution_for_evaluation);
@@ -467,6 +777,17 @@ namespace ReducedLung1dPipeFlow
     Core::LinAlg::export_to(normals_evaluation, normals);
     Core::LinAlg::export_to(normals, normals_evaluation);
 
+    // Conditions can only be attached to boundary nodes of the vessel network
+    for (const auto& [node_id, condition] : node_conditions)
+    {
+      const int local_id = normals_evaluation.get_map().lid(node_id);
+      if (local_id == -1) continue;  // the node is not known on this rank
+      FOUR_C_ASSERT_ALWAYS(normals_evaluation.get_values()[local_id] != 0.0,
+          "Node {} carries a boundary condition, but is not a boundary node of the vessel "
+          "network.",
+          node_id);
+    }
+
     // Get local rank
     const int mpi_rank = Core::Communication::my_mpi_rank(discretization->get_comm());
     const auto comm = discretization->get_comm();
@@ -495,9 +816,9 @@ namespace ReducedLung1dPipeFlow
         local_in_out_nodes, comm);  // contains all nodes with normal_in_out = +/-1
     std::unordered_set<int> visited_nodes;
     std::vector<JunctionInfo> all_junctions;
-    std::vector<int> boundary_nodes;
-    std::vector<ReducedLung1DPipe::TerminalUnit::TerminalUnitModel> all_terminal_units;
-    std::unordered_map<int, std::size_t> global_tu_id_to_index;
+    std::vector<int> outlet_boundary_nodes;
+    std::vector<OutletModels::Outlet> all_outlets;
+    std::unordered_map<int, std::size_t> outlet_model_index_by_global_nid;
 
     for (auto it = all_in_out_nodes.begin(); it != all_in_out_nodes.end(); ++it)
     {
@@ -528,31 +849,33 @@ namespace ReducedLung1dPipeFlow
                                           junction_info.node_owners.end();
         if (does_this_rank_participate) all_junctions.emplace_back(junction_info);
       }
-      // treat terminal units and create TU model per boundary node if node has information on
-      // terminal unit
+      // treat single-node boundaries; outlet conditions are built after all nodes are classified
       else if (junction_info.node_ids.size() == 1 &&
-               input.boundary_conditions.output == "terminal_unit" &&
-               normals_evaluation.get_map().lid(junction_info.node_ids.front()) != -1 &&
-               normals_evaluation.get_values()[normals_evaluation.get_map().lid(
-                   junction_info.node_ids.front())] == 1)
+               normals_evaluation.get_map().lid(junction_info.node_ids.front()) != -1)
       {
-        // Find the element ID for the terminal node to access element-level properties
-        const int terminal_node_id = junction_info.node_ids.front();
-        const auto* terminal_node = discretization->g_node(terminal_node_id);
-        const int element_id = terminal_node->adjacent_elements()[0].global_id();
-        const double root_radius = input.geometry.reference_radius_r0.at(element_id);
+        const int boundary_node_id = junction_info.node_ids.front();
+        const int normal = static_cast<int>(
+            normals_evaluation.get_values()[normals_evaluation.get_map().lid(boundary_node_id)]);
 
-        // Create terminal units
-        ReducedLung1DPipe::TerminalUnit::TerminalUnitModel tu_model =
-            ReducedLung1DPipe::TerminalUnit::create_terminal_unit_model(
-                input, terminal_node_id, root_radius, junction_info.node_owners.front());
-
-        // create map to access terminal units
-        global_tu_id_to_index[tu_model.data.global_node_id] = all_terminal_units.size();
-        // add to vector
-        all_terminal_units.push_back(std::move(tu_model));
+        if (normal == -1)
+        {
+          // inlet: flow or pressure has to be prescribed
+          FOUR_C_ASSERT_ALWAYS(node_conditions.contains(boundary_node_id),
+              "Inlet node {} needs a boundary condition 'flow' or 'pressure' (point data "
+              "'bc_id').",
+              boundary_node_id);
+        }
+        else
+        {
+          FOUR_C_ASSERT(normal == 1, "Boundary node {} has an invalid normal.", boundary_node_id);
+          outlet_boundary_nodes.push_back(boundary_node_id);
+        }
       }
     }
+
+    const OutletConditionMap outlet_conditions = make_outlet_conditions(context, node_conditions,
+        adjacent_pipe_element_of_node, reference_area_0_evaluation, outlet_boundary_nodes,
+        all_outlets, outlet_model_index_by_global_nid);
     // Now we have a list of all_junctions that are relevant on a rank. This means every rank know
     // which nodes/dof are required to evaluate the junction.
     std::vector<int> locally_relevant_dof_for_junctions;
@@ -610,7 +933,7 @@ namespace ReducedLung1dPipeFlow
     /************/
 
     double time_n = 0.0;
-    double dt = input.final_time / input.n_steps;
+    double dt = dynamics.time_increment;
 
     Core::FE::AssembleStrategy strategy(0, 0, mass_matrix, nullptr, rhs, nullptr, nullptr);
 
@@ -659,7 +982,7 @@ namespace ReducedLung1dPipeFlow
 
         // check if junction or outer boundary
 
-        // set property if node is junction, capillary or boundary
+        // set property if node is junction or boundary
         if (normals_for_junctions.get_map().lid(global_node_id) != -1)
         {
           is_junction[inode] = true;
@@ -736,13 +1059,12 @@ namespace ReducedLung1dPipeFlow
         Core::LinAlg::Matrix<2, 2> H;
         H(0, 0) = velocity_u;
         H(0, 1) = area_A;
-        H(1, 0) = 0.5 * beta_element / (input.fluid.density_rho * std::sqrt(area_A));
+        H(1, 0) = 0.5 * beta_element / (density_rho * std::sqrt(area_A));
         H(1, 1) = velocity_u;
 
         // Define helpers for test functions Psi
         // characteristic speed lambda = |u +/- c|
-        const double sound_speed =
-            std::sqrt(0.5 * beta_element * std::sqrt(area_A) / input.fluid.density_rho);
+        const double sound_speed = std::sqrt(0.5 * beta_element * std::sqrt(area_A) / density_rho);
         const double lambda_max =
             std::max(std::abs(velocity_u + sound_speed), std::abs(velocity_u - sound_speed));
 
@@ -796,16 +1118,14 @@ namespace ReducedLung1dPipeFlow
             (std::sqrt(std::numbers::pi) *
                     ((thickness_element * dYoung_dxi_gp * inv_det) * reference_area_element) -
                 thickness_element * Young_element * dA0_dxi_gp * inv_det) /
-            std::pow(
-                reference_area_element * (1 - std::pow(input.material.poisson_ratio_nu, 2)), 2);
+            std::pow(reference_area_element * (1 - std::pow(poisson_ratio_nu, 2)), 2);
         const double dp_dA0 = ((-0.5) * beta_element) / std::sqrt(reference_area_element);
 
         Core::LinAlg::Matrix<2, 1> S;
         S.put_scalar(0.0);
         S(1, 0) +=
-            (-1 / input.fluid.density_rho) *
-            (input.fluid.viscous_resistance_K_R * input.fluid.density_rho * velocity_u / area_A +
-                dp_dA0 * dA0_dxi_gp * inv_det + dp_dbeta * dbeta_dx);
+            (-1 / density_rho) * (viscous_resistance_K_R * density_rho * velocity_u / area_A +
+                                     dp_dA0 * dA0_dxi_gp * inv_det + dp_dbeta * dbeta_dx);
 
         // Apply source term
         for (int i = 0; i < 4; ++i)
@@ -863,7 +1183,7 @@ namespace ReducedLung1dPipeFlow
           Core::LinAlg::Matrix<2, 2> H;
           H(0, 0) = boundary_u;
           H(0, 1) = boundary_A;
-          H(1, 0) = 0.5 * beta_element / (input.fluid.density_rho * std::sqrt(boundary_A));
+          H(1, 0) = 0.5 * beta_element / (density_rho * std::sqrt(boundary_A));
           H(1, 1) = boundary_u;
 
           // Define the test functions according to Petrov Galerkin Psi = N + delta * H^T *
@@ -871,7 +1191,7 @@ namespace ReducedLung1dPipeFlow
 
           // sound speed at boundary node
           const double sound_speed_c_boundary =
-              std::sqrt(0.5 * beta_element * (std::sqrt(boundary_A) / input.fluid.density_rho));
+              std::sqrt(0.5 * beta_element * (std::sqrt(boundary_A) / density_rho));
           const double lambda_max = std::max(std::abs(boundary_u + sound_speed_c_boundary),
               std::abs(boundary_u - sound_speed_c_boundary));
           const double L = compute_length(element);
@@ -904,13 +1224,13 @@ namespace ReducedLung1dPipeFlow
           // extrapolation of variables at x = lambda * dt
           double A_l = N1 * boundary_A + N2 * inner_A;
           double u_l = N1 * boundary_u + N2 * inner_u;
-          double c_l = std::sqrt(beta_element * std::sqrt(A_l) / (2 * input.fluid.density_rho));
+          double c_l = std::sqrt(beta_element * std::sqrt(A_l) / (2 * density_rho));
 
           // defining outgoing characteristic at dt*lambda
           double characteristic_W_outgoing = u_l + normal_in_out[boundary_local_index] * 4 * c_l;
           // characteristics in reference state
-          double c_0 = std::sqrt(
-              beta_element * std::sqrt(reference_area_element) / (2 * input.fluid.density_rho));
+          double c_0 =
+              std::sqrt(beta_element * std::sqrt(reference_area_element) / (2 * density_rho));
 
           // if junction, update outgoing characteristics
           if (is_junction[boundary_local_index])
@@ -926,122 +1246,41 @@ namespace ReducedLung1dPipeFlow
           }
 
           //-------------------------------------------------------------------------------
-          // when outer boundary: prescribed parameter and reflection boundary condition
+          // when outer boundary: prescribed boundary condition or outlet model
           //-------------------------------------------------------------------------------
           else
           {
-            double u_condition = boundary_u;
-            double A_condition = boundary_A;
+            const int global_node_id = element.node_ids()[boundary_local_index];
 
-            // inlet
-            if (normal_in_out[boundary_local_index] == -1)
-            {
-              //  modify outgoing characteristic if source term is used
-              characteristic_W_outgoing +=
-                  dt * (-input.fluid.viscous_resistance_K_R * boundary_u / boundary_A);
+            const BoundaryConditionData boundary_condition_data{.time_n = time_n,
+                .dt = dt,
+                .density_rho = density_rho,
+                .boundary_A = boundary_A,
+                .boundary_u = boundary_u,
+                .reference_area_element = reference_area_element,
+                .beta_element = beta_element,
+                .boundary_Pext = boundary_Pext,
+                .characteristic_W_outgoing = characteristic_W_outgoing,
+                .c_0 = c_0,
+                .normal = normal_in_out[boundary_local_index],
+                .viscous_resistance_K_R = viscous_resistance_K_R};
 
-              // prescribed u
-              if (input.boundary_conditions.input == "velocity")
-              {
-                u_condition = input.boundary_conditions.bc_fct->evaluate(time_n, 0);
-                // A derived from characteristics and prescribed u
-                A_condition = (std::pow(u_condition - characteristic_W_outgoing, 4) / 64) *
-                              std::pow(input.fluid.density_rho / beta_element, 2);
-              }
-              else if (input.boundary_conditions.input == "area")
-              {
-                A_condition = input.boundary_conditions.bc_fct->evaluate(time_n, 0);
-                u_condition = characteristic_W_outgoing +
-                              4 * std::pow(A_condition, 0.25) *
-                                  std::sqrt(0.5 * beta_element / input.fluid.density_rho);
-              }
-              else if (input.boundary_conditions.input == "pressure")
-              {
-                // prescribed p from function
-                double pressure_fct = input.boundary_conditions.bc_fct->evaluate(time_n, 0);
-                A_condition = std::pow((pressure_fct - boundary_Pext) / beta_element +
-                                           std::sqrt(reference_area_element),
-                    2);
-                u_condition = characteristic_W_outgoing +
-                              4 * std::pow(A_condition, 0.25) *
-                                  std::sqrt(0.5 * beta_element / input.fluid.density_rho);
-              }
-              else if (input.boundary_conditions.input == "flow")
-              {
-                // Newton-Raphson iteration to get conditions for A and u
-                // Q = A(W1, W2) * u(W1,W2)
-                double flow_fct = input.boundary_conditions.bc_fct->evaluate(time_n, 0);
-
-                conditions_from_newton_raphson(input, flow_fct, reference_area_element,
-                    characteristic_W_outgoing, beta_element, A_condition, u_condition);
-              }
-              else
-              {
-                FOUR_C_ASSERT(false, "no boundary condition provided");
-              }
-            }
             // outlet
-            else
+            const auto close_outlet = [&]()
             {
-              if (input.boundary_conditions.output == "reflection")
-              {
-                double reflection_factor = input.boundary_conditions.condition_outflow;
-                double characteristic_W_incoming =
-                    -4 * c_0 - reflection_factor * (characteristic_W_outgoing - 4 * c_0);
+              const auto outlet_condition_it = outlet_conditions.find(global_node_id);
+              FOUR_C_ASSERT(outlet_condition_it != outlet_conditions.end(),
+                  "Outlet node {} has no outlet condition.", global_node_id);
 
-                FOUR_C_ASSERT(reflection_factor >= -1 && reflection_factor <= 1,
-                    "Error in reflection factor computation.");
-                A_condition =
-                    std::pow((characteristic_W_outgoing - characteristic_W_incoming) * 0.25, 4) *
-                    std::pow(input.fluid.density_rho * 0.5 / beta_element, 2);
-                u_condition = (characteristic_W_outgoing + characteristic_W_incoming) * 0.5;
-              }
-              else if (input.boundary_conditions.output == "pressure")
-              {
-                // prescribed p at outlet
-                A_condition = std::pow(
-                    (input.boundary_conditions.condition_outflow - boundary_Pext) / beta_element +
-                        std::sqrt(reference_area_element),
-                    2);
-                u_condition = characteristic_W_outgoing -
-                              4 * std::pow(A_condition, 0.25) *
-                                  std::sqrt(0.5 * beta_element / input.fluid.density_rho);
-              }
-              else if (input.boundary_conditions.output == "terminal_unit")
-              {
-                // access TerminalUnitModel at output node
-                auto it = global_tu_id_to_index.find(element.node_ids()[boundary_local_index]);
-                if (it == global_tu_id_to_index.end())
-                {
-                  FOUR_C_ASSERT(false, "Wrong Terminal Unit mapping.");
-                  return;
-                }
-                ReducedLung1DPipe::TerminalUnit::TerminalUnitModel& terminal_unit =
-                    all_terminal_units[it->second];
+              return apply_outlet_condition(
+                  outlet_condition_it->second, boundary_condition_data, all_outlets);
+            };
 
-                auto residuum_and_jacobian = [&](double A_eval) -> std::tuple<double, double>
-                {
-                  return terminal_unit.evaluate_residual_jacobian(A_eval, reference_area_element,
-                      beta_element, boundary_Pext, input.fluid.density_rho,
-                      characteristic_W_outgoing, dt);
-                };
-
-                A_condition =
-                    Core::Utils::solve_local_newton(residuum_and_jacobian, A_condition, 1e-8, 100);
-
-                u_condition = characteristic_W_outgoing -
-                              4 * std::pow(A_condition, 0.25) *
-                                  std::sqrt(0.5 * beta_element / input.fluid.density_rho);
-                double Q_condition = A_condition * u_condition;
-                // update model data
-                terminal_unit.update_terminal_unit_data(Q_condition, dt, A_condition, beta_element,
-                    input.fluid.density_rho, characteristic_W_outgoing);
-              }
-              else
-              {
-                FOUR_C_ASSERT(false, "no outlet boundary condition provided");
-              }
-            }
+            const bool is_inlet = normal_in_out[boundary_local_index] == -1;
+            const auto [A_condition, u_condition] =
+                is_inlet ? apply_node_condition(
+                               node_conditions.at(global_node_id), boundary_condition_data)
+                         : close_outlet();
 
             FOUR_C_ASSERT(
                 (boundary_u + sound_speed_c_boundary) * dt / L < 1, "CFL condition violated.");
@@ -1050,12 +1289,12 @@ namespace ReducedLung1dPipeFlow
             double F2 =
                 0.5 * std::pow(u_condition, 2) +
                 (beta_element * (std::sqrt(A_condition) - std::sqrt(reference_area_element))) /
-                    input.fluid.density_rho;
+                    density_rho;
             double F1_h = boundary_A * boundary_u;
             double F2_h =
                 0.5 * std::pow(boundary_u, 2) +
                 (beta_element * (std::sqrt(boundary_A) - std::sqrt(reference_area_element))) /
-                    input.fluid.density_rho;
+                    density_rho;
 
             element_rhs(2 * boundary_local_index) +=
                 normal_in_out[boundary_local_index] * (F1_h - F1);
@@ -1094,7 +1333,7 @@ namespace ReducedLung1dPipeFlow
     auto y = std::make_shared<Core::LinAlg::Vector<double>>(*discretization->dof_row_map());
 
     // Time loop
-    for (int i = 0; i < input.n_steps; i++)
+    for (int i = 0; i < n_steps; i++)
     {
       time_n = i * dt;
       const double time_np = time_n + dt;
@@ -1105,11 +1344,11 @@ namespace ReducedLung1dPipeFlow
       // export characteristics information to junction mapping
       Core::LinAlg::export_to(owned_characteristics_at_junction, characteristics_for_junctions);
 
-      get_conditions_at_junctions(input.fluid.density_rho, characteristics_for_junctions,
-          solution_for_junction, normals_for_junctions, area0_for_junctions, beta_for_junctions,
-          all_junctions, updated_solutions_on_junctions);
+      get_conditions_at_junctions(density_rho, characteristics_for_junctions, solution_for_junction,
+          normals_for_junctions, area0_for_junctions, beta_for_junctions, all_junctions,
+          updated_solutions_on_junctions);
 
-      update_rhs_with_junction_properties(input.fluid.density_rho, *rhs_junction,
+      update_rhs_with_junction_properties(density_rho, *rhs_junction,
           updated_solutions_on_junctions, beta, reference_area_0, normals, solution, all_junctions);
 
       //     update rhs with contributions from junction
@@ -1134,7 +1373,7 @@ namespace ReducedLung1dPipeFlow
       rhs_junction->put_scalar(0.0);
       y->put_scalar(0.0);
 
-      if ((i + 1) % input.result_every == 0)
+      if (result_every > 0 && (i + 1) % result_every == 0)
       {
         // output for visualization
         for (const auto& node : discretization->my_row_node_range())
@@ -1172,17 +1411,19 @@ namespace ReducedLung1dPipeFlow
     // Result tests
     auto sol_ptr = std::make_shared<const Core::LinAlg::Vector<double>>(solution);
     std::shared_ptr<Core::Utils::ResultTest> resulttest =
-        std::make_shared<ReducedLung1dPipeFlow::ResultTest>(discretization, sol_ptr,
-            std::move(all_terminal_units), std::move(global_tu_id_to_index));
+        std::make_shared<ResultTest>(discretization, sol_ptr, std::move(all_outlets),
+            std::move(outlet_model_index_by_global_nid));
     context.add_field_test(resulttest);
     context.test_all(discretization->get_comm());
   }
 
-  void main()
+  void pipe_flow_1d_main()
   {
-    const ReducedLung1dPipeFlowContext context =
-        make_reduced_lung_1d_pipe_flow_context_from_problem(*Global::Problem::instance());
-    run_reduced_lung_1d_pipe_flow(context);
+    Global::Problem& problem = *Global::Problem::instance();
+    const auto parameters = problem.parameters().get<Parameters>("reduced_lung_1d_pipe_flow");
+    const OneDPipeFlowContext context =
+        make_reduced_lung_1d_pipe_flow_context_from_problem(problem, parameters);
+    run_one_d_pipe_flow(context);
   }
-}  // namespace ReducedLung1dPipeFlow
+}  // namespace ReducedLung::PipeFlow1D
 FOUR_C_NAMESPACE_CLOSE

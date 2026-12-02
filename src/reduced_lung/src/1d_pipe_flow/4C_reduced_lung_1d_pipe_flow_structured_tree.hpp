@@ -11,15 +11,16 @@
 #include "4C_config.hpp"
 
 #include "4C_reduced_lung_1d_pipe_flow_input.hpp"
+#include "4C_utils_function.hpp"
 
 #include <complex>
 #include <functional>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
-namespace ReducedLung1DPipe
+namespace ReducedLung::PipeFlow1D
 {
-  namespace TerminalUnit
+  namespace OutletModels
   {
     /**
      * @brief Structured tree outflow condition following Olufsen et al.
@@ -31,9 +32,9 @@ namespace ReducedLung1DPipe
      * to an impulse response z(t) via IFFT. The boundary pressure is obtained
      * using z(t) and the flow history Q(t): p_ST(t) = integral_0^t z(tau) Q(t-tau) dtau
      */
-    struct StructuredTreeTerminalUnit
+    struct StructuredTreeOutlet
     {
-      double root_radius;                   ///< Root radius of the tree at the terminal node
+      double root_radius;                   ///< Root radius of the tree at the outlet node
       double exponent_xi;                   ///< Power-law exponent xi in r_p^xi = r_d1^xi + r_d2^xi
       double asymmetry_ratio_gamma;         ///< Asymmetry ratio gamma = (r_small / r_large)^2
       double termination_radius_r_min;      ///< Minimum radius where the tree terminates
@@ -57,27 +58,30 @@ namespace ReducedLung1DPipe
       double convolved_pressure;
     };
 
-    // Functions for structured tree outlet condition built similar to terminal_unit
     /**
-     * Initializes the structured tree model for each terminal unit.
+     * Initializes the structured tree model for each outlet.
      * @param st_model struct with information from input file
-     * @param global_id of terminal node
-     * @param root_radius of terminal node
+     * @param function_of_anything_by_id callback for functions of anything
+     * @param root_radius of the outlet node
      * @param density_rho fluid parameter
      * @param viscosity_mu fluid parameter
      * @param dt timestep-size
      * @param period cardiac period or final time if no cardiac period defined
+     * @param outlet_element_id id of the pipe element next to the outlet node, used to access the
+     * input fields
      * @return filled structured tree container
      */
-    StructuredTreeTerminalUnit create_structured_tree_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::StructuredTreeModel& st_model,
-        int global_id, double root_radius, double density_rho, double viscosity_mu, double dt,
-        double period);
+    StructuredTreeOutlet create_structured_tree_model(
+        const Parameters::BoundaryConditions::Outlet::StructuredTree& st_model,
+        const std::function<const Core::Utils::FunctionOfAnything&(int)>&
+            function_of_anything_by_id,
+        int outlet_element_id, double root_radius, double density_rho, double viscosity_mu,
+        double dt, double period);
 
     /**
      * Compute the root impedance spectrum Z[k] = Z(k*domega) of a structured tree.
      *
-     * The spectrum is stored on the model as StructuredTreeTerminalUnit::impedance_spectrum, which
+     * The spectrum is stored on the model as StructuredTreeOutlet::impedance_spectrum, which
      * is used by 1D BC to assemble the impulse response.
      * @param st_model structured-tree model
      * @param density_rho fluid parameter
@@ -86,32 +90,32 @@ namespace ReducedLung1DPipe
      * @return root impedance spectrum, Hermitian, of size n_cycle
      */
     std::vector<std::complex<double>> compute_structured_tree_impedance(
-        const StructuredTreeTerminalUnit& st_model, double density_rho, double viscosity_mu,
+        const StructuredTreeOutlet& st_model, double density_rho, double viscosity_mu,
         const std::function<double(double)>& evaluate_eh_over_r);
 
     /**
-     * Evaluate residual when terminal unit is structured-tree model.
-     * @param area_A A^n at terminal node coupling to terminal unit
-     * @param flow_Q Q^n at terminal node coupling to terminal unit
-     * @param reference_area_A0 A0 at terminal node coupling to terminal unit
+     * Evaluate residual when outlet is structured-tree model.
+     * @param area_A A^n at outlet node coupling to outlet
+     * @param flow_Q Q^n at outlet node coupling to outlet
+     * @param reference_area_A0 A0 at outlet node coupling to outlet
      * @param beta vessel wall stiffness coefficient
      * @param Pext external pressure given in input file
      * @param st_model updated structured-tree struct
      * @return residual
      */
     double evaluate_structured_tree_residual(double area_A, double flow_Q, double reference_area_A0,
-        double beta, double Pext, const StructuredTreeTerminalUnit& st_model);
+        double beta, double Pext, const StructuredTreeOutlet& st_model);
 
     /**
-     * Evaluate jacobian when terminal unit is structured-tree model.
-     * @param area_A A^n at terminal node coupling to terminal unit
-     * @param dQdA dQdA^n at terminal node coupling to terminal unit
+     * Evaluate jacobian when outlet is structured-tree model.
+     * @param area_A A^n at outlet node coupling to outlet
+     * @param dQdA dQdA^n at outlet node coupling to outlet
      * @param beta vessel wall stiffness coefficient
      * @param st_model updated structured-tree struct
      * @return jacobian
      */
     double evaluate_structured_tree_jacobian(
-        double area_A, double dQdA, double beta, const StructuredTreeTerminalUnit& st_model);
+        double area_A, double dQdA, double beta, const StructuredTreeOutlet& st_model);
 
     /**
      * Update structured tree container: Push new flow_Q into circular buffer containing flow
@@ -119,9 +123,9 @@ namespace ReducedLung1DPipe
      * @param st_model structured-tree struct from last time step
      * @param flow_Q new flow to update structured-tree struct with
      */
-    void update_structured_tree_data(StructuredTreeTerminalUnit& st_model, double flow_Q);
+    void update_structured_tree_data(StructuredTreeOutlet& st_model, double flow_Q);
 
-  }  // namespace TerminalUnit
-}  // namespace ReducedLung1DPipe
+  }  // namespace OutletModels
+}  // namespace ReducedLung::PipeFlow1D
 FOUR_C_NAMESPACE_CLOSE
 #endif  // FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_STRUCTURED_TREE_HPP

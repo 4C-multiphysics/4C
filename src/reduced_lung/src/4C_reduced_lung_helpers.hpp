@@ -22,6 +22,7 @@
 #include <mpi.h>
 
 #include <array>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <span>
@@ -141,11 +142,12 @@ namespace ReducedLung
    * @param element_nodes Element connectivity as [node_in, node_out] with 0-based node ids,
    *   indexed by 0-based element id.
    * @param rebalance_parameters Parameters for mesh rebalancing/partitioning.
+   * @param num_dof_per_node Number of dofs the discretization assigns to every node.
    */
   void build_discretization_from_nodes_and_elements(Core::FE::Discretization& discretization,
       std::span<const std::array<double, 3>> node_coordinates,
       std::span<const std::array<int, 2>> element_nodes,
-      const Core::Rebalance::RebalanceParameters& rebalance_parameters);
+      const Core::Rebalance::RebalanceParameters& rebalance_parameters, int num_dof_per_node = 1);
 
   /*!
    * @brief Build a minimal discretization from a VTU mesh file.
@@ -157,14 +159,15 @@ namespace ReducedLung
    * cells must be oriented along the flow direction.
    *
    * @param discretization Target 4C discretization to populate.
-   * @param geometry Reduced lung geometry description pointing to the VTU mesh file.
+   * @param mesh_file Path to the VTU mesh file.
    * @param rebalance_parameters Parameters for mesh rebalancing/partitioning.
+   * @param num_dof_per_node Number of dofs the discretization assigns to every node.
    *
    * @return The mesh that was read together with its cell block layout.
    */
   LungMesh build_discretization_from_mesh(Core::FE::Discretization& discretization,
-      const ReducedLungParameters::Geometry& geometry,
-      const Core::Rebalance::RebalanceParameters& rebalance_parameters);
+      const std::filesystem::path& mesh_file,
+      const Core::Rebalance::RebalanceParameters& rebalance_parameters, int num_dof_per_node = 1);
 
   /*!
    * @brief Initialize all input fields that are given as `from_mesh` from the lung mesh.

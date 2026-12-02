@@ -132,7 +132,7 @@ void entrypoint_switch()
       break;
 
     case Core::ProblemType::one_d_pipe_flow:
-      ReducedLung1dPipeFlow::main();
+      ReducedLung::PipeFlow1D::pipe_flow_1d_main();
       break;
 
     case Core::ProblemType::poroelast:

@@ -1,29 +1,35 @@
 TITLE:
-  - "6 elements form a T like structure. The nodes 3, 4, and 7 form the junction."
-  - "Flow bc at tube inlet, zero pressure at both outlets."
+  - "6 elements form a T like structure. The nodes 3, 8, and 9 form the junction."
+  - "Flow bc at tube inlet, free outflow with zero reflection factor at both outlets."
   - "Test 1D wave propagation through a small single junction."
-reduced_lung:
-  general:
-    final_time: 0.1
-    steps: 10000
-    result_every: 10000
-    fluid_properties:
-      density_rho: 1
-      viscosity_mu: 0.035
-    geometry_parameters:
-      reference_radius_r0:
-        constant: 1.0118988298619669
-      thickness_th:
-        constant: 0.05
-    material_parameters:
-      Poisson_ratio_nue: 0.5
-      Young_E:
-        constant: 510000
-    boundary_conditions:
-      input: flow
-      function_ID: 1
-      output: reflection
-      condition_outflow: 0
+reduced_lung_1d_pipe_flow:
+  dynamics:
+    time_increment: 1.0e-5
+    number_of_steps: 10000
+    results_every: 10000
+    linear_solver: 1
+  geometry:
+    file: "vtu/reduced_lung_1d_pipe_flow_junction.vtu"
+  fluid_properties:
+    density: 1
+    dynamic_viscosity: 0.035
+  vessels:
+    radius:
+      constant: 1.0118988298619669
+    wall_thickness:
+      constant: 0.05
+    young_modulus:
+      constant: 510000
+    poisson_ratio: 0.5
+  boundary_conditions:
+    flow:
+      - id: 1
+        function_id: 1
+    outlet:
+      type: Reflection
+      reflection_model:
+        reflection_factor:
+          constant: 0
 PROBLEM TYPE:
   PROBLEMTYPE: "Reduced_Lung_1D_Pipe_Flow"
 IO/RUNTIME VTK OUTPUT:
@@ -33,34 +39,6 @@ SOLVER 1:
   NAME: "Arterial_Network_Solver"
 FUNCT1:
   - SYMBOLIC_FUNCTION_OF_TIME: "(1 - cos(2*pi*t/0.2)) * heaviside(0.2 - t)"
-
-NODE COORDS:
-  - NODE 1 COORD 0.00 0.00 0.00
-  - NODE 2 COORD 0.25 0.00 0.00
-  - NODE 3 COORD 0.50 0.00 0.00
-  - NODE 4 COORD 0.50 0.00 0.00
-  - NODE 5 COORD 0.50 0.25 0.00
-  - NODE 6 COORD 0.50 0.50 0.00
-  - NODE 7 COORD 0.50 0.00 0.00
-  - NODE 8 COORD 0.50 -0.25 0.00
-  - NODE 9 COORD 0.50 -0.50 0.00
-ARTERY ELEMENTS:
-  - 1 ART LINE2 1 2 MAT 1 GP 5 TYPE LinExp DIAM 24.0
-  - 2 ART LINE2 2 3 MAT 1 GP 5 TYPE LinExp DIAM 24.0
-  - 3 ART LINE2 4 5 MAT 1 GP 5 TYPE LinExp DIAM 24.0
-  - 4 ART LINE2 5 6 MAT 1 GP 5 TYPE LinExp DIAM 12.0
-  - 5 ART LINE2 7 8 MAT 1 GP 5 TYPE LinExp DIAM 12.0
-  - 6 ART LINE2 8 9 MAT 1 GP 5 TYPE LinExp DIAM 12.0
-MATERIALS:
-  - MAT: 1
-    MAT_CNST_ART:
-      VISCOSITY: 0.04
-      DENS: 0.001
-      YOUNG: 400000
-      NUE: 0.5
-      TH: 1.63
-      PEXT1: 0
-      PEXT2: 0
 RESULT DESCRIPTION:
   - ARTNET:
       DIS: "artery"
@@ -70,26 +48,25 @@ RESULT DESCRIPTION:
       TOLERANCE: 1e-8
   - ARTNET:
       DIS: "artery"
-      NODE: 6
+      NODE: 5
       QUANTITY: "flow"
       VALUE: 0.9944987
-      TOLERANCE: 1e-8
-  - ARTNET:
-      DIS: "artery"
-      NODE: 9
-      QUANTITY: "flow"
-      VALUE: 0.9944987
-      TOLERANCE: 1e-8
-  - ARTNET:
-      DIS: "artery"
-      NODE: 4
-      QUANTITY: "flow"
-      VALUE: 1.00199123
       TOLERANCE: 1e-8
   - ARTNET:
       DIS: "artery"
       NODE: 7
       QUANTITY: "flow"
+      VALUE: 0.9944987
+      TOLERANCE: 1e-8
+  - ARTNET:
+      DIS: "artery"
+      NODE: 8
+      QUANTITY: "flow"
       VALUE: 1.00199123
       TOLERANCE: 1e-8
-
+  - ARTNET:
+      DIS: "artery"
+      NODE: 9
+      QUANTITY: "flow"
+      VALUE: 1.00199123
+      TOLERANCE: 1e-8

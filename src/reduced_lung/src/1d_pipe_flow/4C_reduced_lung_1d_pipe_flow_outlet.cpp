@@ -7,41 +7,39 @@
 
 #include "4C_config.hpp"
 
-#include "4C_reduced_lung_1d_pipe_flow_terminal_unit.hpp"
+#include "4C_reduced_lung_1d_pipe_flow_outlet.hpp"
 
-#include "4C_reduced_lung_1d_pipe_flow_input.hpp"
 #include "4C_utils_exceptions.hpp"
 
 #include <cmath>
 
 FOUR_C_NAMESPACE_OPEN
-namespace ReducedLung1DPipe
+namespace ReducedLung::PipeFlow1D
 {
-  namespace TerminalUnit
+  namespace OutletModels
   {
 
     double evaluate_linear_elastic_pressure(LinearElasticity& linear_elastic_model,
-        const RheologicalElasticityModel& terminal_unit_model, const double Q, const double dt)
+        const RheologicalElasticityModel& outlet_model, const double Q, const double dt)
     {
       linear_elastic_model.elastic_pressure_p_el =
           linear_elastic_model.elasticity_E *
-          ((terminal_unit_model.volume_v + dt * Q) / terminal_unit_model.reference_volume_v0 - 1);
+          ((outlet_model.volume_v + dt * Q) / outlet_model.reference_volume_v0 - 1);
       return linear_elastic_model.elastic_pressure_p_el;
     }
 
     double evaluate_linear_elastic_pressure_gradient(LinearElasticity& linear_elastic_model,
-        const RheologicalElasticityModel& terminal_unit_model, const double dQdA, const double dt)
+        const RheologicalElasticityModel& outlet_model, const double dQdA, const double dt)
     {
       linear_elastic_model.elastic_pressure_grad_dp_el =
-          linear_elastic_model.elasticity_E * dt / terminal_unit_model.reference_volume_v0 * (dQdA);
+          linear_elastic_model.elasticity_E * dt / outlet_model.reference_volume_v0 * (dQdA);
       return linear_elastic_model.elastic_pressure_grad_dp_el;
     }
 
     double evaluate_ogden_hyperelastic_pressure(OgdenHyperelasticity& ogden_hyperelastic_model,
-        const double Q, const RheologicalElasticityModel& terminal_unit_model, const double dt)
+        const double Q, const RheologicalElasticityModel& outlet_model, const double dt)
     {
-      const double v0_over_v =
-          terminal_unit_model.reference_volume_v0 / (terminal_unit_model.volume_v + dt * Q);
+      const double v0_over_v = outlet_model.reference_volume_v0 / (outlet_model.volume_v + dt * Q);
       ogden_hyperelastic_model.elastic_pressure_p_el =
           ogden_hyperelastic_model.bulk_modulus_kappa /
           ogden_hyperelastic_model.nonlinear_stiffening_beta * v0_over_v *
@@ -51,50 +49,49 @@ namespace ReducedLung1DPipe
 
     double evaluate_ogden_hyperelastic_pressure_gradient(
         OgdenHyperelasticity& ogden_hyperelastic_model,
-        const RheologicalElasticityModel& terminal_unit_model, const double Q, const double dQdA,
+        const RheologicalElasticityModel& outlet_model, const double Q, const double dQdA,
         const double dt)
     {
-      const double v0_over_v =
-          terminal_unit_model.reference_volume_v0 / (terminal_unit_model.volume_v + dt * Q);
+      const double v0_over_v = outlet_model.reference_volume_v0 / (outlet_model.volume_v + dt * Q);
       ogden_hyperelastic_model.elastic_pressure_grad_dp_el =
           ogden_hyperelastic_model.bulk_modulus_kappa * dt /
           ogden_hyperelastic_model.nonlinear_stiffening_beta *
           (1 - std::pow(v0_over_v, ogden_hyperelastic_model.nonlinear_stiffening_beta) *
                    (1 + ogden_hyperelastic_model.nonlinear_stiffening_beta)) *
-          (-v0_over_v / (terminal_unit_model.volume_v + dt * Q)) * dQdA;
+          (-v0_over_v / (outlet_model.volume_v + dt * Q)) * dQdA;
       return ogden_hyperelastic_model.elastic_pressure_grad_dp_el;
     }
 
     double evaluate_kelvin_voigt_residual(const double area_A, const double velocity_u,
         const double reference_area_A0, const double beta, const double Pext,
         const KelvinVoigt& kelvin_voigt_model, const double elastic_pressure_p_el,
-        const RheologicalElasticityModel& terminal_unit_model)
+        const RheologicalElasticityModel& outlet_model)
     {
       // p_1D == p_0D && Q_1D == Q_0D
       const double p_1D = beta * (std::sqrt(area_A) - std::sqrt(reference_area_A0)) + Pext;
       const double flow_Q = area_A * velocity_u;
 
       const double p_0D = elastic_pressure_p_el + kelvin_voigt_model.viscosity_eta * flow_Q /
-                                                      terminal_unit_model.reference_volume_v0;
+                                                      outlet_model.reference_volume_v0;
       return (p_1D - p_0D);
     }
 
     double evaluate_kelvin_voigt_jacobian(const double area_A, const double dQdA, const double beta,
         const KelvinVoigt& kelvin_voigt_model, const double dp_el_dA,
-        const RheologicalElasticityModel& terminal_unit_model)
+        const RheologicalElasticityModel& outlet_model)
     {
       // compute (par f) / (par A)
       const double dpdA_1D = 0.5 * beta / std::sqrt(area_A);
 
-      const double dpdA_0D = dp_el_dA + kelvin_voigt_model.viscosity_eta /
-                                            terminal_unit_model.reference_volume_v0 * dQdA;
+      const double dpdA_0D =
+          dp_el_dA + kelvin_voigt_model.viscosity_eta / outlet_model.reference_volume_v0 * dQdA;
       return dpdA_1D - dpdA_0D;
     }
 
     double evaluate_four_element_maxwell_residual(const double area_A, const double velocity_u,
         const double reference_area_A0, const double beta, const double Pext,
         const FourElementMaxwell& four_element_maxwell_model, const double elastic_pressure_p_el,
-        const double dt, const RheologicalElasticityModel& terminal_unit_model)
+        const double dt, const RheologicalElasticityModel& outlet_model)
     {
       // p_1D == p_0D && Q_1D == Q_0D
       const double p_1D = beta * (std::sqrt(area_A) - std::sqrt(reference_area_A0)) + Pext;
@@ -106,7 +103,7 @@ namespace ReducedLung1DPipe
                                   four_element_maxwell_model.viscosity_eta_m) /
                                   (four_element_maxwell_model.elasticity_E_m * dt +
                                       four_element_maxwell_model.viscosity_eta_m)) *
-                              flow_Q / terminal_unit_model.reference_volume_v0 +
+                              flow_Q / outlet_model.reference_volume_v0 +
                           four_element_maxwell_model.viscosity_eta_m /
                               (four_element_maxwell_model.elasticity_E_m * dt +
                                   four_element_maxwell_model.viscosity_eta_m) *
@@ -116,8 +113,7 @@ namespace ReducedLung1DPipe
 
     double evaluate_four_element_maxwell_jacobian(const double area_A, const double dQdA,
         const double beta, const FourElementMaxwell& four_element_maxwell_model,
-        const double dp_el_dA, const double dt,
-        const RheologicalElasticityModel& terminal_unit_model)
+        const double dp_el_dA, const double dt, const RheologicalElasticityModel& outlet_model)
     {
       // compute (par f) / (par A)
       const double dpdA_1D = 0.5 * beta / std::sqrt(area_A);
@@ -127,77 +123,94 @@ namespace ReducedLung1DPipe
                                                 four_element_maxwell_model.viscosity_eta_m) /
                                                 (four_element_maxwell_model.elasticity_E_m * dt +
                                                     four_element_maxwell_model.viscosity_eta_m)) *
-                                            dQdA / terminal_unit_model.reference_volume_v0;
+                                            dQdA / outlet_model.reference_volume_v0;
       return dpdA_1D - dpdA_0D;
     }
 
     ElasticityModel create_elasticity_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::ElasticityModel& elasticity_model,
-        const int global_id)
+        const Parameters::BoundaryConditions::Outlet::RheologicalElasticity& model,
+        int outlet_element_id)
     {
-      if (elasticity_model.elasticity_model_type.at(global_id) ==
-          ReducedLung1dPipeFlow::Parameters::TerminalUnits::ElasticityModel::ElasticityModelType::
-              Linear)
+      using ElasticityModelType = Parameters::BoundaryConditions::Outlet::RheologicalElasticity::
+          ElasticityModel::ElasticityModelType;
+
+      const auto model_type = model.elasticity_model.elasticity_model_type.at(
+          outlet_element_id, "elasticity_model_type");
+      switch (model_type)
       {
-        return LinearElasticity{.elasticity_E = elasticity_model.linear.elasticity_e.at(global_id),
-            .elastic_pressure_p_el = 0.0,
-            .elastic_pressure_grad_dp_el = 0.0};
+        case ElasticityModelType::Linear:
+        {
+          const double elasticity_E =
+              model.elasticity_model.linear.elasticity_e.at(outlet_element_id, "elasticity_e");
+          return LinearElasticity{.elasticity_E = elasticity_E,
+              .elastic_pressure_p_el = 0.0,
+              .elastic_pressure_grad_dp_el = 0.0};
+        }
+        case ElasticityModelType::Ogden:
+        {
+          const double kappa = model.elasticity_model.ogden.ogden_parameter_kappa.at(
+              outlet_element_id, "ogden_parameter_kappa");
+          const double beta = model.elasticity_model.ogden.ogden_parameter_beta.at(
+              outlet_element_id, "ogden_parameter_beta");
+          return OgdenHyperelasticity{.bulk_modulus_kappa = kappa,
+              .nonlinear_stiffening_beta = beta,
+              .elastic_pressure_p_el = 0.0,
+              .elastic_pressure_grad_dp_el = 0.0};
+        }
       }
-      else if (elasticity_model.elasticity_model_type.at(global_id) ==
-               ReducedLung1dPipeFlow::Parameters::TerminalUnits::ElasticityModel::
-                   ElasticityModelType::Ogden)
-      {
-        return OgdenHyperelasticity{
-            .bulk_modulus_kappa = elasticity_model.ogden.ogden_parameter_kappa.at(global_id),
-            .nonlinear_stiffening_beta = elasticity_model.ogden.ogden_parameter_beta.at(global_id),
-            .elastic_pressure_p_el = 0.0,
-            .elastic_pressure_grad_dp_el = 0.0};
-      }
-      FOUR_C_THROW(
-          "Unsupported terminal unit elasticity model type for global_id = %d.", global_id);
+      FOUR_C_THROW("Unsupported outlet elasticity model type.");
     }
 
     RheologicalModel create_rheological_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::RheologicalModel& rheology_model,
-        const int global_id)
+        const Parameters::BoundaryConditions::Outlet::RheologicalElasticity& model,
+        int outlet_element_id)
     {
-      if (rheology_model.rheological_model_type.at(global_id) ==
-          ReducedLung1dPipeFlow::Parameters::TerminalUnits::RheologicalModel::RheologicalModelType::
-              KelvinVoigt)
+      using RheologicalModelType = Parameters::BoundaryConditions::Outlet::RheologicalElasticity::
+          RheologicalModel::RheologicalModelType;
+
+      const auto model_type = model.rheological_model.rheological_model_type.at(
+          outlet_element_id, "rheological_model_type");
+      switch (model_type)
       {
-        return KelvinVoigt{
-            .viscosity_eta = rheology_model.kelvin_voigt.viscosity_kelvin_voigt_eta.at(global_id)};
+        case RheologicalModelType::KelvinVoigt:
+        {
+          const double eta = model.rheological_model.kelvin_voigt.viscosity_kelvin_voigt_eta.at(
+              outlet_element_id, "viscosity_kelvin_voigt_eta");
+          return KelvinVoigt{.viscosity_eta = eta};
+        }
+        case RheologicalModelType::FourElementMaxwell:
+        {
+          const double eta_kv =
+              model.rheological_model.four_element_maxwell.viscosity_kelvin_voigt_eta.at(
+                  outlet_element_id, "viscosity_kelvin_voigt_eta");
+          const double eta_m =
+              model.rheological_model.four_element_maxwell.viscosity_maxwell_eta_m.at(
+                  outlet_element_id, "viscosity_maxwell_eta_m");
+          const double E_m = model.rheological_model.four_element_maxwell.elasticity_maxwell_e_m.at(
+              outlet_element_id, "elasticity_maxwell_e_m");
+          return FourElementMaxwell{.viscosity_eta = eta_kv,
+              .elasticity_E_m = E_m,
+              .viscosity_eta_m = eta_m,
+              .maxwell_pressure_p_m = 0.0};
+        }
       }
-      else if (rheology_model.rheological_model_type.at(global_id) ==
-               ReducedLung1dPipeFlow::Parameters::TerminalUnits::RheologicalModel::
-                   RheologicalModelType::FourElementMaxwell)
-      {
-        return FourElementMaxwell{
-            .viscosity_eta =
-                rheology_model.four_element_maxwell.viscosity_kelvin_voigt_eta.at(global_id),
-            .elasticity_E_m =
-                rheology_model.four_element_maxwell.elasticity_maxwell_e_m.at(global_id),
-            .viscosity_eta_m =
-                rheology_model.four_element_maxwell.viscosity_maxwell_eta_m.at(global_id),
-            .maxwell_pressure_p_m = 0.0};
-      }
-      FOUR_C_THROW(
-          "Unsupported terminal unit rheological model type for global_id = %d.", global_id);
+      FOUR_C_THROW("Unsupported outlet rheological model type.");
     }
 
-    /**
-     * Creates a Windkessel model from input parameters.
-     */
     WindkesselModel create_windkessel_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::WindkesselModel& windkessel_model,
-        const int global_id)
+        const Parameters::BoundaryConditions::Outlet::Windkessel& model, int outlet_element_id)
     {
+      const double R_p =
+          model.proximal_resistance_R_p.at(outlet_element_id, "proximal_resistance_R_p");
+      const double C = model.compliance_C.at(outlet_element_id, "compliance_C");
+      const double R_d = model.distal_resistance_R_d.at(outlet_element_id, "distal_resistance_R_d");
+      const double p_per = model.pressure_peripheral.at(outlet_element_id, "pressure_peripheral");
       return WindkesselModel{
-          .proximal_resistance_R_p = windkessel_model.proximal_resistance_R_p.at(global_id),
-          .compliance_C = windkessel_model.compliance_C.at(global_id),
-          .distal_resistance_R_d = windkessel_model.distal_resistance_R_d.at(global_id),
-          .pressure_peripheral = windkessel_model.pressure_peripheral.at(global_id),
-          .windkessel_pressure_wk = windkessel_model.pressure_peripheral.at(global_id),
+          .proximal_resistance_R_p = R_p,
+          .compliance_C = C,
+          .distal_resistance_R_d = R_d,
+          .pressure_peripheral = p_per,
+          .windkessel_pressure_wk = p_per,
       };
     }
 
@@ -239,7 +252,7 @@ namespace ReducedLung1DPipe
       return dQdA - dpdA_1D / wk_model.proximal_resistance_R_p;
     }
 
-    double TerminalUnitModel::evaluate_elastic_pressure(const double area_A, const double beta,
+    double Outlet::evaluate_elastic_pressure(const double area_A, const double beta,
         const double density_rho, const double characteristic_W_outgoing, const double dt)
     {
       // Only applicable for RheologicalElasticityModels
@@ -270,7 +283,7 @@ namespace ReducedLung1DPipe
           rheol_elastic->elasticity_model);
     }
 
-    std::pair<double, double> TerminalUnitModel::evaluate_residual_jacobian(const double area_A,
+    std::pair<double, double> Outlet::evaluate_residual_jacobian(const double area_A,
         const double reference_area_A0, const double beta, const double Pext,
         const double density_rho, const double characteristic_W_outgoing, const double dt)
     {
@@ -290,7 +303,7 @@ namespace ReducedLung1DPipe
       }
 
       // Handle Structured Tree model
-      auto* structured_tree = std::get_if<StructuredTreeTerminalUnit>(&model);
+      auto* structured_tree = std::get_if<StructuredTreeOutlet>(&model);
       if (structured_tree)
       {
         double residual = evaluate_structured_tree_residual(
@@ -303,7 +316,7 @@ namespace ReducedLung1DPipe
       auto* rheol_elastic = std::get_if<RheologicalElasticityModel>(&model);
       if (!rheol_elastic)
       {
-        FOUR_C_THROW("Unknown terminal unit model type.");
+        FOUR_C_THROW("Unknown outlet model type.");
       }
 
       double p_el = 0.0;
@@ -359,9 +372,8 @@ namespace ReducedLung1DPipe
           rheol_elastic->rheological_model);
     }
 
-    void TerminalUnitModel::update_terminal_unit_data(const double flow_Q, const double dt,
-        const double area_A, const double beta, const double density_rho,
-        const double characteristic_W_outgoing)
+    void Outlet::update_outlet_data(const double flow_Q, const double dt, const double area_A,
+        const double beta, const double density_rho, const double characteristic_W_outgoing)
     {
       // Handle Windkessel model
       auto* windkessel = std::get_if<WindkesselModel>(&model);
@@ -378,7 +390,7 @@ namespace ReducedLung1DPipe
       }
 
       // Handle Structured Tree model
-      auto* structured_tree = std::get_if<StructuredTreeTerminalUnit>(&model);
+      auto* structured_tree = std::get_if<StructuredTreeOutlet>(&model);
       if (structured_tree)
       {
         update_structured_tree_data(*structured_tree, flow_Q);
@@ -411,63 +423,52 @@ namespace ReducedLung1DPipe
       }
     }
 
-    TerminalUnitModel create_terminal_unit_model(const ReducedLung1dPipeFlow::Parameters& params,
-        int global_id, double root_radius, int node_owner)
+    Outlet create_outlet_model(const std::function<const Core::Utils::FunctionOfAnything&(int)>&
+                                   function_of_anything_by_id,
+        const Parameters& parameters, const Parameters::BoundaryConditions::Outlet& definition,
+        int global_id, int outlet_element_id, double root_radius)
     {
-      TerminalUnitModel terminal_unit_model;
-      // TerminalUnitData
-      terminal_unit_model.data.global_node_id = global_id;
-      terminal_unit_model.data.node_owner = node_owner;
+      using Type = Parameters::BoundaryConditions::Outlet::Type;
 
-      // Check terminal unit type
-      const auto& tu_params = params.terminal_units;
-      auto tu_type = tu_params.terminal_unit_type.at(global_id);
+      Outlet outlet;
 
-      if (tu_type == ReducedLung1dPipeFlow::Parameters::TerminalUnits::TerminalUnitType::Windkessel)
+      switch (*definition.outlet_type)
       {
-        // Create Windkessel model
-        WindkesselModel wk = create_windkessel_model(tu_params.windkessel_model, global_id);
-        terminal_unit_model.model = wk;
+        case Type::Windkessel:
+          outlet.model = create_windkessel_model(definition.windkessel, outlet_element_id);
+          return outlet;
+        case Type::RheologicalElasticity:
+        {
+          RheologicalElasticityModel rheol_elastic;
+          rheol_elastic.volume_v = definition.rheological_elasticity.v0.at(outlet_element_id, "v0");
+          rheol_elastic.reference_volume_v0 = rheol_elastic.volume_v;
+          rheol_elastic.rheological_model =
+              create_rheological_model(definition.rheological_elasticity, outlet_element_id);
+          rheol_elastic.elasticity_model =
+              create_elasticity_model(definition.rheological_elasticity, outlet_element_id);
+          outlet.model = rheol_elastic;
+          return outlet;
+        }
+        case Type::StructuredTree:
+        {
+          const double dt = parameters.dynamics.time_increment;
+          const double final_time = dt * parameters.dynamics.number_of_steps;
+          const double period = definition.structured_tree.cardiac_period.value_or(final_time);
+          outlet.model =
+              create_structured_tree_model(definition.structured_tree, function_of_anything_by_id,
+                  outlet_element_id, root_radius, parameters.fluid_properties.density,
+                  parameters.fluid_properties.dynamic_viscosity, dt, period);
+          return outlet;
+        }
+        case Type::Reflection:
+          FOUR_C_THROW(
+              "The reflection outlet at node {} has no outlet model; it is applied directly as a "
+              "boundary closure.",
+              global_id);
       }
-      else if (tu_type == ReducedLung1dPipeFlow::Parameters::TerminalUnits::TerminalUnitType::
-                              RheologicalElasticity)
-      {
-        // Create rheological-elasticity model
-        RheologicalElasticityModel rheol_elastic;
-        rheol_elastic.volume_v =
-            params.terminal_units.elasticity_model.acinar_volume_v.at(global_id);
-        rheol_elastic.reference_volume_v0 = rheol_elastic.volume_v;
-
-        rheol_elastic.rheological_model =
-            create_rheological_model(tu_params.rheological_model, global_id);
-        rheol_elastic.elasticity_model =
-            create_elasticity_model(tu_params.elasticity_model, global_id);
-        terminal_unit_model.model = rheol_elastic;
-      }
-      else if (tu_type ==
-               ReducedLung1dPipeFlow::Parameters::TerminalUnits::TerminalUnitType::StructuredTree)
-      {
-        // Create structured-tree model
-        // Time step size
-        const double dt = params.final_time / params.n_steps;
-        // read in cardiac_period or final_time if no cardiac_period is defined
-        const double period =
-            tu_params.structured_tree_model.cardiac_period.value_or(params.final_time);
-
-        StructuredTreeTerminalUnit st =
-            create_structured_tree_model(tu_params.structured_tree_model, global_id, root_radius,
-                params.fluid.density_rho, params.fluid.viscosity_mu, dt, period);
-        terminal_unit_model.model = st;
-      }
-      else
-      {
-        FOUR_C_THROW("Unknown terminal unit for global_id %d: parsed terminal_unit_type=%d",
-            global_id, static_cast<int>(tu_type));
-      }
-
-      return terminal_unit_model;
+      FOUR_C_THROW("Unknown one-dimensional outlet type at node {}.", global_id);
     }
 
-  }  // namespace TerminalUnit
-}  // namespace ReducedLung1DPipe
+  }  // namespace OutletModels
+}  // namespace ReducedLung::PipeFlow1D
 FOUR_C_NAMESPACE_CLOSE
