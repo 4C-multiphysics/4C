@@ -1805,8 +1805,7 @@ void CONTACT::AbstractStrategy::update(std::shared_ptr<const Core::LinAlg::Vecto
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
-void CONTACT::AbstractStrategy::reset_step_state(
-    const std::shared_ptr<const Core::LinAlg::Vector<double>>& displacement_n)
+void CONTACT::AbstractStrategy::reset_step_state(const Core::LinAlg::Vector<double>& displacement_n)
 {
   if (zold_ != nullptr)
   {
@@ -1901,15 +1900,8 @@ void CONTACT::AbstractStrategy::reset_step_state(
     store_dm("current");
   }
 
-  if (displacement_n != nullptr)
-  {
-    set_state(Mortar::state_new_displacement, *displacement_n);
-    set_state(Mortar::state_old_displacement, *displacement_n);
-  }
-  else
-  {
-    FOUR_C_THROW("The last accepted displacement state must not be a nullptr.");
-  }
+  set_state(Mortar::state_new_displacement, displacement_n);
+  set_state(Mortar::state_old_displacement, displacement_n);
 
   reset_active_set();
 
