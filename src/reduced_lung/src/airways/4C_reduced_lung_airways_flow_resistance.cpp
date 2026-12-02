@@ -26,17 +26,16 @@ namespace ReducedLung::Airways::FlowResistance
           "{} output has {} entries but expected {}.", name, output.size(), expected_size);
     }
 
-    void assert_area_size(const AirwayData& data, const std::vector<double>& area)
+    void assert_state_size(const AirwayData& data, const FlowState& state)
     {
-      FOUR_C_ASSERT_ALWAYS(area.size() == data.number_of_elements(),
-          "Airway area vector has {} entries but expected {}.", area.size(),
-          data.number_of_elements());
+      const size_t n = data.number_of_elements();
+      FOUR_C_ASSERT_ALWAYS(state.area.size() == n && state.q1.size() == n && state.q2.size() == n,
+          "Airway flow state must have {} entries per field.", n);
     }
 
     void evaluate_poiseuille_resistance(
-        const AirwayData& data, const std::vector<double>& area, std::span<double> result)
+        const AirwayData& data, std::span<const double> area, std::span<double> result)
     {
-      assert_area_size(data, area);
       assert_output_size(result, data.number_of_elements(), "Poiseuille resistance");
 
       const double resistance_factor =
@@ -48,10 +47,10 @@ namespace ReducedLung::Airways::FlowResistance
       }
     }
 
-    double poiseuille_resistance(const AirwayData& data, const std::vector<double>& area, size_t i)
+    double poiseuille_resistance(const AirwayData& data, double area, size_t i)
     {
       return 8 * std::numbers::pi * data.air_properties.dynamic_viscosity * data.ref_length[i] /
-             (area[i] * area[i]);
+             (area * area);
     }
 
     //! Which elements of the block include inertia; every flow model has this flag.
@@ -61,128 +60,51 @@ namespace ReducedLung::Airways::FlowResistance
           { return model.has_inertia; }, flow_model);
     }
 
-    // Resistance of rigid airways.
+    // Linear resistive: Poiseuille resistance of the current area.
 
-    void resistance_rigid(
-        const LinearResistive& /*model*/, const AirwayData& data, std::span<double> resistance)
+    void compute_resistance(const LinearResistive& /*model*/, const AirwayData& data,
+        const FlowState& state, std::span<double> resistance)
     {
-      evaluate_poiseuille_resistance(data, data.ref_area, resistance);
+      evaluate_poiseuille_resistance(data, state.area, resistance);
     }
 
-    void resistance_rigid(
-        const NonLinearResistive& model, const AirwayData& data, std::span<double> resistance)
+    void compute_resistance_partials(const LinearResistive& /*model*/, const AirwayData& data,
+        const FlowState& state, std::span<double> resistance, std::span<double> d_area,
+        std::span<double> d_q1, std::span<double> d_q2)
     {
-      assert_output_size(resistance, data.number_of_elements(), "Flow resistance");
-      for (size_t i = 0; i < data.number_of_elements(); ++i)
-      {
-        resistance[i] = poiseuille_resistance(data, data.ref_area, i) * model.k_turb[i];
-      }
-    }
-
-    void resistance_derivative_rigid(const LinearResistive& /*model*/, const AirwayData& data,
-        const Core::LinAlg::Vector<double>& /*dofs*/, std::span<double> resistance_derivative)
-    {
-      evaluate_poiseuille_resistance(data, data.ref_area, resistance_derivative);
-    }
-
-    void resistance_derivative_rigid(const NonLinearResistive& model, const AirwayData& data,
-        const Core::LinAlg::Vector<double>& dofs, std::span<double> resistance_derivative)
-    {
-      assert_output_size(
-          resistance_derivative, data.number_of_elements(), "Rigid flow-resistance derivative");
-      const auto dof_values = dofs.local_values_as_span();
-      const double dynamic_viscosity = data.air_properties.dynamic_viscosity;
-      const double density = data.air_properties.density;
-      const double poiseuille_factor = 8.0 * std::numbers::pi * dynamic_viscosity;
-      const double turbulence_factor_base = density / (std::numbers::pi * dynamic_viscosity);
+      const double poiseuille_area_derivative_factor =
+          -16.0 * std::numbers::pi * data.air_properties.dynamic_viscosity;
+      evaluate_poiseuille_resistance(data, state.area, resistance);
       for (size_t i = 0; i < data.number_of_elements(); i++)
       {
-        const double ref_length = data.ref_length[i];
-        const double ref_area = data.ref_area[i];
-        const double k_turb = model.k_turb[i];
-        const double q1 = dof_values[data.lid_q1[i]];
-        const double poiseuille_resistance = poiseuille_factor * ref_length / (ref_area * ref_area);
-        const double R = poiseuille_resistance * k_turb;
-
-        double dk_dq1;
-        if (k_turb > 1.0)
-        {
-          dk_dq1 = model.turbulence_factor_gamma[i] *
-                   std::sqrt(turbulence_factor_base / ref_length) / std::sqrt(std::abs(q1));
-        }
-        else
-        {
-          dk_dq1 = 0.0;
-        }
-        resistance_derivative[i] = (poiseuille_resistance * dk_dq1) * q1 + R;
+        const double area = state.area[i];
+        d_area[i] = poiseuille_area_derivative_factor * data.ref_length[i] / (area * area * area);
+        d_q1[i] = 0.0;
+        d_q2[i] = 0.0;
       }
     }
 
-    // Resistance of compliant (Kelvin-Voigt) airways.
+    // Nonlinear resistive: Poiseuille resistance scaled by the turbulence factor k, plus the
+    // convective pressure loss of a flow that changes along the airway.
 
-    void resistance_kelvin_voigt(const LinearResistive& /*model*/, const AirwayData& data,
-        const Core::LinAlg::Vector<double>& /*dofs*/, const std::vector<double>& area,
-        std::span<double> resistance)
+    void compute_resistance(const NonLinearResistive& model, const AirwayData& data,
+        const FlowState& state, std::span<double> resistance)
     {
-      evaluate_poiseuille_resistance(data, area, resistance);
-    }
-
-    void resistance_kelvin_voigt(const NonLinearResistive& model, const AirwayData& data,
-        const Core::LinAlg::Vector<double>& dofs, const std::vector<double>& area,
-        std::span<double> resistance)
-    {
-      assert_area_size(data, area);
       assert_output_size(resistance, data.number_of_elements(), "Flow resistance");
       for (size_t i = 0; i < data.number_of_elements(); ++i)
       {
+        const double area = state.area[i];
         const double alpha = 4.0 * model.k_turb[i] / (4.0 * model.k_turb[i] - 1.0);
-        resistance[i] = poiseuille_resistance(data, area, i) * model.k_turb[i] +
-                        2 * data.air_properties.density * alpha / (area[i] * area[i]) *
-                            (dofs.local_values_as_span()[data.lid_q2[i]] -
-                                dofs.local_values_as_span()[data.lid_q1[i]]);
+        resistance[i] =
+            poiseuille_resistance(data, area, i) * model.k_turb[i] +
+            2 * data.air_properties.density * alpha / (area * area) * (state.q2[i] - state.q1[i]);
       }
     }
 
-    void resistance_derivative_kelvin_voigt(const LinearResistive& /*model*/,
-        const AirwayData& data, const Core::LinAlg::Vector<double>& dofs,
-        const std::vector<double>& area, double dt, std::span<double> resistance_derivative_q1,
-        std::span<double> resistance_derivative_q2)
+    void compute_resistance_partials(const NonLinearResistive& model, const AirwayData& data,
+        const FlowState& state, std::span<double> resistance, std::span<double> d_area,
+        std::span<double> d_q1, std::span<double> d_q2)
     {
-      assert_area_size(data, area);
-      assert_output_size(resistance_derivative_q1, data.number_of_elements(),
-          "Kelvin-Voigt q1 flow-resistance derivative");
-      assert_output_size(resistance_derivative_q2, data.number_of_elements(),
-          "Kelvin-Voigt q2 flow-resistance derivative");
-      const auto dof_values = dofs.local_values_as_span();
-      const double dynamic_viscosity = data.air_properties.dynamic_viscosity;
-      const double poiseuille_factor = 8.0 * std::numbers::pi * dynamic_viscosity;
-      const double poiseuille_area_derivative_factor = -16.0 * std::numbers::pi * dynamic_viscosity;
-      for (size_t i = 0; i < data.number_of_elements(); i++)
-      {
-        const double ref_length = data.ref_length[i];
-        const double area_i = area[i];
-        const double area_squared = area_i * area_i;
-        const double area_cubed = area_squared * area_i;
-        const double poiseuille_resistance = poiseuille_factor * ref_length / area_squared;
-        const double dRp_da = poiseuille_area_derivative_factor * ref_length / area_cubed;
-        const double da_dq1 = dt / ref_length;
-        const double da_dq2 = -dt / ref_length;
-        const double q_sum = dof_values[data.lid_q1[i]] + dof_values[data.lid_q2[i]];
-        resistance_derivative_q1[i] = -0.5 * (dRp_da * da_dq1 * q_sum + poiseuille_resistance);
-        resistance_derivative_q2[i] = -0.5 * (dRp_da * da_dq2 * q_sum + poiseuille_resistance);
-      }
-    }
-
-    void resistance_derivative_kelvin_voigt(const NonLinearResistive& model, const AirwayData& data,
-        const Core::LinAlg::Vector<double>& dofs, const std::vector<double>& area, double dt,
-        std::span<double> resistance_derivative_q1, std::span<double> resistance_derivative_q2)
-    {
-      assert_area_size(data, area);
-      assert_output_size(resistance_derivative_q1, data.number_of_elements(),
-          "Kelvin-Voigt q1 flow-resistance derivative");
-      assert_output_size(resistance_derivative_q2, data.number_of_elements(),
-          "Kelvin-Voigt q2 flow-resistance derivative");
-      const auto dof_values = dofs.local_values_as_span();
       const double dynamic_viscosity = data.air_properties.dynamic_viscosity;
       const double density = data.air_properties.density;
       const double poiseuille_factor = 8.0 * std::numbers::pi * dynamic_viscosity;
@@ -191,81 +113,49 @@ namespace ReducedLung::Airways::FlowResistance
       for (size_t i = 0; i < data.number_of_elements(); i++)
       {
         const double ref_length = data.ref_length[i];
-        const double area_i = area[i];
-        const double area_squared = area_i * area_i;
-        const double area_cubed = area_squared * area_i;
+        const double area = state.area[i];
+        const double area_squared = area * area;
+        const double area_cubed = area_squared * area;
         const double k_turb = model.k_turb[i];
-        const double q1 = dof_values[data.lid_q1[i]];
-        const double q2 = dof_values[data.lid_q2[i]];
-        const double q_sum = q1 + q2;
-        const double q_difference = q2 - q1;
+        const double q_sum = state.q1[i] + state.q2[i];
+        const double q_difference = state.q2[i] - state.q1[i];
         const double poiseuille_resistance = poiseuille_factor * ref_length / area_squared;
         const double dRp_da = poiseuille_area_derivative_factor * ref_length / area_cubed;
-        const double da_dq1 = dt / ref_length;
-        const double da_dq2 = -dt / ref_length;
-        double dk_dq1;
+
+        // k depends on the mean flow (q1 + q2) / 2, so its derivative is the same for q1 and q2.
+        double dk_dq = 0.0;
         if (k_turb > 1.0)
         {
           const double abs_q_sum = std::abs(q_sum);
-          dk_dq1 = model.turbulence_factor_gamma[i] *
-                   std::sqrt(turbulence_factor_base / ref_length) * q_sum /
-                   (abs_q_sum * std::sqrt(abs_q_sum));
+          dk_dq = model.turbulence_factor_gamma[i] *
+                  std::sqrt(turbulence_factor_base / ref_length) * q_sum /
+                  (abs_q_sum * std::sqrt(abs_q_sum));
         }
-        else
-        {
-          dk_dq1 = 0.0;
-        }
-        const double dk_dq2 = dk_dq1;
         const double alpha_denominator = 4.0 * k_turb - 1.0;
         const double dalpha_dk = -4.0 / (alpha_denominator * alpha_denominator);
         const double alpha = 4.0 * k_turb / alpha_denominator;
-        const double density_alpha_over_area_squared = density * alpha / area_squared;
-        const double density_q_difference_over_area_squared = density * q_difference / area_squared;
-        const double resistance =
-            poiseuille_resistance * k_turb + 2.0 * density_alpha_over_area_squared * q_difference;
-        resistance_derivative_q1[i] =
-            -0.5 * ((dRp_da * da_dq1 * k_turb + poiseuille_resistance * dk_dq1 +
-                        2.0 * density_q_difference_over_area_squared * dalpha_dk * dk_dq1 -
-                        2.0 * density_alpha_over_area_squared -
-                        4.0 * density * alpha / area_cubed * da_dq1 * q_difference) *
-                           q_sum +
-                       resistance);
-        resistance_derivative_q2[i] =
-            -0.5 * ((dRp_da * da_dq2 * k_turb + poiseuille_resistance * dk_dq2 +
-                        2.0 * density_q_difference_over_area_squared * dalpha_dk * dk_dq2 +
-                        2.0 * density_alpha_over_area_squared -
-                        4.0 * density * alpha / area_cubed * da_dq2 * q_difference) *
-                           q_sum +
-                       resistance);
+        const double convective_factor = 2.0 * density * alpha / area_squared;
+        const double d_convective_dk = 2.0 * density * q_difference / area_squared * dalpha_dk;
+
+        resistance[i] = poiseuille_resistance * k_turb + convective_factor * q_difference;
+        d_area[i] = dRp_da * k_turb - 4.0 * density * alpha / area_cubed * q_difference;
+        d_q1[i] = (poiseuille_resistance + d_convective_dk) * dk_dq - convective_factor;
+        d_q2[i] = (poiseuille_resistance + d_convective_dk) * dk_dq + convective_factor;
       }
     }
 
     // Model state.
 
-    void update_state(const LinearResistive& /*model*/, const AirwayData& /*data*/,
-        const Core::LinAlg::Vector<double>& /*dofs*/)
+    void update_state(
+        const LinearResistive& /*model*/, const AirwayData& /*data*/, const FlowState& /*state*/)
     {
     }
 
-    void update_state(
-        NonLinearResistive& model, const AirwayData& data, const Core::LinAlg::Vector<double>& dofs)
+    void update_state(NonLinearResistive& model, const AirwayData& data, const FlowState& state)
     {
       for (size_t i = 0; i < data.number_of_elements(); i++)
       {
-        double q_characteristic;
-        if (data.n_state_equations == 1)
-        {
-          q_characteristic = std::abs(dofs.local_values_as_span()[data.lid_q1[i]]);
-        }
-        else if (data.n_state_equations == 2)
-        {
-          q_characteristic = 0.5 * std::abs(dofs.local_values_as_span()[data.lid_q1[i]] +
-                                            dofs.local_values_as_span()[data.lid_q2[i]]);
-        }
-        else
-        {
-          FOUR_C_THROW("Number of state equations not supported.");
-        }
+        const double q_characteristic = 0.5 * std::abs(state.q1[i] + state.q2[i]);
         model.k_turb[i] =
             model.turbulence_factor_gamma[i] *
             std::sqrt((4 * data.air_properties.density) /
@@ -312,48 +202,38 @@ namespace ReducedLung::Airways::FlowResistance
     }
   }  // namespace
 
-  void evaluate_resistance_rigid(
-      const FlowModel& flow_model, const AirwayData& data, std::span<double> resistance)
+  void evaluate_resistance(const FlowModel& flow_model, const AirwayData& data,
+      const FlowState& state, std::span<double> resistance)
   {
-    std::visit([&](const auto& model) { resistance_rigid(model, data, resistance); }, flow_model);
+    assert_state_size(data, state);
+    std::visit(
+        [&](const auto& model) { compute_resistance(model, data, state, resistance); }, flow_model);
   }
 
-  void evaluate_resistance_derivative_rigid(const FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-      std::span<double> resistance_derivative)
+  void evaluate_resistance_partials(const FlowModel& flow_model, const AirwayData& data,
+      const FlowState& state, std::span<double> resistance, std::span<double> resistance_d_area,
+      std::span<double> resistance_d_q1, std::span<double> resistance_d_q2)
   {
-    std::visit([&](const auto& model)
-        { resistance_derivative_rigid(model, data, locally_relevant_dofs, resistance_derivative); },
-        flow_model);
-  }
-
-  void evaluate_resistance_kelvin_voigt(const FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, const std::vector<double>& area,
-      std::span<double> resistance)
-  {
-    std::visit([&](const auto& model)
-        { resistance_kelvin_voigt(model, data, locally_relevant_dofs, area, resistance); },
-        flow_model);
-  }
-
-  void evaluate_resistance_derivative_kelvin_voigt(const FlowModel& flow_model,
-      const AirwayData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-      const std::vector<double>& area, double dt, std::span<double> resistance_derivative_q1,
-      std::span<double> resistance_derivative_q2)
-  {
+    assert_state_size(data, state);
+    const size_t n = data.number_of_elements();
+    assert_output_size(resistance, n, "Flow resistance");
+    assert_output_size(resistance_d_area, n, "Flow-resistance area derivative");
+    assert_output_size(resistance_d_q1, n, "Flow-resistance q1 derivative");
+    assert_output_size(resistance_d_q2, n, "Flow-resistance q2 derivative");
     std::visit(
         [&](const auto& model)
         {
-          resistance_derivative_kelvin_voigt(model, data, locally_relevant_dofs, area, dt,
-              resistance_derivative_q1, resistance_derivative_q2);
+          compute_resistance_partials(
+              model, data, state, resistance, resistance_d_area, resistance_d_q1, resistance_d_q2);
         },
         flow_model);
   }
 
   void evaluate_inertia(const FlowModel& flow_model, const AirwayData& data,
-      const std::vector<double>& area, std::span<double> inertia)
+      std::span<const double> area, std::span<double> inertia)
   {
-    assert_area_size(data, area);
+    FOUR_C_ASSERT_ALWAYS(area.size() == data.number_of_elements(),
+        "Airway area has {} entries but expected {}.", area.size(), data.number_of_elements());
     assert_output_size(inertia, data.number_of_elements(), "Inertia");
     const std::vector<bool>& has_inertia = inertia_flags(flow_model);
     for (size_t i = 0; i < data.number_of_elements(); ++i)
@@ -366,45 +246,26 @@ namespace ReducedLung::Airways::FlowResistance
     }
   }
 
-  void evaluate_inertia_derivative_kelvin_voigt(const FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, const std::vector<double>& area,
-      double dt, std::span<double> inertia_derivative_q1, std::span<double> inertia_derivative_q2)
+  void evaluate_inertia_partials(const FlowModel& flow_model, const AirwayData& data,
+      std::span<const double> area, std::span<double> inertia, std::span<double> inertia_d_area)
   {
-    assert_output_size(
-        inertia_derivative_q1, data.number_of_elements(), "Kelvin-Voigt q1 inertia derivative");
-    assert_output_size(
-        inertia_derivative_q2, data.number_of_elements(), "Kelvin-Voigt q2 inertia derivative");
+    evaluate_inertia(flow_model, data, area, inertia);
+    assert_output_size(inertia_d_area, data.number_of_elements(), "Inertia area derivative");
     const std::vector<bool>& has_inertia = inertia_flags(flow_model);
-    const auto dof_values = locally_relevant_dofs.local_values_as_span();
-    const double density = data.air_properties.density;
-    const double inertia_factor = -0.5 / dt;
     for (size_t i = 0; i < data.number_of_elements(); ++i)
     {
-      inertia_derivative_q1[i] = 0.0;
-      inertia_derivative_q2[i] = 0.0;
+      inertia_d_area[i] = 0.0;
       if (i < has_inertia.size() && has_inertia[i])
       {
-        const double ref_length = data.ref_length[i];
-        const double area_i = area[i];
-        const double area_squared = area_i * area_i;
-        const double dI_da = -density * ref_length / area_squared;
-        const double da_dq1 = dt / ref_length;
-        const double da_dq2 = -dt / ref_length;
-        const double inertia = density * ref_length / area_i;
-        const double q_history_difference =
-            dof_values[data.lid_q1[i]] + dof_values[data.lid_q2[i]] - data.q1_n[i] - data.q2_n[i];
-        inertia_derivative_q1[i] =
-            inertia_factor * (inertia + dI_da * da_dq1 * q_history_difference);
-        inertia_derivative_q2[i] =
-            inertia_factor * (inertia + dI_da * da_dq2 * q_history_difference);
+        inertia_d_area[i] = -data.air_properties.density * data.ref_length[i] / (area[i] * area[i]);
       }
     }
   }
 
-  void update_internal_state(FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs)
+  void update_internal_state(FlowModel& flow_model, const AirwayData& data, const FlowState& state)
   {
-    std::visit([&](auto& model) { update_state(model, data, locally_relevant_dofs); }, flow_model);
+    assert_state_size(data, state);
+    std::visit([&](auto& model) { update_state(model, data, state); }, flow_model);
   }
 
   void append_output(const FlowModel& flow_model, const AirwayData& data,

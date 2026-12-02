@@ -89,35 +89,37 @@ namespace ReducedLung::TerminalUnits
   void append_output(const TerminalUnitModel& model, RuntimeOutputCollector& collector,
       ReducedLungParameters::OutputVerbosity verbosity);
 
-  /**
-   * @brief Assemble terminal-unit residual contributions for all local model blocks.
+  /*
+   * Evaluation of all blocks of the container, in the same order and with the same meaning as the
+   * block functions above.
    */
-  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector,
-      TerminalUnitContainer& terminal_units,
+
+  void evaluate_residual(TerminalUnitContainer& terminal_units,
+      Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  void evaluate_jacobian(TerminalUnitContainer& terminal_units,
+      Core::LinAlg::SparseMatrix& jacobian,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Assemble terminal-unit Jacobian contributions for all local model blocks.
+   * @brief Insert the fixed row patterns of all blocks into the tree solver once: p1, p2, and q
+   * placeholders.
    */
-  void update_jacobian(Core::LinAlg::SparseMatrix& jac, TerminalUnitContainer& terminal_units,
+  void initialize_tree_linearization(
+      const TerminalUnitContainer& terminal_units, TreeLinearSolver& target);
+
+  /**
+   * @brief Write the state-dependent coefficients of all blocks into the row patterns created by
+   * initialize_tree_linearization().
+   */
+  void evaluate_tree_linearization(TerminalUnitContainer& terminal_units, TreeLinearSolver& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
-  /**
-   * @brief Assemble static terminal-unit structured tree-linearization row patterns.
-   *
-   * Appends p1, p2, and q placeholders consumed by the direct and generic structured tree assembly
-   * paths.
-   */
-  void update_static_tree_linearization(
-      TreeLinearSolver& target, TerminalUnitContainer& terminal_units);
+  void update_internal_state(TerminalUnitContainer& terminal_units,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
-  /**
-   * @brief Update dynamic terminal-unit structured tree-linearization coefficients.
-   *
-   * Replaces all three coefficients in the row pattern created by
-   * update_static_tree_linearization().
-   */
-  void update_tree_linearization(TreeLinearSolver& target, TerminalUnitContainer& terminal_units,
+  void end_of_timestep(TerminalUnitContainer& terminal_units,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
@@ -129,19 +131,7 @@ namespace ReducedLung::TerminalUnits
    * @brief Assign local dof ids from the locally relevant dof map.
    */
   void assign_local_dof_ids(
-      const Core::LinAlg::Map& locally_relevant_dof_map, TerminalUnitContainer& terminal_units);
-
-  /**
-   * @brief Synchronize model-internal state from converged dofs.
-   */
-  void update_internal_state_vectors(TerminalUnitContainer& terminal_units,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
-
-  /**
-   * @brief Run end-of-step updates, including volume state advancement.
-   */
-  void end_of_timestep_routine(TerminalUnitContainer& terminal_units,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+      TerminalUnitContainer& terminal_units, const Core::LinAlg::Map& locally_relevant_dof_map);
 }  // namespace ReducedLung::TerminalUnits
 
 FOUR_C_NAMESPACE_CLOSE

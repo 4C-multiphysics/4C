@@ -878,7 +878,7 @@ namespace
     const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
     const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
         global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
-    TerminalUnits::assign_local_dof_ids(col_map, terminal_units);
+    TerminalUnits::assign_local_dof_ids(terminal_units, col_map);
 
     // Artificial dof vector: every terminal unit gets the case's (p1, p2, q)
     Vector<double> locally_relevant_dofs(col_map, true);

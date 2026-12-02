@@ -76,19 +76,41 @@ namespace ReducedLung::Airways
   };
 
   /**
+   * @brief What the flow models see of the airways of one block: the lumen area and the inflow
+   * q1 and outflow q2. The wall model decides what they are, e.g. a rigid wall passes its
+   * reference area and q2 = q1. One entry per element of the block.
+   */
+  struct FlowState
+  {
+    std::span<const double> area;
+    std::span<const double> q1;
+    std::span<const double> q2;
+  };
+
+  /**
    * @brief Buffers and cached tree-solver slots of one airway model block, reused in every Newton
    * iteration so the assembly does not allocate.
    *
-   * The buffers are overwritten by every evaluation. Rigid walls only use the momentum-row slots.
+   * The buffers are overwritten by every evaluation. Rigid walls only use q1 and the momentum-row
+   * entries.
    */
   struct AssemblyScratch
   {
-    std::vector<double> resistance_q1;
-    std::vector<double> resistance_q2;
-    std::vector<double> inertia_q1;
-    std::vector<double> inertia_q2;
-    std::vector<double> wall_q1;
-    std::vector<double> wall_q2;
+    //! Flows of the FlowState handed to the flow model.
+    std::vector<double> q1;
+    std::vector<double> q2;
+    //! Resistance and inertia from the flow model and their partial derivatives.
+    std::vector<double> resistance;
+    std::vector<double> resistance_d_area;
+    std::vector<double> resistance_d_q1;
+    std::vector<double> resistance_d_q2;
+    std::vector<double> inertia;
+    std::vector<double> inertia_d_area;
+    //! Derivatives of the momentum and mass rows with respect to q1 and q2.
+    std::vector<double> momentum_d_q1;
+    std::vector<double> momentum_d_q2;
+    std::vector<double> mass_d_q1;
+    std::vector<double> mass_d_q2;
     TreeCoefficientSlots momentum_q1;
     TreeCoefficientSlots momentum_q2;
     TreeCoefficientSlots mass_q1;

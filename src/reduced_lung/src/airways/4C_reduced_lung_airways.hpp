@@ -96,33 +96,33 @@ namespace ReducedLung::Airways
   void append_output(const AirwayModel& model, RuntimeOutputCollector& collector,
       ReducedLungParameters::OutputVerbosity verbosity);
 
-  /**
-   * @brief Assemble airway residual contributions for all local model blocks.
+  /*
+   * Evaluation of all blocks of the container, in the same order and with the same meaning as the
+   * block functions above.
    */
-  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector, AirwayContainer& airways,
+
+  void evaluate_residual(AirwayContainer& airways, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  void evaluate_jacobian(AirwayContainer& airways, Core::LinAlg::SparseMatrix& jacobian,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Assemble airway Jacobian contributions for all local model blocks.
+   * @brief Insert the fixed row patterns of all blocks into the tree solver once.
    */
-  void update_jacobian(Core::LinAlg::SparseMatrix& jac, AirwayContainer& airways,
+  void initialize_tree_linearization(const AirwayContainer& airways, TreeLinearSolver& target);
+
+  /**
+   * @brief Write the state-dependent flow coefficients of all blocks into the row patterns created
+   * by initialize_tree_linearization().
+   */
+  void evaluate_tree_linearization(AirwayContainer& airways, TreeLinearSolver& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
-  /**
-   * @brief Assemble static airway structured tree-linearization row patterns.
-   *
-   * Appends the coefficient row patterns consumed by the direct and generic structured tree
-   * assembly paths.
-   */
-  void update_static_tree_linearization(TreeLinearSolver& target, AirwayContainer& airways);
+  void update_internal_state(AirwayContainer& airways,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
-  /**
-   * @brief Update dynamic airway structured tree-linearization coefficients for all local blocks.
-   *
-   * Replaces only the flow-dependent coefficients in the row patterns created by
-   * update_static_tree_linearization().
-   */
-  void update_tree_linearization(TreeLinearSolver& target, AirwayContainer& airways,
+  void end_of_timestep(AirwayContainer& airways,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
@@ -134,19 +134,7 @@ namespace ReducedLung::Airways
    * @brief Assign local dof ids from the locally relevant dof map.
    */
   void assign_local_dof_ids(
-      const Core::LinAlg::Map& locally_relevant_dof_map, AirwayContainer& airways);
-
-  /**
-   * @brief Synchronize model-internal state from converged dofs.
-   */
-  void update_internal_state_vectors(AirwayContainer& airways,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
-
-  /**
-   * @brief Run end-of-step updates, including history-variable advancement.
-   */
-  void end_of_timestep_routine(AirwayContainer& airways,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+      AirwayContainer& airways, const Core::LinAlg::Map& locally_relevant_dof_map);
 }  // namespace ReducedLung::Airways
 
 FOUR_C_NAMESPACE_CLOSE

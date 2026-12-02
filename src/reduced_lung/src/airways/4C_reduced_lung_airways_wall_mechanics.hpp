@@ -124,8 +124,9 @@ namespace ReducedLung::Airways::WallMechanics
 
   /*
    * The wall model owns the equations of an airway: the momentum equation, and for compliant walls
-   * also the mass balance. The flow model supplies the resistance and inertia in them. All
-   * functions act on one model block; the buffers in @p scratch are overwritten.
+   * also the mass balance. The flow model supplies the resistance and inertia in them for the
+   * FlowState the wall hands it; the wall applies the chain rule through its area. All functions
+   * act on one model block; the buffers in @p scratch are overwritten.
    */
 
   /**
@@ -157,6 +158,13 @@ namespace ReducedLung::Airways::WallMechanics
   void evaluate_tree_linearization(const WallModel& wall_model, const FlowModel& flow_model,
       const AirwayData& data, AssemblyScratch& scratch, TreeLinearSolver& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief The state the flow model sees: the lumen area and the flows of all elements of the
+   * block. The flows are stored in @p scratch, so the result is valid until it is overwritten.
+   */
+  FlowState flow_state(const WallModel& wall_model, const AirwayData& data,
+      AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& locally_relevant_dofs);
 
   /**
    * @brief Update the state-dependent wall quantities, e.g. area and compliance, from the dofs.

@@ -64,8 +64,11 @@ namespace ReducedLung::Airways
   void update_internal_state(
       AirwayModel& model, const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
-    FlowResistance::update_internal_state(model.flow_model, model.data, locally_relevant_dofs);
+    // The wall goes first: the flow model sees the area the wall has at the current dofs.
     WallMechanics::update_internal_state(model.wall_model, model.data, locally_relevant_dofs, dt);
+    FlowResistance::update_internal_state(model.flow_model, model.data,
+        WallMechanics::flow_state(
+            model.wall_model, model.data, model.scratch, locally_relevant_dofs));
   }
 
   void end_of_timestep(
@@ -78,10 +81,11 @@ namespace ReducedLung::Airways
       data.p1_n[i] = dofs[data.lid_p1[i]];
       data.p2_n[i] = dofs[data.lid_p2[i]];
       data.q1_n[i] = dofs[data.lid_q1[i]];
-      if (data.n_state_equations == 2)
-      {
-        data.q2_n[i] = dofs[data.lid_q2[i]];
-      }
+    }
+    // Blocks without an outflow dof have no lid_q2.
+    for (size_t i = 0; i < data.lid_q2.size(); i++)
+    {
+      data.q2_n[i] = dofs[data.lid_q2[i]];
     }
     WallMechanics::end_of_timestep(model.wall_model, data, locally_relevant_dofs, dt);
   }
@@ -91,42 +95,6 @@ namespace ReducedLung::Airways
   {
     FlowResistance::append_output(model.flow_model, model.data, collector, verbosity);
     WallMechanics::append_output(model.wall_model, model.data, collector, verbosity);
-  }
-
-  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector, AirwayContainer& airways,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
-  {
-    for (auto& model : airways.models)
-    {
-      evaluate_residual(model, res_vector, locally_relevant_dofs, dt);
-    }
-  }
-
-  void update_jacobian(Core::LinAlg::SparseMatrix& jac, AirwayContainer& airways,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
-  {
-    for (auto& model : airways.models)
-    {
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
-    }
-  }
-
-  void update_static_tree_linearization(TreeLinearSolver& target, AirwayContainer& airways)
-  {
-    for (auto& model : airways.models)
-    {
-      WallMechanics::initialize_tree_linearization(model.wall_model, model.data, target);
-    }
-  }
-
-  void update_tree_linearization(TreeLinearSolver& target, AirwayContainer& airways,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
-  {
-    for (auto& model : airways.models)
-    {
-      WallMechanics::evaluate_tree_linearization(model.wall_model, model.flow_model, model.data,
-          model.scratch, target, locally_relevant_dofs, dt);
-    }
   }
 
   void assign_local_equation_ids(AirwayContainer& airways, int& n_local_equations)
@@ -144,33 +112,65 @@ namespace ReducedLung::Airways
   }
 
   void assign_local_dof_ids(
-      const Core::LinAlg::Map& locally_relevant_dof_map, AirwayContainer& airways)
+      AirwayContainer& airways, const Core::LinAlg::Map& locally_relevant_dof_map)
   {
     for (auto& model : airways.models)
     {
-      model.data.lid_p1.clear();
-      model.data.lid_p2.clear();
-      model.data.lid_q1.clear();
-      model.data.lid_q2.clear();
-      model.data.lid_p1.reserve(model.data.number_of_elements());
-      model.data.lid_p2.reserve(model.data.number_of_elements());
-      model.data.lid_q1.reserve(model.data.number_of_elements());
-      model.data.lid_q2.reserve(model.data.number_of_elements());
-
-      for (size_t i = 0; i < model.data.number_of_elements(); i++)
+      auto& data = model.data;
+      const auto local_ids = [&](const std::vector<int>& global_ids, std::vector<int>& local_ids)
       {
-        model.data.lid_p1.push_back(locally_relevant_dof_map.lid(model.data.gid_p1[i]));
-        model.data.lid_p2.push_back(locally_relevant_dof_map.lid(model.data.gid_p2[i]));
-        model.data.lid_q1.push_back(locally_relevant_dof_map.lid(model.data.gid_q1[i]));
-        if (model.data.n_state_equations == 2)
+        local_ids.clear();
+        local_ids.reserve(global_ids.size());
+        for (const int gid : global_ids)
         {
-          model.data.lid_q2.push_back(locally_relevant_dof_map.lid(model.data.gid_q2[i]));
+          local_ids.push_back(locally_relevant_dof_map.lid(gid));
         }
-      }
+      };
+      local_ids(data.gid_p1, data.lid_p1);
+      local_ids(data.gid_p2, data.lid_p2);
+      local_ids(data.gid_q1, data.lid_q1);
+      // Empty for blocks without an outflow dof.
+      local_ids(data.gid_q2, data.lid_q2);
     }
   }
 
-  void update_internal_state_vectors(AirwayContainer& airways,
+  void evaluate_residual(AirwayContainer& airways, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    for (auto& model : airways.models)
+    {
+      evaluate_residual(model, residual, locally_relevant_dofs, dt);
+    }
+  }
+
+  void evaluate_jacobian(AirwayContainer& airways, Core::LinAlg::SparseMatrix& jacobian,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    for (auto& model : airways.models)
+    {
+      evaluate_jacobian(model, jacobian, locally_relevant_dofs, dt);
+    }
+  }
+
+  void initialize_tree_linearization(const AirwayContainer& airways, TreeLinearSolver& target)
+  {
+    for (const auto& model : airways.models)
+    {
+      WallMechanics::initialize_tree_linearization(model.wall_model, model.data, target);
+    }
+  }
+
+  void evaluate_tree_linearization(AirwayContainer& airways, TreeLinearSolver& target,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    for (auto& model : airways.models)
+    {
+      WallMechanics::evaluate_tree_linearization(model.wall_model, model.flow_model, model.data,
+          model.scratch, target, locally_relevant_dofs, dt);
+    }
+  }
+
+  void update_internal_state(AirwayContainer& airways,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : airways.models)
@@ -179,7 +179,7 @@ namespace ReducedLung::Airways
     }
   }
 
-  void end_of_timestep_routine(AirwayContainer& airways,
+  void end_of_timestep(AirwayContainer& airways,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : airways.models)

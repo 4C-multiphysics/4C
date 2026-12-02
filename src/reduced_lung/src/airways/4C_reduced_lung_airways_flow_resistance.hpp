@@ -94,60 +94,42 @@ namespace ReducedLung::Airways::FlowResistance
   }
 
   /*
-   * The flow model provides the resistance and inertia of the momentum equation. Which form is
-   * needed depends on the wall: a rigid airway has one flow q1 and its reference area, a compliant
-   * airway has an inflow q1, an outflow q2 and its current area. All results are written to
-   * caller-owned buffers with one entry per element of the block.
+   * The flow model provides the resistance R and the inertia I of an airway in the state @p state,
+   * i.e. the pressure drop R (q1 + q2) / 2 + I d/dt (q1 + q2) / 2. It knows nothing about the wall:
+   * the wall model owns the equations, chooses the state and applies the chain rule through the
+   * area. All results are written to caller-owned buffers with one entry per element of the block.
    */
 
   /**
-   * @brief Resistance of rigid airways at their reference area.
+   * @brief Resistance R in the state @p state.
    */
-  void evaluate_resistance_rigid(
-      const FlowModel& flow_model, const AirwayData& data, std::span<double> resistance);
+  void evaluate_resistance(const FlowModel& flow_model, const AirwayData& data,
+      const FlowState& state, std::span<double> resistance);
 
   /**
-   * @brief Derivative of resistance times flow with respect to q1 for rigid airways.
+   * @brief Resistance R and its partial derivatives with respect to the area and the flows of
+   * @p state. The turbulence factor is taken from the last update_internal_state().
    */
-  void evaluate_resistance_derivative_rigid(const FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-      std::span<double> resistance_derivative);
+  void evaluate_resistance_partials(const FlowModel& flow_model, const AirwayData& data,
+      const FlowState& state, std::span<double> resistance, std::span<double> resistance_d_area,
+      std::span<double> resistance_d_q1, std::span<double> resistance_d_q2);
 
   /**
-   * @brief Resistance of compliant airways at the current @p area.
-   */
-  void evaluate_resistance_kelvin_voigt(const FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, const std::vector<double>& area,
-      std::span<double> resistance);
-
-  /**
-   * @brief Derivatives of the resistance term of the compliant momentum equation with respect to
-   * q1 and q2, including the change of the area with the flow over the time step @p dt.
-   */
-  void evaluate_resistance_derivative_kelvin_voigt(const FlowModel& flow_model,
-      const AirwayData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-      const std::vector<double>& area, double dt, std::span<double> resistance_derivative_q1,
-      std::span<double> resistance_derivative_q2);
-
-  /**
-   * @brief Inertance at the given @p area; zero for elements without inertia.
+   * @brief Inertia I at the given @p area; zero for elements without inertia.
    */
   void evaluate_inertia(const FlowModel& flow_model, const AirwayData& data,
-      const std::vector<double>& area, std::span<double> inertia);
+      std::span<const double> area, std::span<double> inertia);
 
   /**
-   * @brief Derivatives of the inertia term of the compliant momentum equation with respect to q1
-   * and q2.
+   * @brief Inertia I at the given @p area and its derivative with respect to the area.
    */
-  void evaluate_inertia_derivative_kelvin_voigt(const FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, const std::vector<double>& area,
-      double dt, std::span<double> inertia_derivative_q1, std::span<double> inertia_derivative_q2);
+  void evaluate_inertia_partials(const FlowModel& flow_model, const AirwayData& data,
+      std::span<const double> area, std::span<double> inertia, std::span<double> inertia_d_area);
 
   /**
-   * @brief Update flow-dependent model state, e.g. the turbulence factor, from the current dofs.
+   * @brief Update the flow-dependent model state, e.g. the turbulence factor, from @p state.
    */
-  void update_internal_state(FlowModel& flow_model, const AirwayData& data,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs);
+  void update_internal_state(FlowModel& flow_model, const AirwayData& data, const FlowState& state);
 
   /**
    * @brief Append the runtime output of the flow model.

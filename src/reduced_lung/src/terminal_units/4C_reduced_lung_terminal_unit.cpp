@@ -103,35 +103,36 @@ namespace ReducedLung::TerminalUnits
     }
   }
 
-  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector,
-      TerminalUnitContainer& terminal_units,
+  void evaluate_residual(TerminalUnitContainer& terminal_units,
+      Core::LinAlg::Vector<double>& residual,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : terminal_units.models)
     {
-      evaluate_residual(model, res_vector, locally_relevant_dofs, dt);
+      evaluate_residual(model, residual, locally_relevant_dofs, dt);
     }
   }
 
-  void update_jacobian(Core::LinAlg::SparseMatrix& jac, TerminalUnitContainer& terminal_units,
+  void evaluate_jacobian(TerminalUnitContainer& terminal_units,
+      Core::LinAlg::SparseMatrix& jacobian,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : terminal_units.models)
     {
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      evaluate_jacobian(model, jacobian, locally_relevant_dofs, dt);
     }
   }
 
-  void update_static_tree_linearization(
-      TreeLinearSolver& target, TerminalUnitContainer& terminal_units)
+  void initialize_tree_linearization(
+      const TerminalUnitContainer& terminal_units, TreeLinearSolver& target)
   {
-    for (auto& model : terminal_units.models)
+    for (const auto& model : terminal_units.models)
     {
       Rheology::initialize_tree_linearization(model.data, target);
     }
   }
 
-  void update_tree_linearization(TreeLinearSolver& target, TerminalUnitContainer& terminal_units,
+  void evaluate_tree_linearization(TerminalUnitContainer& terminal_units, TreeLinearSolver& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : terminal_units.models)
@@ -156,7 +157,7 @@ namespace ReducedLung::TerminalUnits
   }
 
   void assign_local_dof_ids(
-      const Core::LinAlg::Map& locally_relevant_dof_map, TerminalUnitContainer& terminal_units)
+      TerminalUnitContainer& terminal_units, const Core::LinAlg::Map& locally_relevant_dof_map)
   {
     for (auto& model : terminal_units.models)
     {
@@ -176,7 +177,7 @@ namespace ReducedLung::TerminalUnits
     }
   }
 
-  void update_internal_state_vectors(TerminalUnitContainer& terminal_units,
+  void update_internal_state(TerminalUnitContainer& terminal_units,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : terminal_units.models)
@@ -185,7 +186,7 @@ namespace ReducedLung::TerminalUnits
     }
   }
 
-  void end_of_timestep_routine(TerminalUnitContainer& terminal_units,
+  void end_of_timestep(TerminalUnitContainer& terminal_units,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : terminal_units.models)

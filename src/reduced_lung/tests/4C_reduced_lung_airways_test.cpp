@@ -74,7 +74,14 @@ namespace
 
     std::vector<double> resistance(model.data.number_of_elements());
     std::vector<double> inertia(model.data.number_of_elements());
-    FlowResistance::evaluate_resistance_rigid(model.flow_model, model.data, resistance);
+    std::vector<double> q1(model.data.number_of_elements());
+    for (size_t i = 0; i < q1.size(); ++i)
+    {
+      q1[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_q1[i]];
+    }
+    // A rigid airway has one flow through it at its reference area.
+    const FlowState state{.area = model.data.ref_area, .q1 = q1, .q2 = q1};
+    FlowResistance::evaluate_resistance(model.flow_model, model.data, state, resistance);
     FlowResistance::evaluate_inertia(model.flow_model, model.data, model.data.ref_area, inertia);
 
     const auto residual_values = optimized_residual.local_values_as_span();
@@ -97,8 +104,15 @@ namespace
 
     std::vector<double> resistance(model.data.number_of_elements());
     std::vector<double> inertia(model.data.number_of_elements());
-    FlowResistance::evaluate_resistance_kelvin_voigt(
-        model.flow_model, model.data, locally_relevant_dofs, wall_model.area, resistance);
+    std::vector<double> q1(model.data.number_of_elements());
+    std::vector<double> q2(model.data.number_of_elements());
+    for (size_t i = 0; i < q1.size(); ++i)
+    {
+      q1[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_q1[i]];
+      q2[i] = locally_relevant_dofs.local_values_as_span()[model.data.lid_q2[i]];
+    }
+    const FlowState state{.area = wall_model.area, .q1 = q1, .q2 = q2};
+    FlowResistance::evaluate_resistance(model.flow_model, model.data, state, resistance);
     FlowResistance::evaluate_inertia(model.flow_model, model.data, wall_model.area, inertia);
 
     const auto residual_values = optimized_residual.local_values_as_span();
@@ -445,6 +459,24 @@ namespace
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_q1, 2, model, jac, locally_relevant_dofs, dt, eps, row_map);
     }
+    {
+      SCOPED_TRACE("Nonlinear resistive (with inertia), reversed flow");
+      SparseMatrix jac(row_map, col_map, 3);
+      Vector<double> reversed_dofs(locally_relevant_dofs);
+      reversed_dofs.replace_global_values(
+          3, std::array<double, 3>{-100, -50, -10}.data(), std::array<int, 3>{6, 7, 8}.data());
+
+      model.flow_model =
+          NonLinearResistive{.turbulence_factor_gamma = std::vector<double>{0.6, 0.4, 0.2},
+              .has_inertia = std::vector<bool>{true, true, true},
+              .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
+      model.wall_model = RigidWall{};
+
+      update_internal_state(model, reversed_dofs, dt);
+      evaluate_jacobian(model, jac, reversed_dofs, dt);
+      TestUtils::check_jacobian_column_against_fd(
+          model.data.lid_q1, 2, model, jac, reversed_dofs, dt, eps, row_map);
+    }
   }
 
   TEST(AirwayTests, JacobianVsFiniteDifferenceKelvinVoigtWall)
@@ -584,6 +616,26 @@ namespace
           model.data.lid_q1, 2, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_q2, 3, model, jac, locally_relevant_dofs, dt, eps, row_map);
+    }
+    {
+      SCOPED_TRACE("Nonlinear resistive (with inertia), reversed flow - KV wall model");
+      SparseMatrix jac(row_map, col_map, 4);
+      Vector<double> reversed_dofs(locally_relevant_dofs);
+      reversed_dofs.replace_global_values(6,
+          std::array<double, 6>{-100, -50, -10, -101, -52, -9}.data(),
+          std::array<int, 6>{6, 7, 8, 9, 10, 11}.data());
+
+      model.flow_model =
+          NonLinearResistive{.turbulence_factor_gamma = std::vector<double>{0.6, 0.4, 0.2},
+              .has_inertia = std::vector<bool>{true, true, true},
+              .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
+
+      update_internal_state(model, reversed_dofs, dt);
+      evaluate_jacobian(model, jac, reversed_dofs, dt);
+      TestUtils::check_jacobian_column_against_fd(
+          model.data.lid_q1, 2, model, jac, reversed_dofs, dt, eps, row_map);
+      TestUtils::check_jacobian_column_against_fd(
+          model.data.lid_q2, 3, model, jac, reversed_dofs, dt, eps, row_map);
     }
   }
 

@@ -264,7 +264,7 @@ namespace
 
     std::array<int, 3> global_dofs{0, 2, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     create_evaluators(boundary_conditions);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
@@ -276,7 +276,7 @@ namespace
     dof_values[1] = 4.0;   // global dof 2
     dof_values[2] = 7.0;   // global dof 4
 
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs, 0.0);
 
     for (const auto& model : boundary_conditions.models)
     {
@@ -304,14 +304,14 @@ namespace
 
     std::array<int, 3> global_dofs{0, 2, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     create_evaluators(boundary_conditions);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::SparseMatrix jac(row_map, col_map, 1);
     Core::LinAlg::Vector<double> locally_relevant_dofs(col_map, true);
 
-    update_jacobian(jac, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_jacobian(boundary_conditions, jac, locally_relevant_dofs, 0.0);
     jac.complete();
 
     for (const auto& model : boundary_conditions.models)
@@ -322,7 +322,7 @@ namespace
       }
     }
 
-    update_jacobian(jac, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_jacobian(boundary_conditions, jac, locally_relevant_dofs, 0.0);
 
     for (const auto& model : boundary_conditions.models)
     {
@@ -388,7 +388,7 @@ namespace
 
     std::array<int, 1> global_dofs{0};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     create_evaluators(boundary_conditions);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
@@ -397,7 +397,7 @@ namespace
     locally_relevant_dofs.get_values()[0] = 1.0;
 
     const double time = 1.5;
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, time);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs, time);
 
     ASSERT_EQ(boundary_conditions.models.size(), 1u);
     const auto& model = boundary_conditions.models.front();
@@ -420,7 +420,7 @@ namespace
 
     std::array<int, 1> global_dofs{0};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     create_evaluators(boundary_conditions);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
@@ -430,7 +430,7 @@ namespace
 
     const double total_terminal_unit_volume = 3.0;
     boundary_conditions.total_terminal_unit_volume = total_terminal_unit_volume;
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs, 0.0);
 
     const double xi = (total_terminal_unit_volume - 1.0) / (5.0 - 1.0);
     const double expected_pressure = 0.5 + 2.0 * xi + 0.25 * (std::exp(0.1 * xi) - 1.0);
@@ -469,7 +469,7 @@ namespace
 
     std::array<int, 2> global_dofs{0, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     create_evaluators(boundary_conditions);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
@@ -480,7 +480,7 @@ namespace
 
     const double total_terminal_unit_volume = 3.0;
     boundary_conditions.total_terminal_unit_volume = total_terminal_unit_volume;
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs, 0.0);
 
     const double xi = (total_terminal_unit_volume - 1.0) / (5.0 - 1.0);
     const auto expected_pressure = [&](double offset)
@@ -536,12 +536,12 @@ namespace
     assign_local_equation_ids(boundary_conditions, n_local_equations);
     std::array<int, 2> global_dofs{0, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     create_evaluators(boundary_conditions);
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::Vector<double> rhs(row_map, true);
     Core::LinAlg::Vector<double> dofs(col_map, true);
-    update_residual_vector(rhs, boundary_conditions, dofs, 0.7);
+    evaluate_residual(boundary_conditions, rhs, dofs, 0.7);
     for (const auto& model : boundary_conditions.models)
     {
       for (size_t i = 0; i < model.data.size(); ++i)

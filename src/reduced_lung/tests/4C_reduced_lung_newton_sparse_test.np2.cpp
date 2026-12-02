@@ -153,7 +153,7 @@ namespace
     int n_local_equations = 0;
     Airways::assign_local_equation_ids(airways, n_local_equations);
     TerminalUnits::assign_local_equation_ids(terminal_units, n_local_equations);
-    Junctions::assign_junction_local_equation_ids(connections, bifurcations, n_local_equations);
+    Junctions::assign_local_equation_ids(connections, bifurcations, n_local_equations);
     BoundaryConditions::assign_local_equation_ids(boundary_conditions, n_local_equations);
 
     const Core::LinAlg::Map row_map = create_row_map(
@@ -162,20 +162,20 @@ namespace
         create_column_map(MPI_COMM_WORLD, airways, terminal_units, global_dof_per_ele,
             first_global_dof_of_ele, connections, bifurcations, boundary_conditions);
 
-    Junctions::assign_junction_global_equation_ids(row_map, connections, bifurcations);
-    BoundaryConditions::assign_global_equation_ids(row_map, boundary_conditions);
+    Junctions::assign_global_equation_ids(connections, bifurcations, row_map);
+    BoundaryConditions::assign_global_equation_ids(boundary_conditions, row_map);
 
-    Airways::assign_local_dof_ids(locally_relevant_dof_map, airways);
-    TerminalUnits::assign_local_dof_ids(locally_relevant_dof_map, terminal_units);
-    Junctions::assign_junction_local_dof_ids(locally_relevant_dof_map, connections, bifurcations);
-    BoundaryConditions::assign_local_dof_ids(locally_relevant_dof_map, boundary_conditions);
+    Airways::assign_local_dof_ids(airways, locally_relevant_dof_map);
+    TerminalUnits::assign_local_dof_ids(terminal_units, locally_relevant_dof_map);
+    Junctions::assign_local_dof_ids(connections, bifurcations, locally_relevant_dof_map);
+    BoundaryConditions::assign_local_dof_ids(boundary_conditions, locally_relevant_dof_map);
 
     Core::LinAlg::Vector<double> locally_relevant_dofs(locally_relevant_dof_map, true);
     Core::LinAlg::Vector<double> x(row_map, true);
     Core::LinAlg::SparseMatrix sysmat(row_map, locally_relevant_dof_map, 3);
 
-    TerminalUnits::update_internal_state_vectors(terminal_units, locally_relevant_dofs, dt);
-    Airways::update_internal_state_vectors(airways, locally_relevant_dofs, dt);
+    TerminalUnits::update_internal_state(terminal_units, locally_relevant_dofs, dt);
+    Airways::update_internal_state(airways, locally_relevant_dofs, dt);
 
     Teuchos::ParameterList solver_params;
     solver_params.set("SOLVER", Core::LinearSolver::SolverType::UMFPACK);
@@ -217,8 +217,8 @@ namespace
       const double current_time = n * dt;
       solver.solve(current_time, dt);
 
-      TerminalUnits::end_of_timestep_routine(terminal_units, locally_relevant_dofs, dt);
-      Airways::end_of_timestep_routine(airways, locally_relevant_dofs, dt);
+      TerminalUnits::end_of_timestep(terminal_units, locally_relevant_dofs, dt);
+      Airways::end_of_timestep(airways, locally_relevant_dofs, dt);
 
       if (owns_terminal_unit)
       {

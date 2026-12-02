@@ -58,32 +58,30 @@ namespace ReducedLung
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
             double time_step_size_dt)
         {
-          Airways::update_residual_vector(
-              residual, airways, locally_relevant_dofs, time_step_size_dt);
+          Airways::evaluate_residual(airways, residual, locally_relevant_dofs, time_step_size_dt);
         });
     pipeline.residual_assemblers.emplace_back(
         [&terminal_units](Core::LinAlg::Vector<double>& residual,
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
             double time_step_size_dt)
         {
-          TerminalUnits::update_residual_vector(
-              residual, terminal_units, locally_relevant_dofs, time_step_size_dt);
+          TerminalUnits::evaluate_residual(
+              terminal_units, residual, locally_relevant_dofs, time_step_size_dt);
         });
     pipeline.residual_assemblers.emplace_back(
         [&connections, &bifurcations](Core::LinAlg::Vector<double>& residual,
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
             double /*time_step_size_dt*/)
         {
-          Junctions::update_residual_vector(
-              residual, connections, bifurcations, locally_relevant_dofs);
+          Junctions::evaluate_residual(connections, bifurcations, residual, locally_relevant_dofs);
         });
     pipeline.residual_assemblers.emplace_back(
         [&boundary_conditions](Core::LinAlg::Vector<double>& residual,
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double current_time,
             double /*time_step_size_dt*/)
         {
-          BoundaryConditions::update_residual_vector(
-              residual, boundary_conditions, locally_relevant_dofs, current_time);
+          BoundaryConditions::evaluate_residual(
+              boundary_conditions, residual, locally_relevant_dofs, current_time);
         });
 
     if (include_sparse_jacobian_assemblers)
@@ -93,43 +91,43 @@ namespace ReducedLung
               const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
               double time_step_size_dt)
           {
-            Airways::update_jacobian(jacobian, airways, locally_relevant_dofs, time_step_size_dt);
+            Airways::evaluate_jacobian(airways, jacobian, locally_relevant_dofs, time_step_size_dt);
           });
       pipeline.jacobian_assemblers.emplace_back(
           [&terminal_units](Core::LinAlg::SparseMatrix& jacobian,
               const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
               double time_step_size_dt)
           {
-            TerminalUnits::update_jacobian(
-                jacobian, terminal_units, locally_relevant_dofs, time_step_size_dt);
+            TerminalUnits::evaluate_jacobian(
+                terminal_units, jacobian, locally_relevant_dofs, time_step_size_dt);
           });
       pipeline.jacobian_assemblers.emplace_back(
           [&connections, &bifurcations](Core::LinAlg::SparseMatrix& jacobian,
               const Core::LinAlg::Vector<double>& /*locally_relevant_dofs*/,
               double /*current_time*/, double /*time_step_size_dt*/)
-          { Junctions::update_jacobian(jacobian, connections, bifurcations); });
+          { Junctions::evaluate_jacobian(connections, bifurcations, jacobian); });
       pipeline.jacobian_assemblers.emplace_back(
           [&boundary_conditions](Core::LinAlg::SparseMatrix& jacobian,
               const Core::LinAlg::Vector<double>& locally_relevant_dofs, double current_time,
               double /*time_step_size_dt*/)
           {
-            BoundaryConditions::update_jacobian(
-                jacobian, boundary_conditions, locally_relevant_dofs, current_time);
+            BoundaryConditions::evaluate_jacobian(
+                boundary_conditions, jacobian, locally_relevant_dofs, current_time);
           });
     }
 
     /* Static tree-linearization callbacks assemble state-independent structured coefficients. */
     pipeline.tree_linearization_static_assemblers.emplace_back([&airways](TreeLinearSolver& target)
-        { Airways::update_static_tree_linearization(target, airways); });
+        { Airways::initialize_tree_linearization(airways, target); });
     pipeline.tree_linearization_static_assemblers.emplace_back(
         [&terminal_units](TreeLinearSolver& target)
-        { TerminalUnits::update_static_tree_linearization(target, terminal_units); });
+        { TerminalUnits::initialize_tree_linearization(terminal_units, target); });
     pipeline.tree_linearization_static_assemblers.emplace_back(
         [&connections, &bifurcations](TreeLinearSolver& target)
-        { Junctions::update_tree_linearization(target, connections, bifurcations); });
+        { Junctions::initialize_tree_linearization(connections, bifurcations, target); });
     pipeline.tree_linearization_static_assemblers.emplace_back(
         [&boundary_conditions](TreeLinearSolver& target)
-        { BoundaryConditions::update_tree_linearization(target, boundary_conditions); });
+        { BoundaryConditions::initialize_tree_linearization(boundary_conditions, target); });
 
     /* State-dependent tree-linearization callbacks refresh element coefficients each Newton step.
      */
@@ -138,29 +136,27 @@ namespace ReducedLung
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
             double time_step_size_dt)
         {
-          Airways::update_tree_linearization(
-              target, airways, locally_relevant_dofs, time_step_size_dt);
+          Airways::evaluate_tree_linearization(
+              airways, target, locally_relevant_dofs, time_step_size_dt);
         });
     pipeline.tree_linearization_assemblers.emplace_back(
         [&terminal_units](TreeLinearSolver& target,
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double /*current_time*/,
             double time_step_size_dt)
         {
-          TerminalUnits::update_tree_linearization(
-              target, terminal_units, locally_relevant_dofs, time_step_size_dt);
+          TerminalUnits::evaluate_tree_linearization(
+              terminal_units, target, locally_relevant_dofs, time_step_size_dt);
         });
 
     pipeline.state_updaters.emplace_back(
         [&airways](
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)
-        {
-          Airways::update_internal_state_vectors(airways, locally_relevant_dofs, time_step_size_dt);
-        });
+        { Airways::update_internal_state(airways, locally_relevant_dofs, time_step_size_dt); });
     pipeline.state_updaters.emplace_back(
         [&terminal_units](
             const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time_step_size_dt)
         {
-          TerminalUnits::update_internal_state_vectors(
+          TerminalUnits::update_internal_state(
               terminal_units, locally_relevant_dofs, time_step_size_dt);
         });
 

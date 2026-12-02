@@ -498,7 +498,7 @@ namespace ReducedLung
     }
 
     void assign_global_equation_ids(
-        const Core::LinAlg::Map& row_map, BoundaryConditionContainer& boundary_conditions)
+        BoundaryConditionContainer& boundary_conditions, const Core::LinAlg::Map& row_map)
     {
       for (auto& model : boundary_conditions.models)
       {
@@ -509,8 +509,8 @@ namespace ReducedLung
       }
     }
 
-    void assign_local_dof_ids(const Core::LinAlg::Map& locally_relevant_dof_map,
-        BoundaryConditionContainer& boundary_conditions)
+    void assign_local_dof_ids(BoundaryConditionContainer& boundary_conditions,
+        const Core::LinAlg::Map& locally_relevant_dof_map)
     {
       for (auto& model : boundary_conditions.models)
       {
@@ -534,8 +534,8 @@ namespace ReducedLung
       }
     }
 
-    void update_residual_vector(Core::LinAlg::Vector<double>& rhs,
-        const BoundaryConditionContainer& boundary_conditions,
+    void evaluate_residual(const BoundaryConditionContainer& boundary_conditions,
+        Core::LinAlg::Vector<double>& rhs,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time)
     {
       const AssemblyContext assembly_context{.time = time,
@@ -547,8 +547,8 @@ namespace ReducedLung
       }
     }
 
-    void update_jacobian(Core::LinAlg::SparseMatrix& sysmat,
-        const BoundaryConditionContainer& boundary_conditions,
+    void evaluate_jacobian(const BoundaryConditionContainer& boundary_conditions,
+        Core::LinAlg::SparseMatrix& sysmat,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time)
     {
       const AssemblyContext assembly_context{.time = time,
@@ -577,8 +577,8 @@ namespace ReducedLung
           compute_total_terminal_unit_volume(terminal_units, comm);
     }
 
-    void update_tree_linearization(
-        TreeLinearSolver& target, const BoundaryConditionContainer& boundary_conditions)
+    void initialize_tree_linearization(
+        const BoundaryConditionContainer& boundary_conditions, TreeLinearSolver& target)
     {
       /* Boundary constraints contribute constant identity rows to the structured linearization. */
       for (const auto& model : boundary_conditions.models)

@@ -82,8 +82,8 @@ namespace ReducedLung
       FOUR_C_ASSERT_ALWAYS(trial_dt_.has_value(),
           "Reduced lung accept_step() requires a solve_step() since the last accepted step.");
 
-      TerminalUnits::end_of_timestep_routine(terminal_units_, *locally_relevant_dofs_, *trial_dt_);
-      Airways::end_of_timestep_routine(airways_, *locally_relevant_dofs_, *trial_dt_);
+      TerminalUnits::end_of_timestep(terminal_units_, *locally_relevant_dofs_, *trial_dt_);
+      Airways::end_of_timestep(airways_, *locally_relevant_dofs_, *trial_dt_);
 
       accepted_time_ += *trial_dt_;
       trial_dt_.reset();
@@ -227,7 +227,7 @@ namespace ReducedLung
       int n_local_equations = 0;
       Airways::assign_local_equation_ids(airways_, n_local_equations);
       TerminalUnits::assign_local_equation_ids(terminal_units_, n_local_equations);
-      Junctions::assign_junction_local_equation_ids(connections_, bifurcations_, n_local_equations);
+      Junctions::assign_local_equation_ids(connections_, bifurcations_, n_local_equations);
       BoundaryConditions::assign_local_equation_ids(boundary_conditions_, n_local_equations);
     }
 
@@ -242,14 +242,13 @@ namespace ReducedLung
           create_column_map(comm_, airways_, terminal_units_, global_dof_per_ele_,
               first_global_dof_of_ele_, connections_, bifurcations_, boundary_conditions_));
 
-      Junctions::assign_junction_global_equation_ids(*row_map_, connections_, bifurcations_);
-      BoundaryConditions::assign_global_equation_ids(*row_map_, boundary_conditions_);
+      Junctions::assign_global_equation_ids(connections_, bifurcations_, *row_map_);
+      BoundaryConditions::assign_global_equation_ids(boundary_conditions_, *row_map_);
 
-      Airways::assign_local_dof_ids(*locally_relevant_dof_map_, airways_);
-      TerminalUnits::assign_local_dof_ids(*locally_relevant_dof_map_, terminal_units_);
-      Junctions::assign_junction_local_dof_ids(
-          *locally_relevant_dof_map_, connections_, bifurcations_);
-      BoundaryConditions::assign_local_dof_ids(*locally_relevant_dof_map_, boundary_conditions_);
+      Airways::assign_local_dof_ids(airways_, *locally_relevant_dof_map_);
+      TerminalUnits::assign_local_dof_ids(terminal_units_, *locally_relevant_dof_map_);
+      Junctions::assign_local_dof_ids(connections_, bifurcations_, *locally_relevant_dof_map_);
+      BoundaryConditions::assign_local_dof_ids(boundary_conditions_, *locally_relevant_dof_map_);
     }
 
     /**

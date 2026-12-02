@@ -85,11 +85,9 @@ namespace ReducedLung::Airways::WallMechanics
       }
     }
 
-    void evaluate_jacobian_rigid_wall(Core::LinAlg::SparseMatrix& target, AirwayData const& data,
-        std::span<const double> resistance_derivative, std::span<const double> inertia_derivative,
-        double dt)
+    void evaluate_jacobian_rigid_wall(
+        Core::LinAlg::SparseMatrix& target, AirwayData const& data, const AssemblyScratch& scratch)
     {
-      [[maybe_unused]] int err;
       std::array<int, 3> column_indices;
       std::array<double, 3> values;
       for (size_t i = 0; i < data.number_of_elements(); i++)
@@ -97,27 +95,20 @@ namespace ReducedLung::Airways::WallMechanics
         if (!target.filled())
         {
           column_indices = {data.lid_p1[i], data.lid_p2[i], data.lid_q1[i]};
-          values = {1.0, -1.0, -resistance_derivative[i] - inertia_derivative[i]};
+          values = {1.0, -1.0, scratch.momentum_d_q1[i]};
           target.insert_my_values(data.local_row_id[i], 3, values.data(), column_indices.data());
         }
         else
         {
-          auto grad_q = -resistance_derivative[i] - inertia_derivative[i];
-          target.replace_my_values(data.local_row_id[i], 1, &grad_q, &data.lid_q1[i]);
+          target.replace_my_values(
+              data.local_row_id[i], 1, &scratch.momentum_d_q1[i], &data.lid_q1[i]);
         }
       }
     }
 
-    void evaluate_jacobian_kelvin_voigt_wall(Core::LinAlg::SparseMatrix& target,
-        AirwayData const& data, const KelvinVoigtWall& kelvin_voigt_wall_model,
-        std::span<const double> resistance_derivative_q1,
-        std::span<const double> resistance_derivative_q2,
-        std::span<const double> inertia_derivative_q1,
-        std::span<const double> inertia_derivative_q2,
-        std::span<const double> viscous_wall_resistance_derivative_q1,
-        std::span<const double> viscous_wall_resistance_derivative_q2, double dt)
+    void evaluate_jacobian_kelvin_voigt_wall(
+        Core::LinAlg::SparseMatrix& target, AirwayData const& data, const AssemblyScratch& scratch)
     {
-      [[maybe_unused]] int err;
       for (size_t i = 0; i < data.number_of_elements(); i++)
       {
         const int momentum_row = data.local_row_id[i];
@@ -128,77 +119,19 @@ namespace ReducedLung::Airways::WallMechanics
           std::array<int, 4> column_indices;
           std::array<double, 4> values;
           column_indices = {data.lid_p1[i], data.lid_p2[i], data.lid_q1[i], data.lid_q2[i]};
-          values = {1.0, -1.0, resistance_derivative_q1[i] + inertia_derivative_q1[i],
-              resistance_derivative_q2[i] + inertia_derivative_q2[i]};
+          values = {1.0, -1.0, scratch.momentum_d_q1[i], scratch.momentum_d_q2[i]};
           target.insert_my_values(momentum_row, 4, values.data(), column_indices.data());
-          values = {1.0, 1.0, viscous_wall_resistance_derivative_q1[i],
-              viscous_wall_resistance_derivative_q2[i]};
+          values = {1.0, 1.0, scratch.mass_d_q1[i], scratch.mass_d_q2[i]};
           target.insert_my_values(mass_row, 4, values.data(), column_indices.data());
         }
         else
         {
           std::array<int, 2> q_column_indices{data.lid_q1[i], data.lid_q2[i]};
-          std::array<double, 2> grad_q{resistance_derivative_q1[i] + inertia_derivative_q1[i],
-              resistance_derivative_q2[i] + inertia_derivative_q2[i]};
+          std::array<double, 2> grad_q{scratch.momentum_d_q1[i], scratch.momentum_d_q2[i]};
           target.replace_my_values(momentum_row, 2, grad_q.data(), q_column_indices.data());
-          grad_q = {
-              viscous_wall_resistance_derivative_q1[i], viscous_wall_resistance_derivative_q2[i]};
+          grad_q = {scratch.mass_d_q1[i], scratch.mass_d_q2[i]};
           target.replace_my_values(mass_row, 2, grad_q.data(), q_column_indices.data());
         }
-      }
-    }
-
-    void evaluate_tree_linearization_rigid_wall(TreeLinearSolver& target, AirwayData const& data,
-        AssemblyScratch& scratch, std::span<const double> resistance_derivative,
-        std::span<const double> inertia_derivative)
-    {
-      /* Static setup inserted pressure entries and a q placeholder; only q changes with state. The
-       * q slots are resolved on first use and written directly afterwards. */
-      FOUR_C_ASSERT_ALWAYS(resistance_derivative.size() == data.number_of_elements(),
-          "Rigid airway tree coefficient buffer has {} entries but expected {}.",
-          resistance_derivative.size(), data.number_of_elements());
-      FOUR_C_ASSERT_ALWAYS(inertia_derivative.size() == data.number_of_elements(),
-          "Rigid airway inertia derivative buffer has {} entries but expected {}.",
-          inertia_derivative.size(), data.number_of_elements());
-      scratch.momentum_q1.bind(target, data.local_row_id, data.lid_q1);
-      for (size_t i = 0; i < data.number_of_elements(); i++)
-      {
-        scratch.momentum_q1[i] = -resistance_derivative[i] - inertia_derivative[i];
-      }
-    }
-
-    void evaluate_tree_linearization_kelvin_voigt_wall(TreeLinearSolver& target,
-        AirwayData const& data, AssemblyScratch& scratch,
-        std::span<const double> resistance_derivative_q1,
-        std::span<const double> resistance_derivative_q2,
-        std::span<const double> inertia_derivative_q1,
-        std::span<const double> inertia_derivative_q2,
-        std::span<const double> viscous_wall_resistance_derivative_q1,
-        std::span<const double> viscous_wall_resistance_derivative_q2)
-    {
-      /* Combine derivative terms and write all dynamic q-coefficients of the momentum row and the
-       * following mass row. The slots are resolved on first use and written directly afterwards.
-       */
-      const size_t element_count = data.number_of_elements();
-      FOUR_C_ASSERT_ALWAYS(resistance_derivative_q1.size() == element_count &&
-                               resistance_derivative_q2.size() == element_count &&
-                               inertia_derivative_q1.size() == element_count &&
-                               inertia_derivative_q2.size() == element_count &&
-                               viscous_wall_resistance_derivative_q1.size() == element_count &&
-                               viscous_wall_resistance_derivative_q2.size() == element_count,
-          "Kelvin-Voigt airway tree coefficient buffers must all have {} entries.", element_count);
-
-      scratch.momentum_q1.bind(target, data.local_row_id, data.lid_q1);
-      scratch.momentum_q2.bind(target, data.local_row_id, data.lid_q2);
-      // The mass row directly follows the momentum row.
-      scratch.mass_q1.bind(target, data.local_row_id, data.lid_q1, 1);
-      scratch.mass_q2.bind(target, data.local_row_id, data.lid_q2, 1);
-      for (size_t i = 0; i < element_count; i++)
-      {
-        scratch.momentum_q1[i] = resistance_derivative_q1[i] + inertia_derivative_q1[i];
-        scratch.momentum_q2[i] = resistance_derivative_q2[i] + inertia_derivative_q2[i];
-        scratch.mass_q1[i] = viscous_wall_resistance_derivative_q1[i];
-        scratch.mass_q2[i] = viscous_wall_resistance_derivative_q2[i];
       }
     }
 
@@ -234,65 +167,53 @@ namespace ReducedLung::Airways::WallMechanics
       }
     }
 
-    void evaluate_viscous_wall_resistance_derivative_kelvin_voigt(const KelvinVoigtWall& model,
-        const AirwayData& data, const Core::LinAlg::Vector<double>& dofs, double dt,
-        std::span<double> viscous_resistance_derivative_q1,
-        std::span<double> viscous_resistance_derivative_q2)
-    {
-      for (size_t i = 0; i < data.number_of_elements(); i++)
-      {
-        double dRvisc_da = -model.gamma_w[i] /
-                           (2.0 * model.area[i] * std::sqrt(model.area[i]) * data.ref_length[i]);
-        double da_dq1 = dt / data.ref_length[i];
-        double da_dq2 = -dt / data.ref_length[i];
-        double dCinv_da = -model.beta_w[i] /
-                          (4.0 * model.area[i] * std::sqrt(model.area[i]) * data.ref_length[i]);
-        viscous_resistance_derivative_q1[i] =
-            -2 * ((dRvisc_da * da_dq1 + dt * dCinv_da * da_dq1) *
-                         (dofs.local_values_as_span()[data.lid_q1[i]] -
-                             dofs.local_values_as_span()[data.lid_q2[i]]) +
-                     (model.viscous_resistance_Rvisc[i] + dt / model.compliance_C[i]) -
-                     dRvisc_da * da_dq1 * (data.q1_n[i] - data.q2_n[i]));
-        viscous_resistance_derivative_q2[i] =
-            -2 * ((dRvisc_da * da_dq2 + dt * dCinv_da * da_dq2) *
-                         (dofs.local_values_as_span()[data.lid_q1[i]] -
-                             dofs.local_values_as_span()[data.lid_q2[i]]) -
-                     (model.viscous_resistance_Rvisc[i] + dt / model.compliance_C[i]) -
-                     dRvisc_da * da_dq2 * (data.q1_n[i] - data.q2_n[i]));
-      }
-    }
-
     // Rigid wall: one momentum equation per airway at the reference area.
 
-    void assemble_residual(const RigidWall& /*wall*/, const FlowModel& flow_model,
+    FlowState flow_state(const RigidWall& /*wall*/, const AirwayData& data,
+        AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& dofs)
+    {
+      const auto dof_values = dofs.local_values_as_span();
+      const auto q = resized(scratch.q1, data.number_of_elements());
+      for (size_t i = 0; i < data.number_of_elements(); i++)
+      {
+        q[i] = dof_values[data.lid_q1[i]];
+      }
+      // One flow through the whole airway.
+      return {.area = data.ref_area, .q1 = q, .q2 = q};
+    }
+
+    void assemble_residual(const RigidWall& wall, const FlowModel& flow_model,
         const AirwayData& data, AssemblyScratch& scratch, Core::LinAlg::Vector<double>& target,
         const Core::LinAlg::Vector<double>& dofs, double dt)
     {
       const size_t n = data.number_of_elements();
-      FlowResistance::evaluate_resistance_rigid(
-          flow_model, data, resized(scratch.resistance_q1, n));
-      FlowResistance::evaluate_inertia(
-          flow_model, data, data.ref_area, resized(scratch.inertia_q1, n));
-      evaluate_rigid_wall_residual(
-          target, data, dofs, scratch.resistance_q1, scratch.inertia_q1, dt);
+      const FlowState state = flow_state(wall, data, scratch, dofs);
+      FlowResistance::evaluate_resistance(flow_model, data, state, resized(scratch.resistance, n));
+      FlowResistance::evaluate_inertia(flow_model, data, state.area, resized(scratch.inertia, n));
+      evaluate_rigid_wall_residual(target, data, dofs, scratch.resistance, scratch.inertia, dt);
     }
 
     /**
-     * Derivatives of the rigid momentum equation with respect to q1: resistance and inertia over
-     * dt, written to the q1 buffers of @p scratch.
+     * Derivative of the rigid momentum equation with respect to q1, written to
+     * scratch.momentum_d_q1.
      */
-    void flow_derivatives(const RigidWall& /*wall*/, const FlowModel& flow_model,
+    void flow_derivatives(const RigidWall& wall, const FlowModel& flow_model,
         const AirwayData& data, AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& dofs,
         double dt)
     {
       const size_t n = data.number_of_elements();
-      FlowResistance::evaluate_resistance_derivative_rigid(
-          flow_model, data, dofs, resized(scratch.resistance_q1, n));
-      FlowResistance::evaluate_inertia(
-          flow_model, data, data.ref_area, resized(scratch.inertia_q1, n));
-      for (auto& value : scratch.inertia_q1)
+      const FlowState state = flow_state(wall, data, scratch, dofs);
+      FlowResistance::evaluate_resistance_partials(flow_model, data, state,
+          resized(scratch.resistance, n), resized(scratch.resistance_d_area, n),
+          resized(scratch.resistance_d_q1, n), resized(scratch.resistance_d_q2, n));
+      FlowResistance::evaluate_inertia(flow_model, data, state.area, resized(scratch.inertia, n));
+      resized(scratch.momentum_d_q1, n);
+      for (size_t i = 0; i < n; i++)
       {
-        value /= dt;
+        // The area is fixed and q2 is q1, so both flow partials act on q1.
+        const double d_resistance_dq = scratch.resistance_d_q1[i] + scratch.resistance_d_q2[i];
+        scratch.momentum_d_q1[i] =
+            -(d_resistance_dq * state.q1[i] + scratch.resistance[i]) - scratch.inertia[i] / dt;
       }
     }
 
@@ -301,7 +222,7 @@ namespace ReducedLung::Airways::WallMechanics
         const Core::LinAlg::Vector<double>& dofs, double dt)
     {
       flow_derivatives(wall, flow_model, data, scratch, dofs, dt);
-      evaluate_jacobian_rigid_wall(target, data, scratch.resistance_q1, scratch.inertia_q1, dt);
+      evaluate_jacobian_rigid_wall(target, data, scratch);
     }
 
     void initialize_tree(
@@ -315,8 +236,13 @@ namespace ReducedLung::Airways::WallMechanics
         const Core::LinAlg::Vector<double>& dofs, double dt)
     {
       flow_derivatives(wall, flow_model, data, scratch, dofs, dt);
-      evaluate_tree_linearization_rigid_wall(
-          target, data, scratch, scratch.resistance_q1, scratch.inertia_q1);
+      /* Static setup inserted pressure entries and a q placeholder; only q changes with state. The
+       * q slots are resolved on first use and written directly afterwards. */
+      scratch.momentum_q1.bind(target, data.local_row_id, data.lid_q1);
+      for (size_t i = 0; i < data.number_of_elements(); i++)
+      {
+        scratch.momentum_q1[i] = scratch.momentum_d_q1[i];
+      }
     }
 
     void update_state(RigidWall& /*wall*/, const AirwayData& /*data*/,
@@ -339,35 +265,88 @@ namespace ReducedLung::Airways::WallMechanics
     {
     }
 
-    // Kelvin-Voigt wall: momentum equation and mass balance of a compliant airway.
+    // Kelvin-Voigt wall: momentum equation and mass balance of a compliant airway. The area changes
+    // with the net inflow, A = A_n + dt / L (q1 - q2).
+
+    FlowState flow_state(const KelvinVoigtWall& wall, const AirwayData& data,
+        AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& dofs)
+    {
+      const auto dof_values = dofs.local_values_as_span();
+      const auto q1 = resized(scratch.q1, data.number_of_elements());
+      const auto q2 = resized(scratch.q2, data.number_of_elements());
+      for (size_t i = 0; i < data.number_of_elements(); i++)
+      {
+        q1[i] = dof_values[data.lid_q1[i]];
+        q2[i] = dof_values[data.lid_q2[i]];
+      }
+      return {.area = wall.area, .q1 = q1, .q2 = q2};
+    }
 
     void assemble_residual(const KelvinVoigtWall& wall, const FlowModel& flow_model,
         const AirwayData& data, AssemblyScratch& scratch, Core::LinAlg::Vector<double>& target,
         const Core::LinAlg::Vector<double>& dofs, double dt)
     {
       const size_t n = data.number_of_elements();
-      FlowResistance::evaluate_resistance_kelvin_voigt(
-          flow_model, data, dofs, wall.area, resized(scratch.resistance_q1, n));
-      FlowResistance::evaluate_inertia(flow_model, data, wall.area, resized(scratch.inertia_q1, n));
+      const FlowState state = flow_state(wall, data, scratch, dofs);
+      FlowResistance::evaluate_resistance(flow_model, data, state, resized(scratch.resistance, n));
+      FlowResistance::evaluate_inertia(flow_model, data, state.area, resized(scratch.inertia, n));
       evaluate_kelvin_voigt_wall_residual(
-          target, wall, data, dofs, scratch.resistance_q1, scratch.inertia_q1, dt);
+          target, wall, data, dofs, scratch.resistance, scratch.inertia, dt);
     }
 
     /**
-     * Derivatives of the momentum equation (resistance, inertia) and of the mass balance (wall)
-     * with respect to q1 and q2, written to the buffers of @p scratch.
+     * Derivatives of the momentum equation and of the mass balance with respect to q1 and q2,
+     * including the change of the area with the flows, written to the momentum_d_* and mass_d_*
+     * buffers of @p scratch.
      */
     void flow_derivatives(const KelvinVoigtWall& wall, const FlowModel& flow_model,
         const AirwayData& data, AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& dofs,
         double dt)
     {
       const size_t n = data.number_of_elements();
-      FlowResistance::evaluate_resistance_derivative_kelvin_voigt(flow_model, data, dofs, wall.area,
-          dt, resized(scratch.resistance_q1, n), resized(scratch.resistance_q2, n));
-      FlowResistance::evaluate_inertia_derivative_kelvin_voigt(flow_model, data, dofs, wall.area,
-          dt, resized(scratch.inertia_q1, n), resized(scratch.inertia_q2, n));
-      evaluate_viscous_wall_resistance_derivative_kelvin_voigt(
-          wall, data, dofs, dt, resized(scratch.wall_q1, n), resized(scratch.wall_q2, n));
+      const FlowState state = flow_state(wall, data, scratch, dofs);
+      FlowResistance::evaluate_resistance_partials(flow_model, data, state,
+          resized(scratch.resistance, n), resized(scratch.resistance_d_area, n),
+          resized(scratch.resistance_d_q1, n), resized(scratch.resistance_d_q2, n));
+      FlowResistance::evaluate_inertia_partials(flow_model, data, state.area,
+          resized(scratch.inertia, n), resized(scratch.inertia_d_area, n));
+      resized(scratch.momentum_d_q1, n);
+      resized(scratch.momentum_d_q2, n);
+      resized(scratch.mass_d_q1, n);
+      resized(scratch.mass_d_q2, n);
+
+      for (size_t i = 0; i < n; i++)
+      {
+        const double ref_length = data.ref_length[i];
+        const double da_dq1 = dt / ref_length;
+        const double da_dq2 = -dt / ref_length;
+        const double q_sum = state.q1[i] + state.q2[i];
+        const double q_sum_change = q_sum - data.q1_n[i] - data.q2_n[i];
+        const double resistance = scratch.resistance[i];
+        const double dR_da = scratch.resistance_d_area[i];
+        const double inertia = scratch.inertia[i];
+        const double dI_da = scratch.inertia_d_area[i];
+
+        // Momentum: p1 - p2 - R (q1 + q2) / 2 - I / (2 dt) (q1 + q2 - q1_n - q2_n).
+        scratch.momentum_d_q1[i] =
+            -0.5 * ((dR_da * da_dq1 + scratch.resistance_d_q1[i]) * q_sum + resistance) -
+            0.5 / dt * (dI_da * da_dq1 * q_sum_change + inertia);
+        scratch.momentum_d_q2[i] =
+            -0.5 * ((dR_da * da_dq2 + scratch.resistance_d_q2[i]) * q_sum + resistance) -
+            0.5 / dt * (dI_da * da_dq2 * q_sum_change + inertia);
+
+        // Mass balance: viscous resistance and compliance depend on the area.
+        const double sqrt_area = std::sqrt(wall.area[i]);
+        const double dRvisc_da = -wall.gamma_w[i] / (2.0 * wall.area[i] * sqrt_area * ref_length);
+        const double dCinv_da = -wall.beta_w[i] / (4.0 * wall.area[i] * sqrt_area * ref_length);
+        const double q_difference = state.q1[i] - state.q2[i];
+        const double q_difference_n = data.q1_n[i] - data.q2_n[i];
+        const double wall_resistance = wall.viscous_resistance_Rvisc[i] + dt / wall.compliance_C[i];
+        scratch.mass_d_q1[i] = -2 * ((dRvisc_da * da_dq1 + dt * dCinv_da * da_dq1) * q_difference +
+                                        wall_resistance - dRvisc_da * da_dq1 * q_difference_n);
+        scratch.mass_d_q2[i] = -2 * ((dRvisc_da * da_dq2 + dt * dCinv_da * da_dq2) * q_difference -
+                                        wall_resistance - dRvisc_da * da_dq2 * q_difference_n);
+      }
     }
 
     void assemble_jacobian(const KelvinVoigtWall& wall, const FlowModel& flow_model,
@@ -375,9 +354,7 @@ namespace ReducedLung::Airways::WallMechanics
         const Core::LinAlg::Vector<double>& dofs, double dt)
     {
       flow_derivatives(wall, flow_model, data, scratch, dofs, dt);
-      evaluate_jacobian_kelvin_voigt_wall(target, data, wall, scratch.resistance_q1,
-          scratch.resistance_q2, scratch.inertia_q1, scratch.inertia_q2, scratch.wall_q1,
-          scratch.wall_q2, dt);
+      evaluate_jacobian_kelvin_voigt_wall(target, data, scratch);
     }
 
     void initialize_tree(
@@ -391,9 +368,20 @@ namespace ReducedLung::Airways::WallMechanics
         const Core::LinAlg::Vector<double>& dofs, double dt)
     {
       flow_derivatives(wall, flow_model, data, scratch, dofs, dt);
-      evaluate_tree_linearization_kelvin_voigt_wall(target, data, scratch, scratch.resistance_q1,
-          scratch.resistance_q2, scratch.inertia_q1, scratch.inertia_q2, scratch.wall_q1,
-          scratch.wall_q2);
+      /* Write all dynamic q-coefficients of the momentum row and the following mass row. The slots
+       * are resolved on first use and written directly afterwards. */
+      scratch.momentum_q1.bind(target, data.local_row_id, data.lid_q1);
+      scratch.momentum_q2.bind(target, data.local_row_id, data.lid_q2);
+      // The mass row directly follows the momentum row.
+      scratch.mass_q1.bind(target, data.local_row_id, data.lid_q1, 1);
+      scratch.mass_q2.bind(target, data.local_row_id, data.lid_q2, 1);
+      for (size_t i = 0; i < data.number_of_elements(); i++)
+      {
+        scratch.momentum_q1[i] = scratch.momentum_d_q1[i];
+        scratch.momentum_q2[i] = scratch.momentum_d_q2[i];
+        scratch.mass_q1[i] = scratch.mass_d_q1[i];
+        scratch.mass_q2[i] = scratch.mass_d_q2[i];
+      }
     }
 
     void update_state(KelvinVoigtWall& wall, const AirwayData& data,
@@ -555,6 +543,13 @@ namespace ReducedLung::Airways::WallMechanics
     std::visit([&](const auto& wall)
         { tree_linearization(wall, flow_model, data, scratch, target, locally_relevant_dofs, dt); },
         wall_model);
+  }
+
+  FlowState flow_state(const WallModel& wall_model, const AirwayData& data,
+      AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& locally_relevant_dofs)
+  {
+    return std::visit([&](const auto& wall)
+        { return flow_state(wall, data, scratch, locally_relevant_dofs); }, wall_model);
   }
 
   void update_internal_state(WallModel& wall_model, const AirwayData& data,

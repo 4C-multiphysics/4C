@@ -107,7 +107,7 @@ namespace
     locally_relevant_dofs.get_values()[2] = 3.0;
     locally_relevant_dofs.get_values()[3] = 4.0;
 
-    update_residual_vector(rhs, connections, bifurcations, locally_relevant_dofs);
+    evaluate_residual(connections, bifurcations, rhs, locally_relevant_dofs);
 
     EXPECT_DOUBLE_EQ(rhs.local_values_as_span()[0], 10.0 - 5.0);
     EXPECT_DOUBLE_EQ(rhs.local_values_as_span()[1], 3.0 - 4.0);
@@ -134,7 +134,7 @@ namespace
     locally_relevant_dofs.get_values()[4] = 3.0;
     locally_relevant_dofs.get_values()[5] = 4.0;
 
-    update_residual_vector(rhs, connections, bifurcations, locally_relevant_dofs);
+    evaluate_residual(connections, bifurcations, rhs, locally_relevant_dofs);
 
     EXPECT_DOUBLE_EQ(rhs.local_values_as_span()[0], 10.0 - 7.0);
     EXPECT_DOUBLE_EQ(rhs.local_values_as_span()[1], 10.0 - 6.0);
@@ -166,7 +166,7 @@ namespace
       locally_relevant_dofs.get_values()[i] = 1.5 * static_cast<double>(i) - 2.0;
     }
 
-    update_residual_vector(rhs, connections, bifurcations, locally_relevant_dofs);
+    evaluate_residual(connections, bifurcations, rhs, locally_relevant_dofs);
 
     const auto dof_values = locally_relevant_dofs.local_values_as_span();
     const auto residual_values = rhs.local_values_as_span();
@@ -209,13 +209,13 @@ namespace
     Core::LinAlg::Map col_map(-1, 4, 0, MPI_COMM_WORLD);
     Core::LinAlg::SparseMatrix jac(row_map, col_map, 2);
 
-    update_jacobian(jac, connections, bifurcations);
+    evaluate_jacobian(connections, bifurcations, jac);
     jac.complete();
 
     expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
     expect_row_entries(jac, 1, {{2, 1.0}, {3, -1.0}});
 
-    update_jacobian(jac, connections, bifurcations);
+    evaluate_jacobian(connections, bifurcations, jac);
 
     expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
     expect_row_entries(jac, 1, {{2, 1.0}, {3, -1.0}});
@@ -234,14 +234,14 @@ namespace
     Core::LinAlg::Map col_map(-1, 6, 0, MPI_COMM_WORLD);
     Core::LinAlg::SparseMatrix jac(row_map, col_map, 3);
 
-    update_jacobian(jac, connections, bifurcations);
+    evaluate_jacobian(connections, bifurcations, jac);
     jac.complete();
 
     expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
     expect_row_entries(jac, 1, {{0, 1.0}, {2, -1.0}});
     expect_row_entries(jac, 2, {{3, 1.0}, {4, -1.0}, {5, -1.0}});
 
-    update_jacobian(jac, connections, bifurcations);
+    evaluate_jacobian(connections, bifurcations, jac);
 
     expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
     expect_row_entries(jac, 1, {{0, 1.0}, {2, -1.0}});
@@ -258,7 +258,7 @@ namespace
     bifurcations.add_bifurcation(0, 0, 1, 2, {0, 1, 2, 3, 4, 5});
 
     int n_local_equations = 5;
-    assign_junction_local_equation_ids(connections, bifurcations, n_local_equations);
+    assign_local_equation_ids(connections, bifurcations, n_local_equations);
 
     EXPECT_EQ(connections.first_local_equation_id[0], 5);
     EXPECT_EQ(connections.first_local_equation_id[1], 7);
@@ -277,7 +277,7 @@ namespace
     std::array<int, 6> global_dofs{10, 11, 20, 21, 30, 31};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
 
-    assign_junction_local_dof_ids(col_map, connections, bifurcations);
+    assign_local_dof_ids(connections, bifurcations, col_map);
 
     EXPECT_EQ(connections.local_dof_ids[0], (std::array<int, 4>{0, 1, 2, 3}));
     EXPECT_EQ(bifurcations.local_dof_ids[0], (std::array<int, 6>{0, 1, 4, 2, 3, 5}));

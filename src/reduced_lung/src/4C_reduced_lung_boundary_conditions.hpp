@@ -239,13 +239,13 @@ namespace ReducedLung
      * @brief Assign global equation ids from the row map.
      */
     void assign_global_equation_ids(
-        const Core::LinAlg::Map& row_map, BoundaryConditionContainer& boundary_conditions);
+        BoundaryConditionContainer& boundary_conditions, const Core::LinAlg::Map& row_map);
 
     /**
      * @brief Assign local dof ids from the locally relevant dof map.
      */
-    void assign_local_dof_ids(const Core::LinAlg::Map& locally_relevant_dof_map,
-        BoundaryConditionContainer& boundary_conditions);
+    void assign_local_dof_ids(BoundaryConditionContainer& boundary_conditions,
+        const Core::LinAlg::Map& locally_relevant_dof_map);
 
     /**
      * @brief Create evaluator function objects for all models.
@@ -255,15 +255,15 @@ namespace ReducedLung
     /**
      * @brief Assemble the boundary condition residual contributions.
      */
-    void update_residual_vector(Core::LinAlg::Vector<double>& rhs,
-        const BoundaryConditionContainer& boundary_conditions,
+    void evaluate_residual(const BoundaryConditionContainer& boundary_conditions,
+        Core::LinAlg::Vector<double>& rhs,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time);
 
     /**
      * @brief Assemble the boundary condition Jacobian contributions.
      */
-    void update_jacobian(Core::LinAlg::SparseMatrix& sysmat,
-        const BoundaryConditionContainer& boundary_conditions,
+    void evaluate_jacobian(const BoundaryConditionContainer& boundary_conditions,
+        Core::LinAlg::SparseMatrix& sysmat,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time);
 
     /**
@@ -281,8 +281,8 @@ namespace ReducedLung
      * Boundary conditions impose identity rows on constrained dofs; prescribed values enter only
      * the residual, so the structured coefficients are state- and time-independent.
      */
-    void update_tree_linearization(
-        TreeLinearSolver& target, const BoundaryConditionContainer& boundary_conditions);
+    void initialize_tree_linearization(
+        const BoundaryConditionContainer& boundary_conditions, TreeLinearSolver& target);
   }  // namespace BoundaryConditions
 }  // namespace ReducedLung
 

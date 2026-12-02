@@ -209,7 +209,7 @@ namespace ReducedLung
       }
     }
 
-    void assign_junction_local_equation_ids(
+    void assign_local_equation_ids(
         ConnectionData& connections, BifurcationData& bifurcations, int& n_local_equations)
     {
       for (size_t i = 0; i < connections.size(); ++i)
@@ -228,8 +228,8 @@ namespace ReducedLung
       }
     }
 
-    void assign_junction_global_equation_ids(const Core::LinAlg::Map& row_map,
-        ConnectionData& connections, BifurcationData& bifurcations)
+    void assign_global_equation_ids(ConnectionData& connections, BifurcationData& bifurcations,
+        const Core::LinAlg::Map& row_map)
     {
       for (size_t i = 0; i < connections.size(); ++i)
       {
@@ -243,8 +243,8 @@ namespace ReducedLung
       }
     }
 
-    void assign_junction_local_dof_ids(const Core::LinAlg::Map& locally_relevant_dof_map,
-        ConnectionData& connections, BifurcationData& bifurcations)
+    void assign_local_dof_ids(ConnectionData& connections, BifurcationData& bifurcations,
+        const Core::LinAlg::Map& locally_relevant_dof_map)
     {
       for (size_t i = 0; i < connections.size(); ++i)
       {
@@ -264,8 +264,8 @@ namespace ReducedLung
       }
     }
 
-    void update_residual_vector(Core::LinAlg::Vector<double>& rhs,
-        const ConnectionData& connections, const BifurcationData& bifurcations,
+    void evaluate_residual(const ConnectionData& connections, const BifurcationData& bifurcations,
+        Core::LinAlg::Vector<double>& rhs,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs)
     {
       auto residual_values = rhs.local_values_as_span();
@@ -306,8 +306,8 @@ namespace ReducedLung
       }
     }
 
-    void update_jacobian(Core::LinAlg::SparseMatrix& sysmat, const ConnectionData& connections,
-        const BifurcationData& bifurcations)
+    void evaluate_jacobian(const ConnectionData& connections, const BifurcationData& bifurcations,
+        Core::LinAlg::SparseMatrix& sysmat)
     {
       if (sysmat.filled())
       {
@@ -353,8 +353,8 @@ namespace ReducedLung
       }
     }
 
-    void update_tree_linearization(TreeLinearSolver& target, const ConnectionData& connections,
-        const BifurcationData& bifurcations)
+    void initialize_tree_linearization(const ConnectionData& connections,
+        const BifurcationData& bifurcations, TreeLinearSolver& target)
     {
       /* Junction equations are linear and state-independent; only constant coefficients are stored.
        */

@@ -122,30 +122,30 @@ namespace ReducedLung
         const std::map<int, int>& first_global_dof_of_ele, ConnectionData& connections,
         BifurcationData& bifurcations);
 
-    void assign_junction_local_equation_ids(
+    void assign_local_equation_ids(
         ConnectionData& connections, BifurcationData& bifurcations, int& n_local_equations);
 
-    void assign_junction_global_equation_ids(const Core::LinAlg::Map& row_map,
-        ConnectionData& connections, BifurcationData& bifurcations);
+    void assign_global_equation_ids(ConnectionData& connections, BifurcationData& bifurcations,
+        const Core::LinAlg::Map& row_map);
 
     /**
      * @brief Assign local dof ids and cache named dof handles for junction assembly.
      */
-    void assign_junction_local_dof_ids(const Core::LinAlg::Map& locally_relevant_dof_map,
-        ConnectionData& connections, BifurcationData& bifurcations);
+    void assign_local_dof_ids(ConnectionData& connections, BifurcationData& bifurcations,
+        const Core::LinAlg::Map& locally_relevant_dof_map);
 
-    void update_residual_vector(Core::LinAlg::Vector<double>& rhs,
-        const ConnectionData& connections, const BifurcationData& bifurcations,
+    void evaluate_residual(const ConnectionData& connections, const BifurcationData& bifurcations,
+        Core::LinAlg::Vector<double>& rhs,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs);
 
-    void update_jacobian(Core::LinAlg::SparseMatrix& sysmat, const ConnectionData& connections,
-        const BifurcationData& bifurcations);
+    void evaluate_jacobian(const ConnectionData& connections, const BifurcationData& bifurcations,
+        Core::LinAlg::SparseMatrix& sysmat);
 
     /**
      * @brief Assemble connection and bifurcation coefficients into structured tree storage.
      */
-    void update_tree_linearization(TreeLinearSolver& target, const ConnectionData& connections,
-        const BifurcationData& bifurcations);
+    void initialize_tree_linearization(const ConnectionData& connections,
+        const BifurcationData& bifurcations, TreeLinearSolver& target);
   }  // namespace Junctions
 }  // namespace ReducedLung
 
