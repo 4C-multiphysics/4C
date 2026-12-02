@@ -1803,6 +1803,10 @@ namespace Mat
      * inverse inelastic deformation gradient \f$ \boldsymbol{F}_{\text{in}}^{-1} \f$ and plastic
      * strain \f$ \varepsilon_{\text{p}} \f$
      * @param[out] err_status error status
+     * @param[in] deriv_eval_type evaluation type of the state quantity derivatives:
+     * full_eval (default) also evaluates the derivatives w.r.t. the right Cauchy-Green tensor and
+     * the temperature required for the linearization, local_newton_jacobian only those required
+     * for the Local Newton Loop
      * @return 10x10 jacobian matrix of the Local Newton Loop and of the linearization
      *         \f$ \boldsymbol{J} \f$
      */
