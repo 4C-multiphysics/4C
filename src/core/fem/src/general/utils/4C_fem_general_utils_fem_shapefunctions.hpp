@@ -2997,7 +2997,7 @@ namespace Core::FE
    */
   template <class VectorType, typename NumberType1, typename NumberType2>
   void shape_function_hermite_1d_deriv3(
-      VectorType deriv3,     ///< to be filled with hermite shape function second derivative values
+      VectorType& deriv3,    ///< to be filled with hermite shape function third derivative values
       const NumberType1& r,  ///< r coordinate
       const NumberType2& l,  ///< length of element
       const Core::FE::CellType& distype  ///< distinguish between DiscretizationType
