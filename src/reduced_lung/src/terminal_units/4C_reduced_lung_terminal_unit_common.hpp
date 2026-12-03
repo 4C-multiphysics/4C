@@ -10,10 +10,9 @@
 
 #include "4C_config.hpp"
 
-#include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_reduced_lung_input.hpp"
-#include "4C_reduced_lung_tree_coefficient_slots.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 
 #include <vector>
 
@@ -22,7 +21,6 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung
 {
   struct RuntimeOutputCollector;
-  class TreeLinearSolver;
 }  // namespace ReducedLung
 
 namespace ReducedLung::TerminalUnits
@@ -95,14 +93,14 @@ namespace ReducedLung::TerminalUnits
   };
 
   /**
-   * @brief Storage locations of the state-dependent p1, p2, and q coefficients of one block in the
-   * structured tree solver. Bound to the first solver they are used with.
+   * @brief Storage of the state-dependent p1, p2, and q entries of one block in the linearization.
+   * Bound to the first target they are used with.
    */
   struct AssemblyScratch
   {
-    TreeCoefficientSlots p1;
-    TreeCoefficientSlots p2;
-    TreeCoefficientSlots q;
+    CoefficientSlots p1;
+    CoefficientSlots p2;
+    CoefficientSlots q;
   };
 }  // namespace ReducedLung::TerminalUnits
 

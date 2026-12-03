@@ -10,12 +10,12 @@
 
 #include "4C_config.hpp"
 
+#include "4C_reduced_lung_dof_layout.hpp"
 #include "4C_reduced_lung_input.hpp"
 
 #include <mpi.h>
 
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <variant>
 #include <vector>
@@ -35,7 +35,6 @@ namespace ReducedLung::TerminalUnits
 namespace Core::LinAlg
 {
   class Map;
-  class SparseMatrix;
   template <typename T>
   class Vector;
 }  // namespace Core::LinAlg
@@ -48,7 +47,7 @@ namespace Core::Utils
 
 namespace ReducedLung
 {
-  class TreeLinearSolver;
+  class LinearizationTarget;
 
   namespace BoundaryConditions
   {
@@ -63,17 +62,6 @@ namespace ReducedLung
       Flow,
     };
 
-    struct BoundaryConditionModel;
-
-    /**
-     * @brief State the boundary condition evaluators may depend on.
-     */
-    struct AssemblyContext
-    {
-      double time = 0.0;
-      double total_terminal_unit_volume = 0.0;
-    };
-
     /**
      * @brief Shared data container for all boundary condition entities.
      *
@@ -86,8 +74,6 @@ namespace ReducedLung
       std::vector<int> node_id;
       // Global element id attached to the boundary node.
       std::vector<int> global_element_id;
-      // Local boundary condition id.
-      std::vector<int> local_bc_id;
       // Local equation id.
       std::vector<int> local_equation_id;
       // Global equation id.
@@ -102,32 +88,10 @@ namespace ReducedLung
        */
       [[nodiscard]] size_t size() const { return node_id.size(); }
       /**
-       * @brief Clear all data arrays.
-       */
-      void clear();
-      /**
-       * @brief Reserve storage for @p count entries in all arrays.
-       */
-      void reserve(size_t count);
-      /**
        * @brief Append a new boundary condition entry.
        */
-      void add_entry(
-          int node_id_value, int element_id_value, int local_bc_id_value, int global_dof_id_value);
+      void add_entry(int node_id_value, int element_id_value, int global_dof_id_value);
     };
-
-    /**
-     * @brief Function handle for evaluating the residuals.
-     */
-    using ResidualEvaluator =
-        std::function<void(const BoundaryConditionModel& model, Core::LinAlg::Vector<double>& rhs,
-            const Core::LinAlg::Vector<double>& dofs, const AssemblyContext& assembly_context)>;
-    /**
-     * @brief Function handle for evaluating the boundary condition Jacobian.
-     */
-    using JacobianEvaluator =
-        std::function<void(const BoundaryConditionModel& model, Core::LinAlg::SparseMatrix& sysmat,
-            const Core::LinAlg::Vector<double>& dofs, const AssemblyContext& assembly_context)>;
 
     /**
      * @brief A prescribed value that follows a function of time.
@@ -160,6 +124,9 @@ namespace ReducedLung
      * to the same value model, but the value it prescribes may differ per entry, e.g. when the
      * volume-dependent pleural pressure's offset varies spatially over the boundary nodes of the
      * definition.
+     *
+     * Every value model prescribes a value that is constant over the Newton solve of a step, so
+     * every entry contributes a Dirichlet row: the constrained dof minus the prescribed value.
      */
     struct BoundaryConditionModel
     {
@@ -168,17 +135,6 @@ namespace ReducedLung
       ConstrainedVariable constrained_variable = ConstrainedVariable::Pressure;
       ValueModel value_model;
       BoundaryConditionData data;
-      ResidualEvaluator residual_evaluator;
-      JacobianEvaluator jacobian_evaluator;
-      //! False if the Jacobian row depends on the current iterate and must be reassembled on
-      //! every call.
-      bool has_constant_jacobian = true;
-
-      /**
-       * @brief Add a boundary condition entry to this model.
-       */
-      void add_condition(
-          int node_id_value, int element_id_value, int local_bc_id_value, int global_dof_id_value);
     };
 
     /**
@@ -188,6 +144,8 @@ namespace ReducedLung
     {
       std::vector<BoundaryConditionModel> models;
 
+      //! Time at the end of the step of the last prepare_step().
+      double time = 0.0;
       //! Total volume of all terminal units of the last converged timestep.
       double total_terminal_unit_volume = 0.0;
       //! Whether any condition needs the volume; the collective reduction is skipped otherwise.
@@ -201,33 +159,40 @@ namespace ReducedLung
      * @brief Create boundary condition models from the input parameters and the mesh.
      *
      * Every definition of the input applies to all nodes that carry its id in the `bc_id` point
-     * data of the mesh. This function creates one model per definition, maps boundary nodes to
-     * the connected element, and assigns the constrained dof id.
+     * data of the mesh. A constrained node must be the end of exactly one element; the rank
+     * owning that element owns the condition. This function creates one model per definition
+     * with entries on this rank, ordered by definition id and node id, and assigns the
+     * constrained dof id.
+     *
+     * @param adjacent_elements The elements at every column node, see collect_adjacent_elements().
      */
     void create_boundary_conditions(const Core::FE::Discretization& discretization,
         const ReducedLungParameters& parameters, const std::map<int, std::vector<int>>& bc_nodes,
-        const std::map<int, std::vector<int>>& global_ele_ids_per_node,
-        const std::map<int, int>& global_dof_per_ele,
-        const std::map<int, int>& first_global_dof_of_ele,
+        const std::map<int, std::vector<AdjacentElement>>& adjacent_elements,
         const Core::Utils::FunctionManager& function_manager,
         BoundaryConditionContainer& boundary_conditions);
 
     /**
-     * @brief Pressure the definition @p definition_id prescribes at @p time for an entry attached
-     * to the element @p global_element_id.
+     * @brief Pressure the definition @p definition_id prescribes for an entry attached to the
+     * element @p global_element_id, in the step of the last prepare_step().
      *
      * This is the value a terminal unit attached to that element would see, including a pressure
-     * offset that varies in space. A volume-dependent pleural pressure is evaluated from the
-     * volume of the last prepare_step(). Available on all ranks. Throws if
-     * the definition does not prescribe a pressure.
+     * offset that varies in space. Available on all ranks. Throws if the definition does not
+     * prescribe a pressure.
      */
     [[nodiscard]] double prescribed_pressure(const BoundaryConditionContainer& boundary_conditions,
-        int definition_id, int global_element_id, double time);
+        int definition_id, int global_element_id);
 
     /**
      * @brief Count the total number of boundary condition equations.
      */
     int count_boundary_conditions(const BoundaryConditionContainer& boundary_conditions);
+
+    /**
+     * @brief Append the global dof ids the boundary condition equations depend on to @p dof_ids.
+     */
+    void append_global_dof_ids(
+        const BoundaryConditionContainer& boundary_conditions, std::vector<int>& dof_ids);
 
     /**
      * @brief Assign local equation ids for all boundary condition equations.
@@ -248,41 +213,28 @@ namespace ReducedLung
         const Core::LinAlg::Map& locally_relevant_dof_map);
 
     /**
-     * @brief Create evaluator function objects for all models.
-     */
-    void create_evaluators(BoundaryConditionContainer& boundary_conditions);
-
-    /**
      * @brief Assemble the boundary condition residual contributions.
      */
     void evaluate_residual(const BoundaryConditionContainer& boundary_conditions,
         Core::LinAlg::Vector<double>& rhs,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time);
-
-    /**
-     * @brief Assemble the boundary condition Jacobian contributions.
-     */
-    void evaluate_jacobian(const BoundaryConditionContainer& boundary_conditions,
-        Core::LinAlg::SparseMatrix& sysmat,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time);
+        const Core::LinAlg::Vector<double>& locally_relevant_dofs);
 
     /**
      * @brief Evaluate the state the boundary conditions depend on that stays constant over the
-     * Newton solve of a step: the total terminal unit volume of the accepted state.
+     * Newton solve of the step ending at @p time: the time itself and the total terminal unit
+     * volume of the accepted state.
      *
      * Must be called once per timestep, before the Newton solve, and collectively on all ranks.
      */
     void prepare_step(BoundaryConditionContainer& boundary_conditions,
-        const TerminalUnits::TerminalUnitContainer& terminal_units, MPI_Comm comm);
+        const TerminalUnits::TerminalUnitContainer& terminal_units, double time, MPI_Comm comm);
 
     /**
-     * @brief Assemble boundary-condition structured tree-linearization contributions.
-     *
-     * Boundary conditions impose identity rows on constrained dofs; prescribed values enter only
-     * the residual, so the structured coefficients are state- and time-independent.
+     * @brief Define the constant linearization of all boundary condition rows in @p target: the
+     * prescribed value enters only the residual, so every row is a unit entry on its dof.
      */
-    void initialize_tree_linearization(
-        const BoundaryConditionContainer& boundary_conditions, TreeLinearSolver& target);
+    void initialize_linearization(
+        const BoundaryConditionContainer& boundary_conditions, LinearizationTarget& target);
   }  // namespace BoundaryConditions
 }  // namespace ReducedLung
 

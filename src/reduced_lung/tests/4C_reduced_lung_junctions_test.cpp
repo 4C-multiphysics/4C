@@ -14,6 +14,8 @@
 #include "4C_linalg_map.hpp"
 #include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
+#include "4C_reduced_lung_dof_layout.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 #include "4C_utils_exceptions.hpp"
@@ -67,7 +69,6 @@ namespace
   void set_connection_first_row(ConnectionData& connections, size_t index, int first_row)
   {
     connections.first_local_equation_id[index] = first_row;
-    connections.first_row[index] = first_row;
   }
 
   void set_connection_local_dofs(
@@ -79,7 +80,6 @@ namespace
   void set_bifurcation_first_row(BifurcationData& bifurcations, size_t index, int first_row)
   {
     bifurcations.first_local_equation_id[index] = first_row;
-    bifurcations.first_row[index] = first_row;
   }
 
   void set_bifurcation_local_dofs(
@@ -93,7 +93,7 @@ namespace
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    connections.add_connection(0, 0, 1, {0, 1, 2, 3});
+    connections.add_connection(0, 1, {0, 1, 2, 3});
     set_connection_first_row(connections, 0, 0);
     set_connection_local_dofs(connections, 0, {0, 1, 2, 3});
 
@@ -118,7 +118,7 @@ namespace
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    bifurcations.add_bifurcation(0, 0, 1, 2, {0, 1, 2, 3, 4, 5});
+    bifurcations.add_bifurcation(0, 1, 2, {0, 1, 2, 3, 4, 5});
     set_bifurcation_first_row(bifurcations, 0, 0);
     set_bifurcation_local_dofs(bifurcations, 0, {0, 1, 2, 3, 4, 5});
 
@@ -146,9 +146,9 @@ namespace
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    connections.add_connection(0, 0, 1, {0, 1, 2, 3});
-    connections.add_connection(1, 1, 2, {4, 5, 6, 7});
-    bifurcations.add_bifurcation(0, 2, 3, 4, {8, 9, 10, 11, 12, 13});
+    connections.add_connection(0, 1, {0, 1, 2, 3});
+    connections.add_connection(1, 2, {4, 5, 6, 7});
+    bifurcations.add_bifurcation(2, 3, 4, {8, 9, 10, 11, 12, 13});
     set_connection_first_row(connections, 0, 0);
     set_connection_first_row(connections, 1, 2);
     set_bifurcation_first_row(bifurcations, 0, 4);
@@ -196,12 +196,12 @@ namespace
                                       dof_values[local_dof_ids[BifurcationData::q_in_child_2]]);
   }
 
-  TEST(JunctionsTests, ConnectionJacobianAssembledOnce)
+  TEST(JunctionsTests, ConnectionLinearization)
   {
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    connections.add_connection(0, 0, 1, {0, 1, 2, 3});
+    connections.add_connection(0, 1, {0, 1, 2, 3});
     connections.first_local_equation_id[0] = 0;
     connections.local_dof_ids[0] = {0, 1, 2, 3};
 
@@ -209,24 +209,20 @@ namespace
     Core::LinAlg::Map col_map(-1, 4, 0, MPI_COMM_WORLD);
     Core::LinAlg::SparseMatrix jac(row_map, col_map, 2);
 
-    evaluate_jacobian(connections, bifurcations, jac);
-    jac.complete();
-
-    expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
-    expect_row_entries(jac, 1, {{2, 1.0}, {3, -1.0}});
-
-    evaluate_jacobian(connections, bifurcations, jac);
+    ReducedLung::SparseMatrixTarget target(jac);
+    initialize_linearization(connections, bifurcations, target);
+    target.complete_pattern();
 
     expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
     expect_row_entries(jac, 1, {{2, 1.0}, {3, -1.0}});
   }
 
-  TEST(JunctionsTests, BifurcationJacobianAssembledOnce)
+  TEST(JunctionsTests, BifurcationLinearization)
   {
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    bifurcations.add_bifurcation(0, 0, 1, 2, {0, 1, 2, 3, 4, 5});
+    bifurcations.add_bifurcation(0, 1, 2, {0, 1, 2, 3, 4, 5});
     bifurcations.first_local_equation_id[0] = 0;
     bifurcations.local_dof_ids[0] = {0, 1, 2, 3, 4, 5};
 
@@ -234,14 +230,9 @@ namespace
     Core::LinAlg::Map col_map(-1, 6, 0, MPI_COMM_WORLD);
     Core::LinAlg::SparseMatrix jac(row_map, col_map, 3);
 
-    evaluate_jacobian(connections, bifurcations, jac);
-    jac.complete();
-
-    expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
-    expect_row_entries(jac, 1, {{0, 1.0}, {2, -1.0}});
-    expect_row_entries(jac, 2, {{3, 1.0}, {4, -1.0}, {5, -1.0}});
-
-    evaluate_jacobian(connections, bifurcations, jac);
+    ReducedLung::SparseMatrixTarget target(jac);
+    initialize_linearization(connections, bifurcations, target);
+    target.complete_pattern();
 
     expect_row_entries(jac, 0, {{0, 1.0}, {1, -1.0}});
     expect_row_entries(jac, 1, {{0, 1.0}, {2, -1.0}});
@@ -253,9 +244,9 @@ namespace
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    connections.add_connection(0, 0, 1, {0, 1, 2, 3});
-    connections.add_connection(1, 1, 2, {3, 4, 5, 6});
-    bifurcations.add_bifurcation(0, 0, 1, 2, {0, 1, 2, 3, 4, 5});
+    connections.add_connection(0, 1, {0, 1, 2, 3});
+    connections.add_connection(1, 2, {3, 4, 5, 6});
+    bifurcations.add_bifurcation(0, 1, 2, {0, 1, 2, 3, 4, 5});
 
     int n_local_equations = 5;
     assign_local_equation_ids(connections, bifurcations, n_local_equations);
@@ -271,8 +262,8 @@ namespace
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    connections.add_connection(0, 0, 1, {10, 11, 20, 21});
-    bifurcations.add_bifurcation(0, 0, 1, 2, {10, 11, 30, 20, 21, 31});
+    connections.add_connection(0, 1, {10, 11, 20, 21});
+    bifurcations.add_bifurcation(0, 1, 2, {10, 11, 30, 20, 21, 31});
 
     std::array<int, 6> global_dofs{10, 11, 20, 21, 30, 31};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
@@ -283,26 +274,30 @@ namespace
     EXPECT_EQ(bifurcations.local_dof_ids[0], (std::array<int, 6>{0, 1, 4, 2, 3, 5}));
   }
 
+  /**
+   * The elements at every node of @p dis as create_junctions() sees them, with @p dof_counts dofs
+   * per element.
+   */
+  std::map<int, std::vector<ReducedLung::AdjacentElement>> adjacency(
+      const Core::FE::Discretization& dis, const std::map<int, int>& dof_counts)
+  {
+    return ReducedLung::collect_adjacent_elements(
+        dis, ReducedLung::number_element_dofs(dis, dof_counts));
+  }
+
   TEST(JunctionsTests, CreateConnection)
   {
     skip_if_parallel();
 
     auto dis = ReducedLung::TestUtils::make_chain_discretization("junctions_test", 2);
 
-    std::map<int, std::vector<int>> ele_ids_per_node{{0, {0}}, {1, {0, 1}}, {2, {1}}};
-    std::map<int, int> global_dof_per_ele{{0, 3}, {1, 3}};
-    std::map<int, int> first_global_dof_of_ele{{0, 0}, {1, 3}};
-
     ConnectionData connections;
     BifurcationData bifurcations;
-
-    create_junctions(*dis, ele_ids_per_node, global_dof_per_ele, first_global_dof_of_ele,
-        connections, bifurcations);
+    create_junctions(*dis, adjacency(*dis, {{0, 3}, {1, 3}}), connections, bifurcations);
 
     ASSERT_EQ(connections.size(), 1u);
     ASSERT_EQ(bifurcations.size(), 0u);
 
-    EXPECT_EQ(connections.local_connection_id[0], 0);
     EXPECT_EQ(connections.global_parent_element_id[0], 0);
     EXPECT_EQ(connections.global_child_element_id[0], 1);
     EXPECT_EQ(connections.global_dof_ids[0], (std::array<int, 4>{1, 3, 2, 5}));
@@ -314,20 +309,13 @@ namespace
 
     auto dis = ReducedLung::TestUtils::make_bifurcation_discretization("junctions_test");
 
-    std::map<int, std::vector<int>> ele_ids_per_node{{0, {0}}, {1, {0, 1, 2}}, {2, {1}}, {3, {2}}};
-    std::map<int, int> global_dof_per_ele{{0, 3}, {1, 3}, {2, 3}};
-    std::map<int, int> first_global_dof_of_ele{{0, 0}, {1, 3}, {2, 6}};
-
     ConnectionData connections;
     BifurcationData bifurcations;
-
-    create_junctions(*dis, ele_ids_per_node, global_dof_per_ele, first_global_dof_of_ele,
-        connections, bifurcations);
+    create_junctions(*dis, adjacency(*dis, {{0, 3}, {1, 3}, {2, 3}}), connections, bifurcations);
 
     ASSERT_EQ(connections.size(), 0u);
     ASSERT_EQ(bifurcations.size(), 1u);
 
-    EXPECT_EQ(bifurcations.local_bifurcation_id[0], 0);
     EXPECT_EQ(bifurcations.global_parent_element_id[0], 0);
     EXPECT_EQ(bifurcations.global_child_1_element_id[0], 1);
     EXPECT_EQ(bifurcations.global_child_2_element_id[0], 2);
@@ -339,36 +327,70 @@ namespace
     skip_if_parallel();
 
     auto dis = ReducedLung::TestUtils::make_chain_discretization("junctions_test", 2);
-
-    std::map<int, std::vector<int>> ele_ids_per_node{{0, {0}}, {2, {1}}};
-    std::map<int, int> global_dof_per_ele{{0, 3}, {1, 3}};
-    std::map<int, int> first_global_dof_of_ele{{0, 0}, {1, 3}};
+    auto adjacent_elements = adjacency(*dis, {{0, 3}, {1, 3}});
+    adjacent_elements.erase(1);
 
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    FOUR_C_EXPECT_THROW_WITH_MESSAGE(create_junctions(*dis, ele_ids_per_node, global_dof_per_ele,
-                                         first_global_dof_of_ele, connections, bifurcations),
-        Core::Exception, "missing from element adjacency map");
+    FOUR_C_EXPECT_THROW_WITH_MESSAGE(
+        create_junctions(*dis, adjacent_elements, connections, bifurcations), Core::Exception,
+        "missing from element adjacency map");
   }
 
-  TEST(JunctionsTests, CreateJunctionsDuplicateConnectionThrows)
+  TEST(JunctionsTests, CreateJunctionsConvergingElementsThrow)
   {
     skip_if_parallel();
 
+    // Both elements end at node 1.
     auto dis = ReducedLung::TestUtils::make_line2_discretization(
         "junctions_test", {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}, {{0, 1}, {2, 1}});
-
-    std::map<int, std::vector<int>> ele_ids_per_node{{0, {0}}, {1, {0, 1}}, {2, {1}}};
-    std::map<int, int> global_dof_per_ele{{0, 3}, {1, 3}};
-    std::map<int, int> first_global_dof_of_ele{{0, 0}, {1, 3}};
 
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    FOUR_C_EXPECT_THROW_WITH_MESSAGE(create_junctions(*dis, ele_ids_per_node, global_dof_per_ele,
-                                         first_global_dof_of_ele, connections, bifurcations),
-        Core::Exception, "Second connection entity at parent element");
+    FOUR_C_EXPECT_THROW_WITH_MESSAGE(
+        create_junctions(*dis, adjacency(*dis, {{0, 3}, {1, 3}}), connections, bifurcations),
+        Core::Exception, "Elements 0 and 1 both end at node 1");
+  }
+
+  TEST(JunctionsTests, CreateJunctionsChildNumberedBeforeParent)
+  {
+    skip_if_parallel();
+
+    // Element 0 is the child of element 1, i.e. the mesh numbers the child first.
+    auto dis = ReducedLung::TestUtils::make_line2_discretization(
+        "junctions_test", {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}, {{1, 2}, {0, 1}});
+
+    ConnectionData connections;
+    BifurcationData bifurcations;
+    create_junctions(*dis, adjacency(*dis, {{0, 3}, {1, 4}}), connections, bifurcations);
+
+    ASSERT_EQ(connections.size(), 1u);
+    EXPECT_EQ(connections.global_parent_element_id[0], 1);
+    EXPECT_EQ(connections.global_child_element_id[0], 0);
+    // {p_out of the parent, p_in of the child, q_out of the parent, q_in of the child}
+    EXPECT_EQ(connections.global_dof_ids[0], (std::array<int, 4>{4, 0, 6, 2}));
+  }
+
+  TEST(JunctionsTests, CreateBifurcationChildNumberedBeforeParent)
+  {
+    skip_if_parallel();
+
+    // Element 2 is the parent of elements 0 and 1.
+    auto dis = ReducedLung::TestUtils::make_line2_discretization("junctions_test",
+        {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 1.0, 0.0}, {2.0, -1.0, 0.0}},
+        {{1, 2}, {1, 3}, {0, 1}});
+
+    ConnectionData connections;
+    BifurcationData bifurcations;
+    create_junctions(*dis, adjacency(*dis, {{0, 3}, {1, 3}, {2, 3}}), connections, bifurcations);
+
+    ASSERT_EQ(bifurcations.size(), 1u);
+    EXPECT_EQ(bifurcations.global_parent_element_id[0], 2);
+    EXPECT_EQ(bifurcations.global_child_1_element_id[0], 0);
+    EXPECT_EQ(bifurcations.global_child_2_element_id[0], 1);
+    EXPECT_EQ(bifurcations.global_dof_ids[0], (std::array<int, 6>{7, 0, 3, 8, 2, 5}));
   }
 
   TEST(JunctionsTests, CreateJunctionsTooManyElementsThrows)
@@ -376,16 +398,19 @@ namespace
     skip_if_parallel();
 
     auto dis = ReducedLung::TestUtils::make_chain_discretization("junctions_test", 2);
-
-    std::map<int, std::vector<int>> ele_ids_per_node{{0, {0}}, {1, {0, 1, 2, 3}}, {2, {1}}};
-    std::map<int, int> global_dof_per_ele{{0, 3}, {1, 3}};
-    std::map<int, int> first_global_dof_of_ele{{0, 0}, {1, 3}};
+    auto adjacent_elements = adjacency(*dis, {{0, 3}, {1, 3}});
+    for (const int element_id : {2, 3})
+    {
+      adjacent_elements[1].push_back({.element_id = element_id,
+          .dofs = {.first = 3 * element_id, .count = 3},
+          .starts_here = true});
+    }
 
     ConnectionData connections;
     BifurcationData bifurcations;
 
-    FOUR_C_EXPECT_THROW_WITH_MESSAGE(create_junctions(*dis, ele_ids_per_node, global_dof_per_ele,
-                                         first_global_dof_of_ele, connections, bifurcations),
-        Core::Exception, "Too many elements at junction");
+    FOUR_C_EXPECT_THROW_WITH_MESSAGE(
+        create_junctions(*dis, adjacent_elements, connections, bifurcations), Core::Exception,
+        "Too many elements at junction");
   }
 }  // namespace

@@ -10,10 +10,9 @@
 
 #include "4C_config.hpp"
 
-#include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_reduced_lung_input.hpp"
-#include "4C_reduced_lung_tree_coefficient_slots.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 
 #include <cstddef>
 #include <span>
@@ -42,7 +41,8 @@ namespace ReducedLung::Airways
     std::vector<int> local_element_id;
     ///< Local row ids in the residual/Jacobian row map.
     std::vector<int> local_row_id;
-    ///< Global dof ids of p1, p2, q1, q2.
+    ///< Global dof ids of the inlet pressure p1, outlet pressure p2, inflow q1, and outflow q2.
+    ///< Blocks whose wall has no outflow dof leave q2 empty; their outflow is q1.
     std::vector<int> gid_p1, gid_p2, gid_q1, gid_q2;
     ///< Local ids in the locally-relevant dof map for p1, p2, q1, q2.
     std::vector<int> lid_p1, lid_p2, lid_q1, lid_q2;
@@ -51,11 +51,7 @@ namespace ReducedLung::Airways
     std::vector<double> ref_length;
     ///< Reference airway cross-sectional areas.
     std::vector<double> ref_area;
-    struct AirProperties
-    {
-      double dynamic_viscosity;
-      double density;
-    } air_properties;
+    ReducedLungParameters::AirProperties air_properties;
 
     ///< Previous-step flow history in branch q1.
     std::vector<double> q1_n;
@@ -65,9 +61,6 @@ namespace ReducedLung::Airways
     std::vector<double> p1_n;
     ///< Previous-step pressure history at node p2.
     std::vector<double> p2_n;
-
-    ///< Number of state equations contributed per airway element in this block.
-    int n_state_equations;
 
     /**
      * @brief Number of airway elements in this model block.
@@ -88,11 +81,11 @@ namespace ReducedLung::Airways
   };
 
   /**
-   * @brief Buffers and cached tree-solver slots of one airway model block, reused in every Newton
+   * @brief Buffers and cached linearization slots of one airway model block, reused in every Newton
    * iteration so the assembly does not allocate.
    *
-   * The buffers are overwritten by every evaluation. Rigid walls only use q1 and the momentum-row
-   * entries.
+   * The buffers are overwritten by every evaluation. Rigid walls only use q1 and the slots of the
+   * momentum row.
    */
   struct AssemblyScratch
   {
@@ -106,15 +99,11 @@ namespace ReducedLung::Airways
     std::vector<double> resistance_d_q2;
     std::vector<double> inertia;
     std::vector<double> inertia_d_area;
-    //! Derivatives of the momentum and mass rows with respect to q1 and q2.
-    std::vector<double> momentum_d_q1;
-    std::vector<double> momentum_d_q2;
-    std::vector<double> mass_d_q1;
-    std::vector<double> mass_d_q2;
-    TreeCoefficientSlots momentum_q1;
-    TreeCoefficientSlots momentum_q2;
-    TreeCoefficientSlots mass_q1;
-    TreeCoefficientSlots mass_q2;
+    //! Derivatives of the momentum and mass rows with respect to q1 and q2 in the linearization.
+    CoefficientSlots momentum_q1;
+    CoefficientSlots momentum_q2;
+    CoefficientSlots mass_q1;
+    CoefficientSlots mass_q2;
   };
 
   /**

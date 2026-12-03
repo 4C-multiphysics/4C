@@ -16,10 +16,11 @@
 #include "4C_linear_solver_method.hpp"
 #include "4C_rebalance.hpp"
 #include "4C_reduced_lung_boundary_conditions.hpp"
-#include "4C_reduced_lung_helpers.hpp"
 #include "4C_reduced_lung_junctions.hpp"
+#include "4C_reduced_lung_mesh.hpp"
 #include "4C_reduced_lung_newton_sparse.hpp"
 #include "4C_reduced_lung_newton_tree.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 #include "4C_reduced_lung_tree_metadata.hpp"
@@ -435,23 +436,9 @@ namespace
     std::map<int, std::vector<int>> bc_nodes;
     Core::Utils::FunctionManager function_manager;
     Core::FE::Discretization discretization;
-    Airways::AirwayContainer airways;
-    TerminalUnits::TerminalUnitContainer terminal_units;
-    std::map<int, int> dof_per_ele;
-    int n_airways = 0;
-    int n_terminal_units = 0;
-    std::map<int, int> first_global_dof_of_ele;
-    std::map<int, int> global_dof_per_ele;
-    std::map<int, std::vector<int>> global_ele_ids_per_node;
-    BoundaryConditions::BoundaryConditionContainer boundary_conditions;
-    Junctions::ConnectionData connections;
-    Junctions::BifurcationData bifurcations;
-    std::unique_ptr<Core::LinAlg::Map> row_map;
-    std::unique_ptr<Core::LinAlg::Map> locally_relevant_dof_map;
-    std::unique_ptr<Core::LinAlg::Vector<double>> locally_relevant_dofs;
+    System system;
     std::unique_ptr<Core::LinAlg::Vector<double>> x;
     std::unique_ptr<Core::LinAlg::SparseMatrix> sysmat;
-    NonlinearSolverAssemblyPipeline assembly_pipeline;
     std::optional<ReducedLungTreeMetadata> tree_metadata;
     Teuchos::ParameterList solver_params;
     std::function<const Teuchos::ParameterList&(int)> solver_params_callback;
@@ -466,100 +453,38 @@ namespace
           function_manager(make_function_manager(function_definitions)),
           discretization(name, MPI_COMM_WORLD, 3)
     {
-      initialize();
-    }
-
-    void initialize()
-    {
       Core::Rebalance::RebalanceParameters rebalance_parameters;
       build_discretization_from_nodes_and_elements(
           discretization, node_coordinates, element_nodes, rebalance_parameters);
       discretization.fill_complete();
 
-      create_local_element_models(discretization, params, element_types, airways, terminal_units,
-          dof_per_ele, n_airways, n_terminal_units);
-      create_global_dof_maps(
-          dof_per_ele, MPI_COMM_WORLD, global_dof_per_ele, first_global_dof_of_ele);
-      assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
-
-      global_ele_ids_per_node = create_global_ele_ids_per_node(discretization, MPI_COMM_WORLD);
-      BoundaryConditions::create_boundary_conditions(discretization, params, bc_nodes,
-          global_ele_ids_per_node, global_dof_per_ele, first_global_dof_of_ele, function_manager,
-          boundary_conditions);
-      BoundaryConditions::create_evaluators(boundary_conditions);
-      Junctions::create_junctions(discretization, global_ele_ids_per_node, global_dof_per_ele,
-          first_global_dof_of_ele, connections, bifurcations);
-
-      int n_local_equations = 0;
-      Airways::assign_local_equation_ids(airways, n_local_equations);
-      TerminalUnits::assign_local_equation_ids(terminal_units, n_local_equations);
-      Junctions::assign_local_equation_ids(connections, bifurcations, n_local_equations);
-      BoundaryConditions::assign_local_equation_ids(boundary_conditions, n_local_equations);
-
-      row_map = std::make_unique<Core::LinAlg::Map>(create_row_map(
-          MPI_COMM_WORLD, airways, terminal_units, connections, bifurcations, boundary_conditions));
-      locally_relevant_dof_map = std::make_unique<Core::LinAlg::Map>(
-          create_column_map(MPI_COMM_WORLD, airways, terminal_units, global_dof_per_ele,
-              first_global_dof_of_ele, connections, bifurcations, boundary_conditions));
-
-      Junctions::assign_global_equation_ids(connections, bifurcations, *row_map);
-      BoundaryConditions::assign_global_equation_ids(boundary_conditions, *row_map);
-      Airways::assign_local_dof_ids(airways, *locally_relevant_dof_map);
-      TerminalUnits::assign_local_dof_ids(terminal_units, *locally_relevant_dof_map);
-      Junctions::assign_local_dof_ids(connections, bifurcations, *locally_relevant_dof_map);
-      BoundaryConditions::assign_local_dof_ids(boundary_conditions, *locally_relevant_dof_map);
-
-      locally_relevant_dofs =
-          std::make_unique<Core::LinAlg::Vector<double>>(*locally_relevant_dof_map, true);
-      x = std::make_unique<Core::LinAlg::Vector<double>>(*row_map, true);
-      sysmat = std::make_unique<Core::LinAlg::SparseMatrix>(*row_map, *locally_relevant_dof_map, 4);
+      system = build_system(discretization, params, element_types, bc_nodes, function_manager);
+      x = std::make_unique<Core::LinAlg::Vector<double>>(*system.row_map, true);
+      sysmat = std::make_unique<Core::LinAlg::SparseMatrix>(
+          *system.row_map, *system.locally_relevant_dof_map, 4);
 
       solver_params.set("SOLVER", Core::LinearSolver::SolverType::UMFPACK);
       solver_params.set("NAME", "Reduced_lung_solver");
       solver_params_callback = [this](int) -> const Teuchos::ParameterList&
       { return solver_params; };
-      assembly_pipeline = create_default_nonlinear_solver_assembly_pipeline(
-          airways, terminal_units, connections, bifurcations, boundary_conditions);
     }
 
-    void sync_state_from_x()
-    {
-      Core::LinAlg::export_to(*x, *locally_relevant_dofs);
-      for (const auto& update_state : assembly_pipeline.state_updaters)
-      {
-        update_state(*locally_relevant_dofs, params.dynamics.time_increment);
-      }
-    }
+    [[nodiscard]] double dt() const { return params.dynamics.time_increment; }
+
+    void sync_state_from_x() { sync_state(system, *x, dt()); }
 
     Core::LinAlg::Vector<double> assemble_residual(double current_time)
     {
-      Core::LinAlg::Vector<double> residual(*row_map, true);
-      residual.put_scalar(0.0);
-      for (const auto& assemble_residual_callback : assembly_pipeline.residual_assemblers)
-      {
-        assemble_residual_callback(
-            residual, *locally_relevant_dofs, current_time, params.dynamics.time_increment);
-      }
+      prepare_step(system, current_time, MPI_COMM_WORLD);
+      Core::LinAlg::Vector<double> residual(*system.row_map, true);
+      evaluate_residual(system, residual, dt());
       return residual;
     }
 
-    void assemble_tree_coefficients(
-        TreeLinearSolver& target, double current_time, bool include_static_coefficients)
+    void assemble_tree_coefficients(TreeLinearSolver& target, bool include_static_coefficients)
     {
-      if (include_static_coefficients)
-      {
-        for (const auto& tree_linearization_static_assembler :
-            assembly_pipeline.tree_linearization_static_assemblers)
-        {
-          tree_linearization_static_assembler(target);
-        }
-      }
-      for (const auto& tree_linearization_assembler :
-          assembly_pipeline.tree_linearization_assemblers)
-      {
-        tree_linearization_assembler(
-            target, *locally_relevant_dofs, current_time, params.dynamics.time_increment);
-      }
+      if (include_static_coefficients) initialize_linearization(system, target);
+      evaluate_linearization(system, target, dt());
     }
 
     ReducedLungTreeMetadata build_tree_metadata() const
@@ -567,44 +492,27 @@ namespace
       return build_reduced_lung_tree_metadata(ReducedLungTreeMetadataContext{
           .discretization = discretization,
           .element_types = element_types,
-          .airways = airways,
-          .terminal_units = terminal_units,
-          .connections = connections,
-          .bifurcations = bifurcations,
-          .boundary_conditions = boundary_conditions,
-          .row_map = *row_map,
-          .locally_relevant_dof_map = *locally_relevant_dof_map,
+          .airways = system.airways,
+          .terminal_units = system.terminal_units,
+          .connections = system.connections,
+          .bifurcations = system.bifurcations,
+          .boundary_conditions = system.boundary_conditions,
+          .row_map = *system.row_map,
+          .locally_relevant_dof_map = *system.locally_relevant_dof_map,
       });
     }
 
     std::unique_ptr<NewtonSparse> create_newton_sparse_solver()
     {
-      const NewtonSparseContext context{
+      return std::make_unique<NewtonSparse>(NewtonSparseContext{
           .comm = MPI_COMM_WORLD,
           .dynamics = params.dynamics,
           .linear_solver_parameters = solver_params,
           .solver_params_callback = solver_params_callback,
-          .assembly_pipeline = assembly_pipeline,
-          .locally_relevant_dofs = *locally_relevant_dofs,
+          .system = system,
           .x = *x,
           .jacobian = *sysmat,
-      };
-      return std::make_unique<NewtonSparse>(context);
-    }
-
-    std::unique_ptr<NewtonTree> create_tree_newton_solver(
-        const std::shared_ptr<TreeLinearSolver>& tree_linear_solver,
-        const NonlinearSolverAssemblyPipeline& solver_assembly_pipeline)
-    {
-      const NewtonTreeContext context{
-          .comm = MPI_COMM_WORLD,
-          .dynamics = params.dynamics,
-          .tree_linear_solver = tree_linear_solver,
-          .assembly_pipeline = solver_assembly_pipeline,
-          .locally_relevant_dofs = *locally_relevant_dofs,
-          .x = *x,
-      };
-      return std::make_unique<NewtonTree>(context);
+      });
     }
 
     std::unique_ptr<NewtonTree> create_tree_newton_workflow_solver()
@@ -612,10 +520,22 @@ namespace
       tree_metadata = build_tree_metadata();
       auto linear_solver = std::make_shared<TreeLinearSolver>(
           TreeLinearSolverContext{.tree_metadata = *tree_metadata});
-      const auto tree_assembly_pipeline = create_default_nonlinear_solver_assembly_pipeline(
-          airways, terminal_units, connections, bifurcations, boundary_conditions, false);
-      EXPECT_TRUE(tree_assembly_pipeline.jacobian_assemblers.empty());
-      return create_tree_newton_solver(linear_solver, tree_assembly_pipeline);
+      return std::make_unique<NewtonTree>(NewtonTreeContext{
+          .comm = MPI_COMM_WORLD,
+          .dynamics = params.dynamics,
+          .tree_linear_solver = linear_solver,
+          .system = system,
+          .x = *x,
+      });
+    }
+
+    /**
+     * Solve the step ending at @p time with step size @p step_dt, as the model does.
+     */
+    unsigned int solve_step(NonlinearSolver& solver, double time, double step_dt)
+    {
+      prepare_step(system, time, MPI_COMM_WORLD);
+      return solver.solve(step_dt);
     }
 
     double residual_norm(double current_time)
@@ -626,12 +546,7 @@ namespace
       return norm;
     }
 
-    void advance_end_of_timestep()
-    {
-      TerminalUnits::end_of_timestep(
-          terminal_units, *locally_relevant_dofs, params.dynamics.time_increment);
-      Airways::end_of_timestep(airways, *locally_relevant_dofs, params.dynamics.time_increment);
-    }
+    void advance_end_of_timestep() { accept_step(system, dt()); }
   };
 
   void expect_vectors_near(const Core::LinAlg::Vector<double>& expected,
@@ -649,7 +564,7 @@ namespace
 
   void seed_nonzero_initial_state(LinearSolverFixture& fixture, double scale = 1.0)
   {
-    for (const auto& airway_model : fixture.airways.models)
+    for (const auto& airway_model : fixture.system.airways.models)
     {
       const auto& data = airway_model.data;
       for (std::size_t i = 0; i < data.number_of_elements(); ++i)
@@ -668,7 +583,7 @@ namespace
       }
     }
 
-    for (const auto& terminal_unit_model : fixture.terminal_units.models)
+    for (const auto& terminal_unit_model : fixture.system.terminal_units.models)
     {
       const auto& data = terminal_unit_model.data;
       for (std::size_t i = 0; i < data.number_of_elements(); ++i)
@@ -699,10 +614,10 @@ namespace
       fixture.sync_state_from_x();
       const double current_time = params.dynamics.time_increment * static_cast<double>(step + 1);
       auto residual = fixture.assemble_residual(current_time);
-      fixture.assemble_tree_coefficients(tree_solver, current_time, step == 0);
+      fixture.assemble_tree_coefficients(tree_solver, step == 0);
 
-      // Assembly pipelines bind their coefficient slots to a single tree solver, so each fresh
-      // solver gets its own fixture and pipeline, set to the same state.
+      // A system binds its coefficient slots to a single tree solver, so each fresh
+      // solver gets its own fixture, set to the same state.
       LinearSolverFixture step_fresh_fixture(
           name + "_fresh_" + std::to_string(step), problem, {"0.25 + 0.5 * t", "0.0"});
       seed_nonzero_initial_state(step_fresh_fixture, state_scales[step]);
@@ -710,10 +625,10 @@ namespace
       const auto fresh_tree_metadata = step_fresh_fixture.build_tree_metadata();
       TreeLinearSolver fresh_tree_solver(TreeLinearSolverContext{
           .tree_metadata = fresh_tree_metadata, .pivot_tolerance = 1.0e-12});
-      step_fresh_fixture.assemble_tree_coefficients(fresh_tree_solver, current_time, true);
+      step_fresh_fixture.assemble_tree_coefficients(fresh_tree_solver, true);
 
-      Core::LinAlg::Vector<double> tree_delta(*fixture.row_map, true);
-      Core::LinAlg::Vector<double> fresh_tree_delta(*fixture.row_map, true);
+      Core::LinAlg::Vector<double> tree_delta(*fixture.system.row_map, true);
+      Core::LinAlg::Vector<double> fresh_tree_delta(*fixture.system.row_map, true);
       tree_solver.solve(residual, tree_delta);
       fresh_tree_solver.solve(residual, fresh_tree_delta);
 
@@ -731,12 +646,13 @@ namespace
   void expect_terminal_unit_volumes_near(
       const LinearSolverFixture& expected, const LinearSolverFixture& actual, double tolerance)
   {
-    ASSERT_EQ(expected.terminal_units.models.size(), actual.terminal_units.models.size());
-    for (std::size_t model_index = 0; model_index < expected.terminal_units.models.size();
+    ASSERT_EQ(
+        expected.system.terminal_units.models.size(), actual.system.terminal_units.models.size());
+    for (std::size_t model_index = 0; model_index < expected.system.terminal_units.models.size();
         ++model_index)
     {
-      const auto& expected_data = expected.terminal_units.models[model_index].data;
-      const auto& actual_data = actual.terminal_units.models[model_index].data;
+      const auto& expected_data = expected.system.terminal_units.models[model_index].data;
+      const auto& actual_data = actual.system.terminal_units.models[model_index].data;
       ASSERT_EQ(expected_data.volume_v.size(), actual_data.volume_v.size());
       for (std::size_t i = 0; i < expected_data.volume_v.size(); ++i)
       {
@@ -748,10 +664,10 @@ namespace
 
   void expect_connection_flow_balance(const LinearSolverFixture& fixture, double tolerance)
   {
-    const auto dofs = fixture.locally_relevant_dofs->local_values_as_span();
-    for (std::size_t i = 0; i < fixture.connections.size(); ++i)
+    const auto dofs = fixture.system.locally_relevant_dofs->local_values_as_span();
+    for (std::size_t i = 0; i < fixture.system.connections.size(); ++i)
     {
-      const auto& local_dof_ids = fixture.connections.local_dof_ids[i];
+      const auto& local_dof_ids = fixture.system.connections.local_dof_ids[i];
       const double flow_balance = dofs[local_dof_ids[Junctions::ConnectionData::q_out_parent]] -
                                   dofs[local_dof_ids[Junctions::ConnectionData::q_in_child]];
       EXPECT_NEAR(flow_balance, 0.0, tolerance) << "connection " << i;
@@ -760,10 +676,10 @@ namespace
 
   void expect_bifurcation_flow_balance(const LinearSolverFixture& fixture, double tolerance)
   {
-    const auto dofs = fixture.locally_relevant_dofs->local_values_as_span();
-    for (std::size_t i = 0; i < fixture.bifurcations.size(); ++i)
+    const auto dofs = fixture.system.locally_relevant_dofs->local_values_as_span();
+    for (std::size_t i = 0; i < fixture.system.bifurcations.size(); ++i)
     {
-      const auto& local_dof_ids = fixture.bifurcations.local_dof_ids[i];
+      const auto& local_dof_ids = fixture.system.bifurcations.local_dof_ids[i];
       const double flow_balance = dofs[local_dof_ids[Junctions::BifurcationData::q_out_parent]] -
                                   dofs[local_dof_ids[Junctions::BifurcationData::q_in_child_1]] -
                                   dofs[local_dof_ids[Junctions::BifurcationData::q_in_child_2]];
@@ -789,9 +705,9 @@ namespace
     {
       const double current_time = step * params.dynamics.time_increment;
       const unsigned int sparse_iterations =
-          sparse_solver->solve(current_time, params.dynamics.time_increment);
+          sparse_fixture.solve_step(*sparse_solver, current_time, params.dynamics.time_increment);
       const unsigned int tree_iterations =
-          tree_solver->solve(current_time, params.dynamics.time_increment);
+          tree_fixture.solve_step(*tree_solver, current_time, params.dynamics.time_increment);
 
       EXPECT_LE(
           sparse_iterations, static_cast<unsigned int>(params.dynamics.max_nonlinear_iterations));
@@ -799,8 +715,8 @@ namespace
           tree_iterations, static_cast<unsigned int>(params.dynamics.max_nonlinear_iterations));
 
       expect_vectors_near(*sparse_fixture.x, *tree_fixture.x, solution_tolerance);
-      expect_vectors_near(*sparse_fixture.locally_relevant_dofs,
-          *tree_fixture.locally_relevant_dofs, solution_tolerance);
+      expect_vectors_near(*sparse_fixture.system.locally_relevant_dofs,
+          *tree_fixture.system.locally_relevant_dofs, solution_tolerance);
       EXPECT_LE(sparse_fixture.residual_norm(current_time), residual_tolerance);
       EXPECT_LE(tree_fixture.residual_norm(current_time), residual_tolerance);
 
@@ -831,11 +747,11 @@ namespace
     const auto tree_metadata = fixture.build_tree_metadata();
     TreeLinearSolver tree_solver(TreeLinearSolverContext{.tree_metadata = tree_metadata});
 
-    ASSERT_FALSE(fixture.terminal_units.models.empty());
-    const auto& data = fixture.terminal_units.models.front().data;
+    ASSERT_FALSE(fixture.system.terminal_units.models.empty());
+    const auto& data = fixture.system.terminal_units.models.front().data;
     ASSERT_GT(data.number_of_elements(), 0u);
 
-    TreeCoefficientSlots slots;
+    CoefficientSlots slots;
     slots.bind(tree_solver, data.local_row_id, data.lid_q);
     ASSERT_EQ(slots.size(), data.number_of_elements());
 
@@ -858,11 +774,11 @@ namespace
     LinearSolverFixture fixture("tree_linear_coefficient_slots_reject",
         make_mixed_airway_terminal_unit_parameters(0.1), {"0.25 + 0.5 * t", "0.0"});
     const auto tree_metadata = fixture.build_tree_metadata();
-    const auto& data = fixture.terminal_units.models.front().data;
+    const auto& data = fixture.system.terminal_units.models.front().data;
     TreeLinearSolver tree_solver(TreeLinearSolverContext{.tree_metadata = tree_metadata});
     TreeLinearSolver other_tree_solver(TreeLinearSolverContext{.tree_metadata = tree_metadata});
 
-    TreeCoefficientSlots slots;
+    CoefficientSlots slots;
     slots.bind(tree_solver, data.local_row_id, data.lid_q);
     EXPECT_NO_THROW(slots.bind(tree_solver, data.local_row_id, data.lid_q));
     EXPECT_THROW(slots.bind(other_tree_solver, data.local_row_id, data.lid_q), Core::Exception);
@@ -961,13 +877,14 @@ namespace
         solver = fixture.create_tree_newton_workflow_solver();
       else
         solver = fixture.create_newton_sparse_solver();
-      ASSERT_EQ(fixture.airways.models.size(), 1u);
-      auto& wall = std::get<Airways::KelvinVoigtWall>(fixture.airways.models.front().wall_model);
+      ASSERT_EQ(fixture.system.airways.models.size(), 1u);
+      auto& wall =
+          std::get<Airways::KelvinVoigtWall>(fixture.system.airways.models.front().wall_model);
 
       for (int step = 1; step <= 40; ++step)
       {
         wall.external_pressure.assign(1, external_pressure * std::min(step / 20.0, 1.0));
-        solver->solve(step * dt, dt);
+        fixture.solve_step(*solver, step * dt, dt);
         fixture.advance_end_of_timestep();
       }
 
@@ -998,18 +915,18 @@ namespace
     auto reference_solver = create_solver(reference_fixture);
     auto repeated_solver = create_solver(repeated_fixture);
 
-    reference_solver->solve(dt, dt);
+    reference_fixture.solve_step(*reference_solver, dt, dt);
     reference_fixture.advance_end_of_timestep();
-    repeated_solver->solve(dt, dt);
+    repeated_fixture.solve_step(*repeated_solver, dt, dt);
     repeated_fixture.advance_end_of_timestep();
 
-    reference_solver->solve(2.0 * dt, dt);
-    repeated_solver->solve(1.5 * dt, 0.5 * dt);
-    repeated_solver->solve(2.0 * dt, dt);
+    reference_fixture.solve_step(*reference_solver, 2.0 * dt, dt);
+    repeated_fixture.solve_step(*repeated_solver, 1.5 * dt, 0.5 * dt);
+    repeated_fixture.solve_step(*repeated_solver, 2.0 * dt, dt);
 
     expect_vectors_near(*reference_fixture.x, *repeated_fixture.x, tolerance);
-    expect_vectors_near(*reference_fixture.locally_relevant_dofs,
-        *repeated_fixture.locally_relevant_dofs, tolerance);
+    expect_vectors_near(*reference_fixture.system.locally_relevant_dofs,
+        *repeated_fixture.system.locally_relevant_dofs, tolerance);
 
     reference_fixture.advance_end_of_timestep();
     repeated_fixture.advance_end_of_timestep();

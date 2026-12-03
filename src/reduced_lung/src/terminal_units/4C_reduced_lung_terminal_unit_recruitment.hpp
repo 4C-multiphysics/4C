@@ -44,6 +44,9 @@ namespace ReducedLung::TerminalUnits
    */
   struct NoRecruitment
   {
+    //! The input value that selects this model.
+    static constexpr auto type = PressureLawType::None;
+
     ///< Reference volume of each element, taken from the input and never changed.
     std::vector<double> v0;
   };
@@ -92,6 +95,9 @@ namespace ReducedLung::TerminalUnits
    */
   struct LinearPressureRecruitment
   {
+    //! The input value that selects this model.
+    static constexpr auto type = PressureLawType::LinearPressure;
+
     LinearPressureLaw pressure_law;
     TimeLaw time_law;
 
@@ -113,43 +119,6 @@ namespace ReducedLung::TerminalUnits
 
 namespace ReducedLung::TerminalUnits::Recruitment
 {
-  /**
-   * @brief Human-readable name for recruitment pressure-law enum values.
-   */
-  inline const char* pressure_law_name(const PressureLawType pressure_law_type)
-  {
-    switch (pressure_law_type)
-    {
-      case PressureLawType::None:
-        return "None";
-      case PressureLawType::LinearPressure:
-        return "LinearPressure";
-    }
-    FOUR_C_THROW("Unknown recruitment pressure-law type enum value.");
-  }
-
-  /**
-   * @brief Dispatch a recruitment pressure-law enum value to its concrete C++ model type.
-   *
-   * The callable must provide templated overloads via
-   * `callable.template operator()<NoRecruitment>()` and
-   * `callable.template operator()<LinearPressureRecruitment>()`.
-   */
-  template <typename Callable>
-  void dispatch_pressure_law_type(const PressureLawType pressure_law_type, Callable&& callable)
-  {
-    switch (pressure_law_type)
-    {
-      case PressureLawType::None:
-        std::forward<Callable>(callable).template operator()<NoRecruitment>();
-        return;
-      case PressureLawType::LinearPressure:
-        std::forward<Callable>(callable).template operator()<LinearPressureRecruitment>();
-        return;
-    }
-    FOUR_C_THROW("Unknown recruitment pressure-law type enum value.");
-  }
-
   /**
    * @brief Reference volume of one element at the last converged time step.
    *
@@ -195,6 +164,29 @@ namespace ReducedLung::TerminalUnits::Recruitment
   void initialize(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
       const std::vector<double>& v0,
       const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters);
+
+  /**
+   * @brief Call @p visit(name, values) for every history vector of the recruitment model, i.e.
+   * the state a restart has to restore. The names are part of the restart format.
+   */
+  template <typename Visitor>
+  void visit_history(NoRecruitment& /*model*/, Visitor&& /*visit*/)
+  {
+  }
+
+  template <typename Visitor>
+  void visit_history(LinearPressureRecruitment& model, Visitor&& visit)
+  {
+    visit("terminal_unit_v0_n", model.v0_n);
+    visit("terminal_unit_v0_target", model.v0_target);
+    visit("terminal_unit_active_path_n", model.pressure_law.active_path_n);
+  }
+
+  template <typename Visitor>
+  void visit_history(RecruitmentModel& recruitment_model, Visitor&& visit)
+  {
+    std::visit([&](auto& model) { visit_history(model, visit); }, recruitment_model);
+  }
 }  // namespace ReducedLung::TerminalUnits::Recruitment
 
 FOUR_C_NAMESPACE_CLOSE

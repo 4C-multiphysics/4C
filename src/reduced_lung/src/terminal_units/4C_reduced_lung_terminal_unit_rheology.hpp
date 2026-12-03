@@ -28,6 +28,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct KelvinVoigt
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::
+        RheologicalModelType::KelvinVoigt;
+
     std::vector<double> viscosity_eta;
   };
 
@@ -39,6 +43,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct FourElementMaxwell
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::
+        RheologicalModelType::FourElementMaxwell;
+
     std::vector<double> viscosity_eta;
     std::vector<double> elasticity_E_m;
     std::vector<double> viscosity_eta_m;
@@ -59,44 +67,6 @@ namespace ReducedLung::TerminalUnits::Rheology
   using RheologicalModelType =
       ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::RheologicalModelType;
 
-  /**
-   * @brief Human-readable name for rheology enum values.
-   */
-  inline const char* rheological_model_name(const RheologicalModelType rheological_model_type)
-  {
-    switch (rheological_model_type)
-    {
-      case RheologicalModelType::KelvinVoigt:
-        return "KelvinVoigt";
-      case RheologicalModelType::FourElementMaxwell:
-        return "FourElementMaxwell";
-    }
-    FOUR_C_THROW("Unknown rheological model type enum value.");
-  }
-
-  /**
-   * @brief Dispatch a rheology enum value to its concrete C++ model type.
-   *
-   * The callable must provide templated overloads via
-   * `callable.template operator()<KelvinVoigt>()` and
-   * `callable.template operator()<FourElementMaxwell>()`.
-   */
-  template <typename Callable>
-  void dispatch_rheological_model_type(
-      const RheologicalModelType rheological_model_type, Callable&& callable)
-  {
-    switch (rheological_model_type)
-    {
-      case RheologicalModelType::KelvinVoigt:
-        std::forward<Callable>(callable).template operator()<KelvinVoigt>();
-        return;
-      case RheologicalModelType::FourElementMaxwell:
-        std::forward<Callable>(callable).template operator()<FourElementMaxwell>();
-        return;
-    }
-    FOUR_C_THROW("Unknown rheological model type enum value.");
-  }
-
   /*
    * The rheological model owns the terminal-unit equation
    *   p1 - p2 - p_el(V, v0) - (viscous terms) = 0,
@@ -112,30 +82,19 @@ namespace ReducedLung::TerminalUnits::Rheology
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Assemble the terminal-unit rows of the sparse Jacobian. Inserts the rows into an
-   * unfilled matrix and replaces their values afterwards.
+   * @brief Define the fixed p1, p2, and q pattern of the terminal-unit rows of the block in
+   * @p target, see LinearizationTarget. The pattern is the same for all rheological models.
    */
-  void evaluate_jacobian(const RheologicalModel& rheological_model,
-      ElasticityModel& elasticity_model, const TerminalUnitData& data,
-      Core::LinAlg::SparseMatrix& jacobian,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+  void initialize_linearization(const TerminalUnitData& data, LinearizationTarget& target);
 
   /**
-   * @brief Insert the fixed p1, p2, and q row pattern of the terminal-unit equations into the tree
-   * solver once. The pattern is the same for all rheological models.
+   * @brief Write the p1, p2, and q entries of the terminal-unit rows into @p target.
    *
-   * evaluate_tree_linearization() replaces the values without changing the pattern.
+   * Coupled recruitment makes the pressure entries state-dependent as well as the q one.
    */
-  void initialize_tree_linearization(const TerminalUnitData& data, TreeLinearSolver& target);
-
-  /**
-   * @brief Write the p1, p2, and q coefficients of the terminal-unit rows into the tree solver.
-   *
-   * Coupled recruitment makes the pressure coefficients state-dependent as well as the q one.
-   */
-  void evaluate_tree_linearization(const RheologicalModel& rheological_model,
+  void evaluate_linearization(const RheologicalModel& rheological_model,
       ElasticityModel& elasticity_model, const TerminalUnitData& data, AssemblyScratch& scratch,
-      TreeLinearSolver& target, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      LinearizationTarget& target, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
       double dt);
 
   /**
@@ -156,6 +115,27 @@ namespace ReducedLung::TerminalUnits::Rheology
    */
   void initialize(RheologicalModel& rheological_model, const TerminalUnitData& data,
       const ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel& parameters);
+
+  /**
+   * @brief Call @p visit(name, values) for every history vector of the rheological model, i.e.
+   * the state a restart has to restore. The names are part of the restart format.
+   */
+  template <typename Visitor>
+  void visit_history(KelvinVoigt& /*model*/, Visitor&& /*visit*/)
+  {
+  }
+
+  template <typename Visitor>
+  void visit_history(FourElementMaxwell& model, Visitor&& visit)
+  {
+    visit("terminal_unit_maxwell_pressure", model.maxwell_pressure_p_m);
+  }
+
+  template <typename Visitor>
+  void visit_history(RheologicalModel& rheological_model, Visitor&& visit)
+  {
+    std::visit([&](auto& model) { visit_history(model, visit); }, rheological_model);
+  }
 }  // namespace ReducedLung::TerminalUnits::Rheology
 
 FOUR_C_NAMESPACE_CLOSE

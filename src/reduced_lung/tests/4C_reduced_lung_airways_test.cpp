@@ -11,8 +11,7 @@
 #include "4C_reduced_lung_airways.hpp"
 
 #include "4C_linalg_sparsematrix.hpp"
-#include "4C_reduced_lung_airways_model_registry.hpp"
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 
@@ -30,41 +29,6 @@ namespace
 
   using FlowModelType = ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType;
   using WallModelType = ReducedLungParameters::LungTree::Airways::WallModelType;
-
-  ReducedLungParameters make_airway_registry_parameters()
-  {
-    ReducedLungParameters params{};
-    params.air_properties = {
-        .density = 1.176e-06,
-        .dynamic_viscosity = 1.79105e-05,
-    };
-
-    params.lung_tree.airways.radius = Core::IO::InputField<double>(
-        std::unordered_map<int, double>{{1, 1.0}, {2, 0.9}, {3, 0.8}, {4, 0.7}});
-    params.lung_tree.airways.flow_model.include_inertia = Core::IO::InputField<bool>(
-        std::unordered_map<int, bool>{{1, false}, {2, false}, {3, false}, {4, false}});
-    params.lung_tree.airways.flow_model.resistance_model.non_linear.turbulence_factor_gamma =
-        Core::IO::InputField<double>(
-            std::unordered_map<int, double>{{1, 0.5}, {2, 0.6}, {3, 0.7}, {4, 0.8}});
-
-    params.lung_tree.airways.wall_model.kelvin_voigt.elasticity.wall_poisson_ratio =
-        Core::IO::InputField<double>(
-            std::unordered_map<int, double>{{1, 0.3}, {2, 0.3}, {3, 0.3}, {4, 0.3}});
-    params.lung_tree.airways.wall_model.kelvin_voigt.elasticity.wall_elasticity =
-        Core::IO::InputField<double>(std::unordered_map<int, double>{
-            {1, 50000.0}, {2, 51000.0}, {3, 52000.0}, {4, 53000.0}});
-    params.lung_tree.airways.wall_model.kelvin_voigt.elasticity.wall_thickness =
-        Core::IO::InputField<double>(
-            std::unordered_map<int, double>{{1, 0.001}, {2, 0.001}, {3, 0.001}, {4, 0.001}});
-    params.lung_tree.airways.wall_model.kelvin_voigt.viscosity.viscous_time_constant =
-        Core::IO::InputField<double>(
-            std::unordered_map<int, double>{{1, 0.01}, {2, 0.01}, {3, 0.01}, {4, 0.01}});
-    params.lung_tree.airways.wall_model.kelvin_voigt.viscosity.viscous_phase_shift =
-        Core::IO::InputField<double>(
-            std::unordered_map<int, double>{{1, 0.0}, {2, 0.0}, {3, 0.0}, {4, 0.0}});
-
-    return params;
-  }
 
   void check_rigid_residual_matches_generic(AirwayModel& model, const Map& row_map,
       const Vector<double>& locally_relevant_dofs, double dt)
@@ -149,14 +113,11 @@ namespace
     model.data.gid_p1 = {0, 1, 2};
     model.data.gid_p2 = {3, 4, 5};
     model.data.gid_q1 = {6, 7, 8};
-    model.data.gid_q2 = {6, 7, 8};
     model.data.lid_p1 = {0, 1, 2};
     model.data.lid_p2 = {3, 4, 5};
     model.data.lid_q1 = {6, 7, 8};
-    model.data.lid_q2 = {6, 7, 8};
     model.data.ref_length = {1.0, 1.3, 0.7};
     model.data.ref_area = {0.5, 0.4, 0.3};
-    model.data.n_state_equations = 1;
     model.data.air_properties.dynamic_viscosity = 1.79105e-05;
     model.data.air_properties.density = 1.176e-06;
     model.data.q1_n = {1.0, -0.5, 0.2};
@@ -165,11 +126,9 @@ namespace
     model.wall_model = RigidWall{};
     airways.models.push_back(model);
 
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 3}, {1, 3}, {2, 3}}, {{0, 0}, {1, 3}, {2, 6}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     Vector<double> locally_relevant_dofs(col_map, true);
     locally_relevant_dofs.replace_global_values(9,
@@ -190,14 +149,11 @@ namespace
     model.data.gid_p1 = {0, 1, 2};
     model.data.gid_p2 = {3, 4, 5};
     model.data.gid_q1 = {6, 7, 8};
-    model.data.gid_q2 = {6, 7, 8};
     model.data.lid_p1 = {0, 1, 2};
     model.data.lid_p2 = {3, 4, 5};
     model.data.lid_q1 = {6, 7, 8};
-    model.data.lid_q2 = {6, 7, 8};
     model.data.ref_length = {1.0, 1.3, 0.7};
     model.data.ref_area = {0.5, 0.4, 0.3};
-    model.data.n_state_equations = 1;
     model.data.air_properties.dynamic_viscosity = 1.79105e-05;
     model.data.air_properties.density = 1.176e-06;
     model.data.q1_n = {1.0, -0.5, 0.2};
@@ -209,11 +165,9 @@ namespace
     model.wall_model = RigidWall{};
     airways.models.push_back(model);
 
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 3}, {1, 3}, {2, 3}}, {{0, 0}, {1, 3}, {2, 6}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     Vector<double> locally_relevant_dofs(col_map, true);
     locally_relevant_dofs.replace_global_values(9,
@@ -241,7 +195,6 @@ namespace
     model.data.lid_q2 = {9, 10, 11};
     model.data.ref_length = {1.0, 1.3, 0.7};
     model.data.ref_area = {0.5, 0.4, 0.3};
-    model.data.n_state_equations = 2;
     model.data.air_properties.dynamic_viscosity = 1.79105e-05;
     model.data.air_properties.density = 1.176e-06;
     model.data.q1_n = {1.0, -0.5, 0.2};
@@ -254,12 +207,12 @@ namespace
         .wall_thickness = std::vector<double>{0.001, 0.001, 0.001},
         .viscous_time_constant = std::vector<double>{0.01, 0.01, 0.01},
         .viscous_phase_shift = std::vector<double>{0.0, 0.0, 0.0},
+        .beta_w = std::vector<double>{1.0, 1.0, 1.0},
+        .gamma_w = std::vector<double>{1.0, 1.0, 1.0},
         .area_n = std::vector<double>{0.5, 0.4, 0.3},
         .area = std::vector<double>{0.52, 0.43, 0.31},
         .viscous_resistance_Rvisc = std::vector<double>{0.11, 0.12, 0.13},
         .compliance_C = std::vector<double>{0.7, 0.8, 0.9},
-        .gamma_w = std::vector<double>{1.0, 1.0, 1.0},
-        .beta_w = std::vector<double>{1.0, 1.0, 1.0},
         .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
             3, KelvinVoigtWall::ExternalPressureType::None),
         .external_pressure_bc_id = std::vector<int>(3, -1),
@@ -267,11 +220,9 @@ namespace
         .external_pressure_n = std::vector<double>{0.1, 0.2, 0.9}};
     airways.models.push_back(model);
 
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 4}, {1, 4}, {2, 4}}, {{0, 0}, {1, 4}, {2, 8}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     Vector<double> locally_relevant_dofs(col_map, true);
     locally_relevant_dofs.replace_global_values(12,
@@ -300,7 +251,6 @@ namespace
     model.data.lid_q2 = {9, 10, 11};
     model.data.ref_length = {1.0, 1.3, 0.7};
     model.data.ref_area = {0.5, 0.4, 0.3};
-    model.data.n_state_equations = 2;
     model.data.air_properties.dynamic_viscosity = 1.79105e-05;
     model.data.air_properties.density = 1.176e-06;
     model.data.q1_n = {1.0, -0.5, 0.2};
@@ -316,12 +266,12 @@ namespace
         .wall_thickness = std::vector<double>{0.001, 0.001, 0.001},
         .viscous_time_constant = std::vector<double>{0.01, 0.01, 0.01},
         .viscous_phase_shift = std::vector<double>{0.0, 0.0, 0.0},
+        .beta_w = std::vector<double>{1.0, 1.0, 1.0},
+        .gamma_w = std::vector<double>{1.0, 1.0, 1.0},
         .area_n = std::vector<double>{0.5, 0.4, 0.3},
         .area = std::vector<double>{0.52, 0.43, 0.31},
         .viscous_resistance_Rvisc = std::vector<double>{0.11, 0.12, 0.13},
         .compliance_C = std::vector<double>{0.7, 0.8, 0.9},
-        .gamma_w = std::vector<double>{1.0, 1.0, 1.0},
-        .beta_w = std::vector<double>{1.0, 1.0, 1.0},
         .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
             3, KelvinVoigtWall::ExternalPressureType::None),
         .external_pressure_bc_id = std::vector<int>(3, -1),
@@ -329,11 +279,9 @@ namespace
         .external_pressure_n = std::vector<double>{0.1, 0.2, 0.9}};
     airways.models.push_back(model);
 
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 4}, {1, 4}, {2, 4}}, {{0, 0}, {1, 4}, {2, 8}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     Vector<double> locally_relevant_dofs(col_map, true);
     locally_relevant_dofs.replace_global_values(12,
@@ -356,14 +304,11 @@ namespace
     model.data.gid_p1 = {0, 1, 2};
     model.data.gid_p2 = {3, 4, 5};
     model.data.gid_q1 = {6, 7, 8};
-    model.data.gid_q2 = {6, 7, 8};
     model.data.lid_p1 = {0, 1, 2};
     model.data.lid_p2 = {3, 4, 5};
     model.data.lid_q1 = {6, 7, 8};
-    model.data.lid_q2 = {6, 7, 8};
     model.data.ref_length = {1.0, 1.0, 1.0};
     model.data.ref_area = {0.5, 0.5, 0.5};
-    model.data.n_state_equations = 1;
     model.data.air_properties.dynamic_viscosity = 1.79105e-05;
     model.data.air_properties.density = 1.176e-06;
     model.data.q1_n = {1.0, 1.0, 1.0};
@@ -372,11 +317,9 @@ namespace
 
     // We'll reuse the same model structure and swap evaluators per case below.
     // Prepare maps used by both cases
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 3}, {1, 3}, {2, 3}}, {{0, 0}, {1, 3}, {2, 6}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     Vector<double> locally_relevant_dofs(col_map, true);
     locally_relevant_dofs.replace_global_values(9,
@@ -392,7 +335,7 @@ namespace
       model.flow_model = LinearResistive{.has_inertia = std::vector<bool>{false, false, false}};
       model.wall_model = RigidWall{};
 
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
 
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
@@ -409,7 +352,7 @@ namespace
       // Wall model: rigid
       model.wall_model = RigidWall{};
 
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -430,7 +373,7 @@ namespace
       model.wall_model = RigidWall{};
 
       update_internal_state(model, locally_relevant_dofs, dt);
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
 
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
@@ -451,7 +394,7 @@ namespace
       model.wall_model = RigidWall{};
 
       update_internal_state(model, locally_relevant_dofs, dt);
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -473,7 +416,7 @@ namespace
       model.wall_model = RigidWall{};
 
       update_internal_state(model, reversed_dofs, dt);
-      evaluate_jacobian(model, jac, reversed_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, reversed_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_q1, 2, model, jac, reversed_dofs, dt, eps, row_map);
     }
@@ -498,22 +441,21 @@ namespace
     model.data.lid_q2 = {9, 10, 11};
     model.data.ref_length = {1.0, 1.0, 1.0};
     model.data.ref_area = {0.5, 0.5, 0.5};
-    model.data.n_state_equations = 2;
     model.data.air_properties.dynamic_viscosity = 1.79105e-05;
     model.data.air_properties.density = 1.176e-06;
     model.data.q1_n = {1.0, 1.0, 1.0};
     model.data.q2_n = {0.9, 0.9, 0.9};
     model.data.p1_n = {1.0, 1.0, 1.0};
     model.data.p2_n = {1.0, 1.0, 1.0};
+    // Compliant walls add the mass balance to every airway.
+    model.wall_model = KelvinVoigtWall{};
     airways.models.push_back(model);
 
     // We'll reuse the same model structure and swap evaluators per case below.
     // Prepare maps used by both cases
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 4}, {1, 4}, {2, 4}}, {{0, 0}, {1, 4}, {2, 8}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     Vector<double> locally_relevant_dofs(col_map, true);
     locally_relevant_dofs.replace_global_values(12,
@@ -527,12 +469,12 @@ namespace
         .wall_thickness = std::vector<double>{0.001, 0.001, 0.001},
         .viscous_time_constant = std::vector<double>{0.01, 0.01, 0.01},
         .viscous_phase_shift = std::vector<double>{0.0, 0.0, 0.0},
+        .beta_w = std::vector<double>(3, 1.0),
+        .gamma_w = std::vector<double>(3, 1.0),
         .area_n = std::vector<double>{0.5, 0.5, 0.5},
         .area = std::vector<double>(3, 1.0),
         .viscous_resistance_Rvisc = std::vector<double>(3, 1.0),
         .compliance_C = std::vector<double>(3, 1.0),
-        .gamma_w = std::vector<double>(3, 1.0),
-        .beta_w = std::vector<double>(3, 1.0),
         .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
             3, KelvinVoigtWall::ExternalPressureType::None),
         .external_pressure_bc_id = std::vector<int>(3, -1),
@@ -548,7 +490,7 @@ namespace
       };
 
       update_internal_state(model, locally_relevant_dofs, dt);
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -567,7 +509,7 @@ namespace
       };
 
       update_internal_state(model, locally_relevant_dofs, dt);
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -587,7 +529,7 @@ namespace
               .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
 
       update_internal_state(model, locally_relevant_dofs, dt);
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -607,7 +549,7 @@ namespace
               .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
 
       update_internal_state(model, locally_relevant_dofs, dt);
-      evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, locally_relevant_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -631,7 +573,7 @@ namespace
               .k_turb = std::vector<double>{2.0, 1.0, 1.0}};
 
       update_internal_state(model, reversed_dofs, dt);
-      evaluate_jacobian(model, jac, reversed_dofs, dt);
+      TestUtils::assemble_jacobian(model, jac, reversed_dofs, dt);
       TestUtils::check_jacobian_column_against_fd(
           model.data.lid_q1, 2, model, jac, reversed_dofs, dt, eps, row_map);
       TestUtils::check_jacobian_column_against_fd(
@@ -662,7 +604,6 @@ namespace
       model.data.lid_q2 = {9, 10, 11};
       model.data.ref_length = {1.0, 1.3, 0.7};
       model.data.ref_area = {0.5, 0.4, 0.3};
-      model.data.n_state_equations = 2;
       model.data.air_properties.dynamic_viscosity = 1.79105e-05;
       model.data.air_properties.density = 1.176e-06;
       model.data.q1_n = {1.0, -0.5, 0.2};
@@ -675,12 +616,12 @@ namespace
           .wall_thickness = std::vector<double>(3, 0.001),
           .viscous_time_constant = std::vector<double>(3, 0.01),
           .viscous_phase_shift = std::vector<double>(3, 0.0),
+          .beta_w = std::vector<double>(3, 1.0),
+          .gamma_w = std::vector<double>(3, 1.0),
           .area_n = std::vector<double>{0.5, 0.4, 0.3},
           .area = std::vector<double>{0.52, 0.43, 0.31},
           .viscous_resistance_Rvisc = std::vector<double>{0.11, 0.12, 0.13},
           .compliance_C = std::vector<double>{0.7, 0.8, 0.9},
-          .gamma_w = std::vector<double>(3, 1.0),
-          .beta_w = std::vector<double>(3, 1.0),
           .external_pressure_type = std::vector<KelvinVoigtWall::ExternalPressureType>(
               3, KelvinVoigtWall::ExternalPressureType::None),
           .external_pressure_bc_id = std::vector<int>(3, -1),
@@ -691,11 +632,9 @@ namespace
 
     AirwayContainer airways;
     airways.models.push_back(make_model());
-    const auto row_map =
-        create_row_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{}, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, TerminalUnits::TerminalUnitContainer{});
     const auto col_map =
-        create_column_map(MPI_COMM_WORLD, airways, TerminalUnits::TerminalUnitContainer{},
-            {{0, 4}, {1, 4}, {2, 4}}, {{0, 0}, {1, 4}, {2, 8}}, {}, {}, {});
+        TestUtils::make_column_map(airways, TerminalUnits::TerminalUnitContainer{});
 
     const std::array<double, 3> shift{0.7, -1.5, 2.25};
     const std::array<double, 12> dofs{
@@ -743,37 +682,33 @@ namespace
   TEST(AirwayModelRegistryTest, ThrowsOnUnknownFlowType)
   {
     AirwayContainer airways;
-    ReducedLungParameters params{};
-    EXPECT_THROW(Airways::ModelRegistry::add_airway_with_model_selection(airways, 0, 0, 1.0, params,
-                     static_cast<FlowModelType>(-1), WallModelType::Rigid),
+    EXPECT_THROW(Airways::add_airway(
+                     airways, 0, 0, 1.0, static_cast<FlowModelType>(-1), WallModelType::Rigid),
         Core::Exception);
   }
 
   TEST(AirwayModelRegistryTest, ThrowsOnUnknownWallType)
   {
     AirwayContainer airways;
-    ReducedLungParameters params{};
-    EXPECT_THROW(Airways::ModelRegistry::add_airway_with_model_selection(airways, 0, 0, 1.0, params,
-                     FlowModelType::Linear, static_cast<WallModelType>(-1)),
+    EXPECT_THROW(Airways::add_airway(
+                     airways, 0, 0, 1.0, FlowModelType::Linear, static_cast<WallModelType>(-1)),
         Core::Exception);
   }
 
   TEST(AirwayModelRegistryTest, CreatesAndReusesAllModelCombinations)
   {
     AirwayContainer airways;
-    const auto params = make_airway_registry_parameters();
-
-    EXPECT_EQ(Airways::ModelRegistry::add_airway_with_model_selection(
-                  airways, 0, 0, 1.0, params, FlowModelType::Linear, WallModelType::Rigid),
+    EXPECT_EQ(n_state_equations(Airways::add_airway(
+                  airways, 0, 0, 1.0, FlowModelType::Linear, WallModelType::Rigid)),
         1);
-    EXPECT_EQ(Airways::ModelRegistry::add_airway_with_model_selection(
-                  airways, 1, 1, 1.0, params, FlowModelType::Linear, WallModelType::KelvinVoigt),
+    EXPECT_EQ(n_state_equations(Airways::add_airway(
+                  airways, 1, 1, 1.0, FlowModelType::Linear, WallModelType::KelvinVoigt)),
         2);
-    EXPECT_EQ(Airways::ModelRegistry::add_airway_with_model_selection(
-                  airways, 2, 2, 1.0, params, FlowModelType::NonLinear, WallModelType::Rigid),
+    EXPECT_EQ(n_state_equations(Airways::add_airway(
+                  airways, 2, 2, 1.0, FlowModelType::NonLinear, WallModelType::Rigid)),
         1);
-    EXPECT_EQ(Airways::ModelRegistry::add_airway_with_model_selection(
-                  airways, 3, 3, 1.0, params, FlowModelType::NonLinear, WallModelType::KelvinVoigt),
+    EXPECT_EQ(n_state_equations(Airways::add_airway(
+                  airways, 3, 3, 1.0, FlowModelType::NonLinear, WallModelType::KelvinVoigt)),
         2);
 
     ASSERT_EQ(airways.models.size(), 4u);
@@ -788,28 +723,28 @@ namespace
           std::holds_alternative<RigidWall>(model.wall_model))
       {
         saw_linear_rigid = true;
-        EXPECT_EQ(model.data.n_state_equations, 1);
+        EXPECT_EQ(n_state_equations(model), 1);
         EXPECT_EQ(model.data.number_of_elements(), 1u);
       }
       else if (std::holds_alternative<LinearResistive>(model.flow_model) &&
                std::holds_alternative<KelvinVoigtWall>(model.wall_model))
       {
         saw_linear_kv = true;
-        EXPECT_EQ(model.data.n_state_equations, 2);
+        EXPECT_EQ(n_state_equations(model), 2);
         EXPECT_EQ(model.data.number_of_elements(), 1u);
       }
       else if (std::holds_alternative<NonLinearResistive>(model.flow_model) &&
                std::holds_alternative<RigidWall>(model.wall_model))
       {
         saw_nonlinear_rigid = true;
-        EXPECT_EQ(model.data.n_state_equations, 1);
+        EXPECT_EQ(n_state_equations(model), 1);
         EXPECT_EQ(model.data.number_of_elements(), 1u);
       }
       else if (std::holds_alternative<NonLinearResistive>(model.flow_model) &&
                std::holds_alternative<KelvinVoigtWall>(model.wall_model))
       {
         saw_nonlinear_kv = true;
-        EXPECT_EQ(model.data.n_state_equations, 2);
+        EXPECT_EQ(n_state_equations(model), 2);
         EXPECT_EQ(model.data.number_of_elements(), 1u);
       }
     }
@@ -818,8 +753,8 @@ namespace
     EXPECT_TRUE(saw_nonlinear_rigid);
     EXPECT_TRUE(saw_nonlinear_kv);
 
-    EXPECT_EQ(Airways::ModelRegistry::add_airway_with_model_selection(
-                  airways, 0, 4, 1.0, params, FlowModelType::Linear, WallModelType::Rigid),
+    EXPECT_EQ(n_state_equations(Airways::add_airway(
+                  airways, 0, 4, 1.0, FlowModelType::Linear, WallModelType::Rigid)),
         1);
     ASSERT_EQ(airways.models.size(), 4u);
 

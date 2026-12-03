@@ -11,6 +11,7 @@
 #include "4C_config.hpp"
 
 #include "4C_reduced_lung_input.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 #include "4C_reduced_lung_nonlinear_solver.hpp"
 #include "4C_solver_nonlin_nox_adapter.hpp"
 
@@ -34,6 +35,8 @@ namespace Core::LinAlg
 
 namespace ReducedLung
 {
+  struct System;
+
   /**
    * @brief Context bundling all objects required to construct and run @ref NewtonSparse.
    */
@@ -43,12 +46,10 @@ namespace ReducedLung
     const ReducedLungParameters::Dynamics& dynamics;  ///< Nonlinear/timestep solver parameters.
     const Teuchos::ParameterList& linear_solver_parameters;  ///< Linear solver configuration.
     std::function<const Teuchos::ParameterList&(int)>
-        solver_params_callback;  ///< Callback for nested/ID-based solver parameters.
-    const NonlinearSolverAssemblyPipeline&
-        assembly_pipeline;                                ///< Ordered model assembly callbacks.
-    Core::LinAlg::Vector<double>& locally_relevant_dofs;  ///< Ghosted dof vector.
-    Core::LinAlg::Vector<double>& x;                      ///< NOX solution vector.
-    Core::LinAlg::SparseMatrix& jacobian;                 ///< Sparse Jacobian matrix.
+        solver_params_callback;            ///< Callback for nested/ID-based solver parameters.
+    System& system;                        ///< Equations to solve.
+    Core::LinAlg::Vector<double>& x;       ///< NOX solution vector.
+    Core::LinAlg::SparseMatrix& jacobian;  ///< Unfilled sparse Jacobian matrix.
   };
 
   /**
@@ -57,7 +58,7 @@ namespace ReducedLung
    * Encapsulates all NOX setup, callbacks, and time management for reduced lung physics. The
    * Jacobian is assembled into a sparse matrix and solved with the configured linear solver, so
    * this solver also runs in MPI-parallel.
-   * Provides a simple interface: construct once, then call solve(time, dt) in each timestep.
+   * Provides a simple interface: construct once, then call solve(dt) in each timestep.
    */
   class NewtonSparse final : public NonlinearSolver
   {
@@ -65,8 +66,10 @@ namespace ReducedLung
     /**
      * @brief Construct the NewtonSparse solver with all required model components.
      *
+     * Defines the pattern of the Jacobian and fills it.
+     *
      * @param context NOX setup context including communicator, dynamics, linear solver setup,
-     * assembly pipeline callbacks, and all bound vectors/operators.
+     * the system, and all bound vectors/operators.
      */
     explicit NewtonSparse(const NewtonSparseContext& context);
 
@@ -76,18 +79,7 @@ namespace ReducedLung
     NewtonSparse& operator=(NewtonSparse&&) = delete;
     ~NewtonSparse() override = default;
 
-    /**
-     * @brief Solve nonlinear system at given physical time.
-     *
-     * Updates current time for boundary conditions, performs Newton solve,
-     * and synchronizes the converged solution to locally_relevant_dofs and the registered
-     * internal state vectors via the assembly pipeline.
-     *
-     * @param time Current physical time for time-dependent BCs.
-     * @param dt Time step size from the last accepted state to @p time.
-     * @return Number of nonlinear iterations performed.
-     */
-    unsigned int solve(double time, double dt) override;
+    unsigned int solve(double dt) override;
 
    private:
     // Callback implementations for NOX
@@ -96,17 +88,12 @@ namespace ReducedLung
 
     bool jacobian(const Core::LinAlg::Vector<double>& x, Core::LinAlg::SparseOperator& jac);
 
-    // Helper to sync state from NOX vector to model containers
-    void sync_state_from_x(const Core::LinAlg::Vector<double>& x);
-
+    System& system_;
     Core::LinAlg::Vector<double>& x_solution_;
-    Core::LinAlg::Vector<double>& locally_relevant_dofs_;
     Core::LinAlg::SparseMatrix& jacobian_;
-    NonlinearSolverAssemblyPipeline assembly_pipeline_;
+    SparseMatrixTarget jacobian_target_;
 
-    // Time integration parameters
     double dt_ = 0.0;
-    double current_time_ = 0.0;
 
     std::shared_ptr<Core::LinAlg::Solver> linear_solver_;
 

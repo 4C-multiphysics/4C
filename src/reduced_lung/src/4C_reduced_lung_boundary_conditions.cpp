@@ -10,15 +10,16 @@
 #include "4C_comm_mpi_utils.hpp"
 #include "4C_fem_discretization.hpp"
 #include "4C_fem_general_element.hpp"
+#include "4C_fem_general_node.hpp"
 #include "4C_linalg_map.hpp"
-#include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
-#include "4C_reduced_lung_tree_linear_solver.hpp"
 #include "4C_utils_exceptions.hpp"
 #include "4C_utils_function_manager.hpp"
 #include "4C_utils_function_of_time.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <ranges>
@@ -53,26 +54,6 @@ namespace ReducedLung
       }
 
       /**
-       * Constrain the boundary dof of every entry of @p model to the value @p bc_value_at
-       * returns for that entry's index.
-       */
-      template <typename ValueAt>
-      void apply_dirichlet_residual(const BoundaryConditionModel& model,
-          Core::LinAlg::Vector<double>& rhs, const Core::LinAlg::Vector<double>& dofs,
-          const ValueAt& bc_value_at)
-      {
-        auto residual_values = rhs.local_values_as_span();
-        const auto dof_values = dofs.local_values_as_span();
-        const auto& local_dof_id = model.data.local_dof_id;
-        const auto& local_equation_id = model.data.local_equation_id;
-        for (size_t i = 0; i < model.data.size(); ++i)
-        {
-          const double res = dof_values[local_dof_id[i]] - bc_value_at(i);
-          residual_values[static_cast<std::size_t>(local_equation_id[i])] = res;
-        }
-      }
-
-      /**
        * Pleural pressure over the normalized terminal unit volume
        * xi = (V - residual_volume) / (total_lung_capacity - residual_volume), with the
        * pressure_offset looked up for @p global_element_id, which allows it to vary spatially.
@@ -91,72 +72,30 @@ namespace ReducedLung
       }
 
       /**
-       * The value a boundary condition prescribes in the state of @p assembly_context for the
+       * The value a boundary condition prescribes in the step of the last prepare_step() for the
        * entry attached to @p global_element_id. One overload per alternative of ValueModel.
        */
       [[nodiscard]] double prescribed_value(const TimeFunction& time_function,
-          const AssemblyContext& assembly_context, int /*global_element_id*/)
+          const BoundaryConditionContainer& boundary_conditions, int /*global_element_id*/)
       {
         FOUR_C_ASSERT(time_function.function != nullptr,
             "Implementation error: function {} of a boundary condition was not resolved.",
             time_function.function_id);
-        return time_function.function->evaluate(assembly_context.time);
+        return time_function.function->evaluate(boundary_conditions.time);
       }
 
       [[nodiscard]] double prescribed_value(const VolumeDependentPleuralPressure& pleural_pressure,
-          const AssemblyContext& assembly_context, int global_element_id)
+          const BoundaryConditionContainer& boundary_conditions, int global_element_id)
       {
         switch (pleural_pressure.coupling)
         {
           case VolumeDependentPleuralPressure::Coupling::Frozen:
-            // The context carries the volume of the last converged timestep, so the value stays
-            // constant over the Newton solve.
-            return evaluate_volume_dependent_pleural_pressure(
-                pleural_pressure, assembly_context.total_terminal_unit_volume, global_element_id);
+            // The volume is the one of the last converged timestep, so the value stays constant
+            // over the Newton solve.
+            return evaluate_volume_dependent_pleural_pressure(pleural_pressure,
+                boundary_conditions.total_terminal_unit_volume, global_element_id);
         }
         FOUR_C_THROW("Unknown coupling of volume-dependent pleural pressure.");
-      }
-
-      /**
-       * Bind a value model to the callable that assembles its residual. The concrete alternative
-       * is captured here, so the assembly loop never inspects the variant again. Each entry is
-       * evaluated separately by its own global_element_id, since the value model may vary
-       * spatially even within a single model.
-       */
-      [[nodiscard]] ResidualEvaluator make_residual_evaluator(const ValueModel& value_model)
-      {
-        return std::visit(
-            [](const auto& value) -> ResidualEvaluator
-            {
-              return [value](const BoundaryConditionModel& model, Core::LinAlg::Vector<double>& rhs,
-                         const Core::LinAlg::Vector<double>& dofs,
-                         const AssemblyContext& assembly_context)
-              {
-                apply_dirichlet_residual(model, rhs, dofs,
-                    [&](size_t i)
-                    {
-                      return prescribed_value(
-                          value, assembly_context, model.data.global_element_id[i]);
-                    });
-              };
-            },
-            value_model);
-      }
-
-      /**
-       * A value that does not depend on the solution contributes a single unit entry on the
-       * diagonal. Uses insert_my_values(), which needs an unfilled matrix.
-       */
-      void assemble_unit_diagonal_jacobian(const BoundaryConditionModel& model,
-          Core::LinAlg::SparseMatrix& sysmat, const Core::LinAlg::Vector<double>& /*dofs*/,
-          const AssemblyContext& /*assembly_context*/)
-      {
-        const double val = 1.0;
-        for (size_t i = 0; i < model.data.size(); ++i)
-        {
-          const int local_dof_id = model.data.local_dof_id[i];
-          sysmat.insert_my_values(model.data.local_equation_id[i], 1, &val, &local_dof_id);
-        }
       }
 
       /**
@@ -289,51 +228,20 @@ namespace ReducedLung
       }
     }  // namespace
 
-    void BoundaryConditionData::clear()
-    {
-      node_id.clear();
-      global_element_id.clear();
-      local_bc_id.clear();
-      local_equation_id.clear();
-      global_equation_id.clear();
-      global_dof_id.clear();
-      local_dof_id.clear();
-    }
-
-    void BoundaryConditionData::reserve(size_t count)
-    {
-      node_id.reserve(count);
-      global_element_id.reserve(count);
-      local_bc_id.reserve(count);
-      local_equation_id.reserve(count);
-      global_equation_id.reserve(count);
-      global_dof_id.reserve(count);
-      local_dof_id.reserve(count);
-    }
-
     void BoundaryConditionData::add_entry(
-        int node_id_value, int element_id_value, int local_bc_id_value, int global_dof_id_value)
+        int node_id_value, int element_id_value, int global_dof_id_value)
     {
       node_id.push_back(node_id_value);
       global_element_id.push_back(element_id_value);
-      local_bc_id.push_back(local_bc_id_value);
-      local_equation_id.push_back(0);
-      global_equation_id.push_back(0);
+      local_equation_id.push_back(-1);
+      global_equation_id.push_back(-1);
       global_dof_id.push_back(global_dof_id_value);
-      local_dof_id.push_back(0);
-    }
-
-    void BoundaryConditionModel::add_condition(
-        int node_id_value, int element_id_value, int local_bc_id_value, int global_dof_id_value)
-    {
-      data.add_entry(node_id_value, element_id_value, local_bc_id_value, global_dof_id_value);
+      local_dof_id.push_back(-1);
     }
 
     void create_boundary_conditions(const Core::FE::Discretization& discretization,
         const ReducedLungParameters& parameters, const std::map<int, std::vector<int>>& bc_nodes,
-        const std::map<int, std::vector<int>>& global_ele_ids_per_node,
-        const std::map<int, int>& global_dof_per_ele,
-        const std::map<int, int>& first_global_dof_of_ele,
+        const std::map<int, std::vector<AdjacentElement>>& adjacent_elements,
         const Core::Utils::FunctionManager& function_manager,
         BoundaryConditionContainer& boundary_conditions)
     {
@@ -358,120 +266,121 @@ namespace ReducedLung
         }
       }
 
-      std::map<int, size_t> model_indices;
-      std::map<std::pair<int, ConstrainedVariable>, int> bc_per_node_and_variable;
-      int local_bc_id = 0;
-
-      // Walk the constrained nodes grouped by the definition they refer to. Since a node carries
-      // exactly one `bc_id`, it can never appear in more than one group.
+      // The definitions every constrained node carries. A node from the mesh carries exactly one.
+      std::map<int, std::vector<int>> definitions_of_node;
       for (const auto& [bc_id, nodes] : bc_nodes)
       {
-        const auto& definition = definitions.at(bc_id);
-        const auto variable = definition.constrained_variable;
-
         for (const int node_id : nodes)
         {
-          auto node_it = global_ele_ids_per_node.find(node_id);
-          if (node_it == global_ele_ids_per_node.end())
+          if (node_id < 0 || node_id >= discretization.num_global_nodes())
           {
             FOUR_C_THROW(
                 "Node {} with boundary condition id {} is not part of the tree.", node_id, bc_id);
           }
-          const auto& adjacent_elements = node_it->second;
-          if (adjacent_elements.size() != 1u)
+          definitions_of_node[node_id].push_back(bc_id);
+        }
+      }
+
+      struct Entry
+      {
+        int bc_id;
+        int node_id;
+        int element_id;
+        int global_dof_id;
+      };
+      std::vector<Entry> entries;
+      std::map<std::pair<int, ConstrainedVariable>, int> bc_per_node_and_variable;
+      for (auto ele : discretization.my_row_element_range())
+      {
+        const auto nodes = ele.nodes();
+        for (const bool is_inlet : {true, false})
+        {
+          const int node_id = nodes[is_inlet ? 0 : 1].global_id();
+          const auto node_it = definitions_of_node.find(node_id);
+          if (node_it == definitions_of_node.end()) continue;
+
+          const auto& at_node = adjacent_elements.at(node_id);
+          if (at_node.size() != 1u)
           {
             FOUR_C_THROW(
                 "Node {} with boundary condition id {} must connect to exactly one element, but "
                 "connects to {} elements.",
-                node_id, bc_id, adjacent_elements.size());
+                node_id, node_it->second.front(), at_node.size());
           }
+          const ElementDofs& dofs = at_node.front().dofs;
 
-          const int element_id = adjacent_elements.front();
-          const int local_element_id = discretization.element_row_map()->lid(element_id);
-          if (local_element_id == -1)
+          for (const int bc_id : node_it->second)
           {
-            // Only own boundary conditions when the attached element is owned by this rank.
-            continue;
-          }
-          auto* ele = discretization.l_row_element(local_element_id);
-          const auto node_ids = ele->node_ids();
-          const bool is_inlet = node_ids[0] == node_id;
-          const bool is_outlet = node_ids[1] == node_id;
-          if (!is_inlet && !is_outlet)
-          {
-            FOUR_C_THROW(
-                "Node {} with boundary condition id {} is not attached to element {} as inlet or "
-                "outlet.",
-                node_id, bc_id, element_id);
-          }
+            const auto variable = definitions.at(bc_id).constrained_variable;
 
-          // Unreachable for a `bc_nodes` built from the mesh; guards callers that assemble it
-          // themselves.
-          const auto duplicate_key = std::make_pair(node_id, variable);
-          auto duplicate_it = bc_per_node_and_variable.find(duplicate_key);
-          if (duplicate_it != bc_per_node_and_variable.end())
-          {
-            FOUR_C_THROW(
-                "Multiple {} boundary conditions assigned to node {} (definitions {} and {}).",
-                constrained_variable_label(variable), node_id, duplicate_it->second, bc_id);
+            // Unreachable for a `bc_nodes` built from the mesh; guards callers that assemble it
+            // themselves.
+            const auto [duplicate_it, inserted] =
+                bc_per_node_and_variable.emplace(std::make_pair(node_id, variable), bc_id);
+            if (!inserted)
+            {
+              FOUR_C_THROW(
+                  "Multiple {} boundary conditions assigned to node {} (definitions {} and {}).",
+                  constrained_variable_label(variable), node_id, duplicate_it->second, bc_id);
+            }
+
+            const int global_dof_id = variable == ConstrainedVariable::Pressure
+                                          ? (is_inlet ? dofs.p_in() : dofs.p_out())
+                                          : (is_inlet ? dofs.q_in() : dofs.q_out());
+            entries.push_back({.bc_id = bc_id,
+                .node_id = node_id,
+                .element_id = ele.global_id(),
+                .global_dof_id = global_dof_id});
           }
-          bc_per_node_and_variable.emplace(duplicate_key, bc_id);
-
-          int dof_offset = 0;
-          switch (variable)
-          {
-            case ConstrainedVariable::Pressure:
-              // Pressure uses inlet/outlet pressure dofs on the attached element.
-              dof_offset = is_inlet ? 0 : 1;
-              break;
-            case ConstrainedVariable::Flow:
-              if (is_inlet)
-              {
-                // Inlet flow dof is stored at the fixed offset 2.
-                dof_offset = 2;
-              }
-              else
-              {
-                // Outlet flow dof is always the last dof of the element.
-                const auto dof_it = global_dof_per_ele.find(element_id);
-                FOUR_C_ASSERT_ALWAYS(dof_it != global_dof_per_ele.end(),
-                    "Missing dof count for element {}.", element_id + 1);
-                dof_offset = dof_it->second - 1;
-              }
-              break;
-          }
-
-          const auto first_dof_it = first_global_dof_of_ele.find(element_id);
-          FOUR_C_ASSERT_ALWAYS(first_dof_it != first_global_dof_of_ele.end(),
-              "Missing dof offset for element {}.", element_id + 1);
-          const int global_dof_id = first_dof_it->second + dof_offset;
-
-          auto model_it = model_indices.find(bc_id);
-          if (model_it == model_indices.end())
-          {
-            boundary_conditions.models.push_back(definition);
-            model_it = model_indices.emplace(bc_id, boundary_conditions.models.size() - 1).first;
-          }
-
-          auto& model = boundary_conditions.models[model_it->second];
-          model.add_condition(node_id, element_id, local_bc_id, global_dof_id);
-          local_bc_id++;
         }
+      }
+
+      // A constrained node that is part of the mesh but of no element gets no entry anywhere.
+      int n_constrained = 0;
+      for (const auto& nodes : bc_nodes | std::views::values)
+      {
+        n_constrained += static_cast<int>(nodes.size());
+      }
+      if (Core::Communication::sum_all(
+              static_cast<int>(entries.size()), discretization.get_comm()) != n_constrained)
+      {
+        FOUR_C_THROW("Some nodes with a boundary condition id are not part of any element.");
+      }
+
+      std::ranges::sort(entries, {},
+          [](const Entry& entry) { return std::make_pair(entry.bc_id, entry.node_id); });
+      for (const auto& entry : entries)
+      {
+        if (boundary_conditions.models.empty() ||
+            boundary_conditions.models.back().definition_id != entry.bc_id)
+        {
+          boundary_conditions.models.push_back(definitions.at(entry.bc_id));
+        }
+        boundary_conditions.models.back().data.add_entry(
+            entry.node_id, entry.element_id, entry.global_dof_id);
+      }
+    }
+
+    void append_global_dof_ids(
+        const BoundaryConditionContainer& boundary_conditions, std::vector<int>& dof_ids)
+    {
+      for (const auto& model : boundary_conditions.models)
+      {
+        dof_ids.insert(
+            dof_ids.end(), model.data.global_dof_id.begin(), model.data.global_dof_id.end());
       }
     }
 
     double prescribed_pressure(const BoundaryConditionContainer& boundary_conditions,
-        int definition_id, int global_element_id, double time)
+        int definition_id, int global_element_id)
     {
       const auto it = boundary_conditions.pressure_definitions.find(definition_id);
       FOUR_C_ASSERT_ALWAYS(it != boundary_conditions.pressure_definitions.end(),
           "Boundary condition definition {} is not a pressure or volume-dependent pleural "
           "pressure definition.",
           definition_id);
-      const AssemblyContext assembly_context{.time = time,
-          .total_terminal_unit_volume = boundary_conditions.total_terminal_unit_volume};
       return std::visit([&](const auto& value)
-          { return prescribed_value(value, assembly_context, global_element_id); }, it->second);
+          { return prescribed_value(value, boundary_conditions, global_element_id); }, it->second);
     }
 
     int count_boundary_conditions(const BoundaryConditionContainer& boundary_conditions)
@@ -521,66 +430,43 @@ namespace ReducedLung
       }
     }
 
-    void create_evaluators(BoundaryConditionContainer& boundary_conditions)
-    {
-      for (auto& model : boundary_conditions.models)
-      {
-        model.residual_evaluator = make_residual_evaluator(model.value_model);
-        // Every value model implemented so far prescribes a value that is constant over the
-        // Newton solve, so the equation stays a Dirichlet row inserted once. A value model that
-        // depends on the current iterate must instead assemble its own row and clear the flag.
-        model.jacobian_evaluator = assemble_unit_diagonal_jacobian;
-        model.has_constant_jacobian = true;
-      }
-    }
-
     void evaluate_residual(const BoundaryConditionContainer& boundary_conditions,
         Core::LinAlg::Vector<double>& rhs,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time)
+        const Core::LinAlg::Vector<double>& locally_relevant_dofs)
     {
-      const AssemblyContext assembly_context{.time = time,
-          .total_terminal_unit_volume = boundary_conditions.total_terminal_unit_volume};
-
+      auto residual_values = rhs.local_values_as_span();
+      const auto dof_values = locally_relevant_dofs.local_values_as_span();
       for (const auto& model : boundary_conditions.models)
       {
-        model.residual_evaluator(model, rhs, locally_relevant_dofs, assembly_context);
-      }
-    }
-
-    void evaluate_jacobian(const BoundaryConditionContainer& boundary_conditions,
-        Core::LinAlg::SparseMatrix& sysmat,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs, double time)
-    {
-      const AssemblyContext assembly_context{.time = time,
-          .total_terminal_unit_volume = boundary_conditions.total_terminal_unit_volume};
-
-      for (const auto& model : boundary_conditions.models)
-      {
-        // A constant row only needs to be inserted while the matrix graph is still being built.
-        if (model.has_constant_jacobian && sysmat.filled())
-        {
-          continue;
-        }
-        model.jacobian_evaluator(model, sysmat, locally_relevant_dofs, assembly_context);
+        const auto& data = model.data;
+        std::visit(
+            [&](const auto& value)
+            {
+              for (size_t i = 0; i < data.size(); ++i)
+              {
+                residual_values[static_cast<std::size_t>(data.local_equation_id[i])] =
+                    dof_values[data.local_dof_id[i]] -
+                    prescribed_value(value, boundary_conditions, data.global_element_id[i]);
+              }
+            },
+            model.value_model);
       }
     }
 
     void prepare_step(BoundaryConditionContainer& boundary_conditions,
-        const TerminalUnits::TerminalUnitContainer& terminal_units, MPI_Comm comm)
+        const TerminalUnits::TerminalUnitContainer& terminal_units, double time, MPI_Comm comm)
     {
-      if (!boundary_conditions.requires_total_terminal_unit_volume)
+      boundary_conditions.time = time;
+      if (boundary_conditions.requires_total_terminal_unit_volume)
       {
-        return;
+        boundary_conditions.total_terminal_unit_volume =
+            compute_total_terminal_unit_volume(terminal_units, comm);
       }
-
-      boundary_conditions.total_terminal_unit_volume =
-          compute_total_terminal_unit_volume(terminal_units, comm);
     }
 
-    void initialize_tree_linearization(
-        const BoundaryConditionContainer& boundary_conditions, TreeLinearSolver& target)
+    void initialize_linearization(
+        const BoundaryConditionContainer& boundary_conditions, LinearizationTarget& target)
     {
-      /* Boundary constraints contribute constant identity rows to the structured linearization. */
       for (const auto& model : boundary_conditions.models)
       {
         for (size_t i = 0; i < model.data.size(); ++i)

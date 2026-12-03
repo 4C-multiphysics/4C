@@ -28,6 +28,10 @@ namespace ReducedLung::Airways
    */
   struct LinearResistive
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType::Linear;
+
     //! Flow equations per airway element.
     static constexpr int n_state_equations = 1;
 
@@ -39,6 +43,10 @@ namespace ReducedLung::Airways
    */
   struct NonLinearResistive
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType::NonLinear;
+
     //! Flow equations per airway element.
     static constexpr int n_state_equations = 1;
 
@@ -59,39 +67,6 @@ namespace ReducedLung::Airways::FlowResistance
    * @brief Enum type used in reduced-lung input for airway flow-model selection.
    */
   using FlowModelType = ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType;
-
-  /**
-   * @brief Readable name for airway flow-model enum values.
-   */
-  inline const char* flow_model_name(const FlowModelType flow_model_type)
-  {
-    switch (flow_model_type)
-    {
-      case FlowModelType::Linear:
-        return "Linear";
-      case FlowModelType::NonLinear:
-        return "NonLinear";
-    }
-    FOUR_C_THROW("Unknown airway flow model type enum value.");
-  }
-
-  /**
-   * @brief Dispatch a flow-model enum value to its concrete C++ model type.
-   */
-  template <typename Callable>
-  void dispatch_flow_model_type(const FlowModelType flow_model_type, Callable&& callable)
-  {
-    switch (flow_model_type)
-    {
-      case FlowModelType::Linear:
-        std::forward<Callable>(callable).template operator()<LinearResistive>();
-        return;
-      case FlowModelType::NonLinear:
-        std::forward<Callable>(callable).template operator()<NonLinearResistive>();
-        return;
-    }
-    FOUR_C_THROW("Unknown airway flow model type enum value.");
-  }
 
   /*
    * The flow model provides the resistance R and the inertia I of an airway in the state @p state,

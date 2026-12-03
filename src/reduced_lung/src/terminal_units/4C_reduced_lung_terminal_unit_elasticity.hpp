@@ -27,6 +27,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct LinearElasticity
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::
+        ElasticityModelType::Linear;
+
     std::vector<double> elasticity_E;
     std::vector<double> elastic_pressure_p_el;
     std::vector<double> dp_el_dq;
@@ -38,6 +42,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct OgdenHyperelasticity
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType::Ogden;
+
     std::vector<double> bulk_modulus_kappa;
     std::vector<double> nonlinear_stiffening_beta;
     std::vector<double> elastic_pressure_p_el;
@@ -58,44 +66,6 @@ namespace ReducedLung::TerminalUnits::Elasticity
    */
   using ElasticityModelType =
       ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType;
-
-  /**
-   * @brief Human-readable name for elasticity enum values.
-   */
-  inline const char* elasticity_model_name(const ElasticityModelType elasticity_model_type)
-  {
-    switch (elasticity_model_type)
-    {
-      case ElasticityModelType::Linear:
-        return "Linear";
-      case ElasticityModelType::Ogden:
-        return "Ogden";
-    }
-    FOUR_C_THROW("Unknown elasticity model type enum value.");
-  }
-
-  /**
-   * @brief Dispatch an elasticity enum value to its concrete C++ model type.
-   *
-   * The callable must provide templated overloads via
-   * `callable.template operator()<LinearElasticity>()` and
-   * `callable.template operator()<OgdenHyperelasticity>()`.
-   */
-  template <typename Callable>
-  void dispatch_elasticity_model_type(
-      const ElasticityModelType elasticity_model_type, Callable&& callable)
-  {
-    switch (elasticity_model_type)
-    {
-      case ElasticityModelType::Linear:
-        std::forward<Callable>(callable).template operator()<LinearElasticity>();
-        return;
-      case ElasticityModelType::Ogden:
-        std::forward<Callable>(callable).template operator()<OgdenHyperelasticity>();
-        return;
-    }
-    FOUR_C_THROW("Unknown elasticity model type enum value.");
-  }
 
   /*
    * The elasticity model supplies the elastic pressure p_el(V, v0) and its partial derivatives to

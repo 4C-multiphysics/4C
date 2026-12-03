@@ -9,10 +9,8 @@
 
 #include "4C_reduced_lung_terminal_unit_rheology.hpp"
 
-#include "4C_reduced_lung_helpers.hpp"
-#include "4C_reduced_lung_tree_linear_solver.hpp"
+#include "4C_reduced_lung_output.hpp"
 
-#include <array>
 #include <span>
 #include <utility>
 
@@ -25,7 +23,7 @@ namespace ReducedLung::TerminalUnits::Rheology
     /**
      * Bind the coefficient slots of the block to @p target, once.
      */
-    void bind(AssemblyScratch& scratch, TreeLinearSolver& target, const TerminalUnitData& data)
+    void bind(AssemblyScratch& scratch, LinearizationTarget& target, const TerminalUnitData& data)
     {
       scratch.p1.bind(target, data.local_row_id, data.lid_p1);
       scratch.p2.bind(target, data.local_row_id, data.lid_p2);
@@ -89,106 +87,12 @@ namespace ReducedLung::TerminalUnits::Rheology
       }
     }
 
-    /**
-     * Assemble Kelvin-Voigt Jacobian entries for one model block.
-     */
-    void assemble_jacobian(Core::LinAlg::SparseMatrix& target,
-        const KelvinVoigt& kelvin_voigt_model, const TerminalUnitData& data,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-        const Elasticity::ElasticPressurePartialsView& elastic_pressure_partials, const double dt)
-    {
-      if (!target.filled())
-      {
-        for (size_t i = 0; i < data.number_of_elements(); i++)
-        {
-          const auto& context = data.reference_volume_context[i];
-          const double q = locally_relevant_dofs.local_values_as_span()[data.lid_q[i]];
-          const double alpha = (-elastic_pressure_partials.dp_el_dv0[i] +
-                                   kelvin_voigt_model.viscosity_eta[i] * q * context.inv_v0_eff *
-                                       context.inv_v0_eff) *
-                               context.dv0_dp;
-          std::array<int, 3> column_indices{data.lid_p1[i], data.lid_p2[i], data.lid_q[i]};
-          std::array<double, 3> values{1.0 + alpha, -1.0 - alpha,
-              -elastic_pressure_partials.dp_el_dq[i] -
-                  kelvin_voigt_model.viscosity_eta[i] * context.inv_v0_eff};
-          target.insert_my_values(data.local_row_id[i], 3, values.data(), column_indices.data());
-        }
-      }
-      else
-      {
-        for (size_t i = 0; i < data.number_of_elements(); i++)
-        {
-          const auto& context = data.reference_volume_context[i];
-          const double q = locally_relevant_dofs.local_values_as_span()[data.lid_q[i]];
-          const double alpha = (-elastic_pressure_partials.dp_el_dv0[i] +
-                                   kelvin_voigt_model.viscosity_eta[i] * q * context.inv_v0_eff *
-                                       context.inv_v0_eff) *
-                               context.dv0_dp;
-          const std::array<int, 3> column_indices{data.lid_p1[i], data.lid_p2[i], data.lid_q[i]};
-          const std::array<double, 3> values{1.0 + alpha, -1.0 - alpha,
-              -elastic_pressure_partials.dp_el_dq[i] -
-                  kelvin_voigt_model.viscosity_eta[i] * context.inv_v0_eff};
-          target.replace_my_values(data.local_row_id[i], 3, values.data(), column_indices.data());
-        }
-      }
-    }
-
-    /**
-     * Assemble Four-element-Maxwell Jacobian entries for one model block.
-     */
-    void assemble_jacobian(Core::LinAlg::SparseMatrix& target,
-        const FourElementMaxwell& four_element_maxwell_model, const TerminalUnitData& data,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-        const Elasticity::ElasticPressurePartialsView& elastic_pressure_partials, double dt)
-    {
-      const auto damping_factor = [&](const size_t i)
-      {
-        return four_element_maxwell_model.viscosity_eta[i] +
-               four_element_maxwell_model.elasticity_E_m[i] * dt *
-                   four_element_maxwell_model.viscosity_eta_m[i] /
-                   (four_element_maxwell_model.elasticity_E_m[i] * dt +
-                       four_element_maxwell_model.viscosity_eta_m[i]);
-      };
-      if (!target.filled())
-      {
-        for (size_t i = 0; i < data.number_of_elements(); i++)
-        {
-          const auto& context = data.reference_volume_context[i];
-          const double alpha =
-              (-elastic_pressure_partials.dp_el_dv0[i] +
-                  damping_factor(i) * locally_relevant_dofs.local_values_as_span()[data.lid_q[i]] *
-                      context.inv_v0_eff * context.inv_v0_eff) *
-              context.dv0_dp;
-          std::array<int, 3> column_indices{data.lid_p1[i], data.lid_p2[i], data.lid_q[i]};
-          std::array<double, 3> values{1.0 + alpha, -1.0 - alpha,
-              -elastic_pressure_partials.dp_el_dq[i] - damping_factor(i) * context.inv_v0_eff};
-          target.insert_my_values(data.local_row_id[i], 3, values.data(), column_indices.data());
-        }
-      }
-      else
-      {
-        for (size_t i = 0; i < data.number_of_elements(); i++)
-        {
-          const auto& context = data.reference_volume_context[i];
-          const double alpha =
-              (-elastic_pressure_partials.dp_el_dv0[i] +
-                  damping_factor(i) * locally_relevant_dofs.local_values_as_span()[data.lid_q[i]] *
-                      context.inv_v0_eff * context.inv_v0_eff) *
-              context.dv0_dp;
-          const std::array<int, 3> column_indices{data.lid_p1[i], data.lid_p2[i], data.lid_q[i]};
-          const std::array<double, 3> values{1.0 + alpha, -1.0 - alpha,
-              -elastic_pressure_partials.dp_el_dq[i] - damping_factor(i) * context.inv_v0_eff};
-          target.replace_my_values(data.local_row_id[i], 3, values.data(), column_indices.data());
-        }
-      }
-    }
-
-    void tree_linearization(TreeLinearSolver& target, AssemblyScratch& coefficients,
+    void evaluate_linearization(LinearizationTarget& target, AssemblyScratch& coefficients,
         const KelvinVoigt& kelvin_voigt_model, const TerminalUnitData& data,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs,
         const Elasticity::ElasticPressurePartialsView& elastic_pressure_partials, double /*dt*/)
     {
-      /* Static setup inserted the row pattern; recruitment can make every value state-dependent. */
+      // Recruitment can make every entry of the row state-dependent.
       const size_t element_count = data.number_of_elements();
       const auto& viscosity = kelvin_voigt_model.viscosity_eta;
       bind(coefficients, target, data);
@@ -206,12 +110,12 @@ namespace ReducedLung::TerminalUnits::Rheology
       }
     }
 
-    void tree_linearization(TreeLinearSolver& target, AssemblyScratch& coefficients,
+    void evaluate_linearization(LinearizationTarget& target, AssemblyScratch& coefficients,
         const FourElementMaxwell& four_element_maxwell_model, const TerminalUnitData& data,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs,
         const Elasticity::ElasticPressurePartialsView& elastic_pressure_partials, double dt)
     {
-      /* Static setup inserted the row pattern; recruitment can make every value state-dependent. */
+      // Recruitment can make every entry of the row state-dependent.
       const size_t element_count = data.number_of_elements();
       const auto& viscosity = four_element_maxwell_model.viscosity_eta;
       const auto& maxwell_elasticity = four_element_maxwell_model.elasticity_E_m;
@@ -309,19 +213,7 @@ namespace ReducedLung::TerminalUnits::Rheology
         rheological_model);
   }
 
-  void evaluate_jacobian(const RheologicalModel& rheological_model,
-      ElasticityModel& elasticity_model, const TerminalUnitData& data,
-      Core::LinAlg::SparseMatrix& jacobian,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
-  {
-    const auto partials = Elasticity::evaluate_elastic_pressure_partials(
-        elasticity_model, data, locally_relevant_dofs, dt);
-    std::visit([&](const auto& model)
-        { assemble_jacobian(jacobian, model, data, locally_relevant_dofs, partials, dt); },
-        rheological_model);
-  }
-
-  void initialize_tree_linearization(const TerminalUnitData& data, TreeLinearSolver& target)
+  void initialize_linearization(const TerminalUnitData& data, LinearizationTarget& target)
   {
     for (size_t i = 0; i < data.number_of_elements(); ++i)
     {
@@ -331,15 +223,18 @@ namespace ReducedLung::TerminalUnits::Rheology
     }
   }
 
-  void evaluate_tree_linearization(const RheologicalModel& rheological_model,
+  void evaluate_linearization(const RheologicalModel& rheological_model,
       ElasticityModel& elasticity_model, const TerminalUnitData& data, AssemblyScratch& scratch,
-      TreeLinearSolver& target, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      LinearizationTarget& target, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
       double dt)
   {
     const auto partials = Elasticity::evaluate_elastic_pressure_partials(
         elasticity_model, data, locally_relevant_dofs, dt);
-    std::visit([&](const auto& model)
-        { tree_linearization(target, scratch, model, data, locally_relevant_dofs, partials, dt); },
+    std::visit(
+        [&](const auto& model)
+        {
+          evaluate_linearization(target, scratch, model, data, locally_relevant_dofs, partials, dt);
+        },
         rheological_model);
   }
 

@@ -19,7 +19,9 @@
 #include "4C_linalg_vector.hpp"
 #include "4C_rebalance.hpp"
 #include "4C_reduced_lung_airways.hpp"
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_dof_layout.hpp"
+#include "4C_reduced_lung_mesh.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
 
 #include <mpi.h>
@@ -81,6 +83,54 @@ namespace ReducedLung::TestUtils
         {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 1.0, 0.0}, {2.0, -1.0, 0.0}};
     const std::vector<std::array<int, 2>> element_nodes{{0, 1}, {1, 2}, {1, 3}};
     return make_line2_discretization(name, node_coordinates, element_nodes);
+  }
+
+  /**
+   * The row map of a system made of only @p airways and @p terminal_units.
+   */
+  inline Core::LinAlg::Map make_row_map(const Airways::AirwayContainer& airways,
+      const TerminalUnits::TerminalUnitContainer& terminal_units)
+  {
+    EquationCounts counts;
+    for (const auto& model : airways.models)
+    {
+      counts.state +=
+          Airways::n_state_equations(model) * static_cast<int>(model.data.number_of_elements());
+    }
+    for (const auto& model : terminal_units.models)
+    {
+      counts.state += static_cast<int>(model.data.number_of_elements());
+    }
+    return create_row_map(MPI_COMM_WORLD, counts);
+  }
+
+  /**
+   * The column map of a system made of only @p airways and @p terminal_units.
+   */
+  inline Core::LinAlg::Map make_column_map(const Airways::AirwayContainer& airways,
+      const TerminalUnits::TerminalUnitContainer& terminal_units)
+  {
+    std::vector<int> dof_ids;
+    Airways::append_global_dof_ids(airways, dof_ids);
+    TerminalUnits::append_global_dof_ids(terminal_units, dof_ids);
+    return create_column_map(MPI_COMM_WORLD, std::move(dof_ids));
+  }
+
+  /**
+   * Assemble the rows of the block @p model into @p jac as NewtonSparse does: define the pattern,
+   * fill the matrix, and write the state-dependent entries at @p locally_relevant_dofs. The
+   * coefficient slots of the block are reset first, so a block can be assembled into several
+   * matrices one after the other.
+   */
+  template <typename Model>
+  void assemble_jacobian(Model& model, Core::LinAlg::SparseMatrix& jac,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    model.scratch = {};
+    SparseMatrixTarget target(jac);
+    initialize_linearization(model, target);
+    target.complete_pattern();
+    evaluate_linearization(model, target, locally_relevant_dofs, dt);
   }
 
   // Generalized helper to check a Jacobian column against a central finite-difference

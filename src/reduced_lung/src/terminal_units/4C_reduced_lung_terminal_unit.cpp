@@ -9,16 +9,48 @@
 
 #include "4C_reduced_lung_terminal_unit.hpp"
 
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_model_selection.hpp"
+#include "4C_reduced_lung_output.hpp"
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
 #include "4C_reduced_lung_terminal_unit_recruitment.hpp"
 #include "4C_reduced_lung_terminal_unit_rheology.hpp"
-#include "4C_reduced_lung_tree_linear_solver.hpp"
 
 FOUR_C_NAMESPACE_OPEN
 
 namespace ReducedLung::TerminalUnits
 {
+  void add_terminal_unit(TerminalUnitContainer& terminal_units, int global_element_id,
+      int local_element_id,
+      ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::RheologicalModelType
+          rheological_type,
+      ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType
+          elasticity_type,
+      ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::PressureLawType
+          recruitment_type)
+  {
+    RheologicalModel rheological_model = make_model<RheologicalModel>(rheological_type);
+    ElasticityModel elasticity_model = make_model<ElasticityModel>(elasticity_type);
+    RecruitmentModel recruitment_model = make_model<RecruitmentModel>(recruitment_type);
+    auto block = std::ranges::find_if(terminal_units.models,
+        [&](const TerminalUnitModel& model)
+        {
+          return model.rheological_model.index() == rheological_model.index() &&
+                 model.elasticity_model.index() == elasticity_model.index() &&
+                 model.recruitment_model.index() == recruitment_model.index();
+        });
+    if (block == terminal_units.models.end())
+    {
+      auto& new_block = terminal_units.models.emplace_back();
+      new_block.rheological_model = std::move(rheological_model);
+      new_block.elasticity_model = std::move(elasticity_model);
+      new_block.recruitment_model = std::move(recruitment_model);
+      block = std::prev(terminal_units.models.end());
+    }
+
+    block->data.global_element_id.push_back(global_element_id);
+    block->data.local_element_id.push_back(local_element_id);
+  }
+
   void initialize_models(TerminalUnitContainer& terminal_units,
       const ReducedLungParameters::LungTree::TerminalUnits& parameters)
   {
@@ -51,11 +83,16 @@ namespace ReducedLung::TerminalUnits
         residual, locally_relevant_dofs, dt);
   }
 
-  void evaluate_jacobian(TerminalUnitModel& model, Core::LinAlg::SparseMatrix& jacobian,
+  void initialize_linearization(const TerminalUnitModel& model, LinearizationTarget& target)
+  {
+    Rheology::initialize_linearization(model.data, target);
+  }
+
+  void evaluate_linearization(TerminalUnitModel& model, LinearizationTarget& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
-    Rheology::evaluate_jacobian(model.rheological_model, model.elasticity_model, model.data,
-        jacobian, locally_relevant_dofs, dt);
+    Rheology::evaluate_linearization(model.rheological_model, model.elasticity_model, model.data,
+        model.scratch, target, locally_relevant_dofs, dt);
   }
 
   void update_internal_state(TerminalUnitModel& model,
@@ -113,32 +150,18 @@ namespace ReducedLung::TerminalUnits
     }
   }
 
-  void evaluate_jacobian(TerminalUnitContainer& terminal_units,
-      Core::LinAlg::SparseMatrix& jacobian,
+  void initialize_linearization(
+      const TerminalUnitContainer& terminal_units, LinearizationTarget& target)
+  {
+    for (const auto& model : terminal_units.models) initialize_linearization(model, target);
+  }
+
+  void evaluate_linearization(TerminalUnitContainer& terminal_units, LinearizationTarget& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
   {
     for (auto& model : terminal_units.models)
     {
-      evaluate_jacobian(model, jacobian, locally_relevant_dofs, dt);
-    }
-  }
-
-  void initialize_tree_linearization(
-      const TerminalUnitContainer& terminal_units, TreeLinearSolver& target)
-  {
-    for (const auto& model : terminal_units.models)
-    {
-      Rheology::initialize_tree_linearization(model.data, target);
-    }
-  }
-
-  void evaluate_tree_linearization(TerminalUnitContainer& terminal_units, TreeLinearSolver& target,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
-  {
-    for (auto& model : terminal_units.models)
-    {
-      Rheology::evaluate_tree_linearization(model.rheological_model, model.elasticity_model,
-          model.data, model.scratch, target, locally_relevant_dofs, dt);
+      evaluate_linearization(model, target, locally_relevant_dofs, dt);
     }
   }
 
@@ -152,6 +175,34 @@ namespace ReducedLung::TerminalUnits
       {
         model.data.local_row_id.push_back(n_local_equations);
         n_local_equations++;
+      }
+    }
+  }
+
+  void assign_global_dof_ids(
+      TerminalUnitContainer& terminal_units, const std::map<int, ElementDofs>& element_dofs)
+  {
+    for (auto& model : terminal_units.models)
+    {
+      auto& data = model.data;
+      for (const int element_id : data.global_element_id)
+      {
+        const ElementDofs& dofs = element_dofs.at(element_id);
+        data.gid_p1.push_back(dofs.p_in());
+        data.gid_p2.push_back(dofs.p_out());
+        data.gid_q.push_back(dofs.q_in());
+      }
+    }
+  }
+
+  void append_global_dof_ids(const TerminalUnitContainer& terminal_units, std::vector<int>& dof_ids)
+  {
+    for (const auto& model : terminal_units.models)
+    {
+      const auto& data = model.data;
+      for (const auto* ids : {&data.gid_p1, &data.gid_p2, &data.gid_q})
+      {
+        dof_ids.insert(dof_ids.end(), ids->begin(), ids->end());
       }
     }
   }

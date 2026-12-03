@@ -9,7 +9,7 @@
 
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
 
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_output.hpp"
 
 #include <cmath>
 

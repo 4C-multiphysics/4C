@@ -31,7 +31,6 @@ namespace ReducedLung
     struct ElementModelMetadata
     {
       int first_local_equation_id = -1;
-      int first_global_equation_id = -1;
       int num_equations = 0;
       std::vector<int> global_dof_ids;
       std::vector<int> local_dof_ids;
@@ -54,27 +53,25 @@ namespace ReducedLung
      */
     void insert_element_model_metadata(std::map<int, ElementModelMetadata>& model_metadata,
         int global_element_id, int first_local_equation_id, int num_equations,
-        const std::vector<int>& global_dof_ids, const std::vector<int>& local_dof_ids,
-        const Core::LinAlg::Map& row_map)
+        const std::vector<int>& global_dof_ids, const std::vector<int>& local_dof_ids)
     {
       FOUR_C_ASSERT_ALWAYS(first_local_equation_id >= 0,
-          "Missing local state-equation id for reduced-lung element {}.", global_element_id + 1);
+          "Missing local state-equation id for reduced-lung element {}.", global_element_id);
       FOUR_C_ASSERT_ALWAYS(global_dof_ids.size() == local_dof_ids.size(),
-          "Reduced-lung element {} has {} global dofs but {} local dofs.", global_element_id + 1,
+          "Reduced-lung element {} has {} global dofs but {} local dofs.", global_element_id,
           global_dof_ids.size(), local_dof_ids.size());
       FOUR_C_ASSERT_ALWAYS(global_dof_ids.size() >= 3,
-          "Reduced-lung element {} has unsupported dof count {}.", global_element_id + 1,
+          "Reduced-lung element {} has unsupported dof count {}.", global_element_id,
           global_dof_ids.size());
       const ElementModelMetadata metadata{
           .first_local_equation_id = first_local_equation_id,
-          .first_global_equation_id = row_map.gid(first_local_equation_id),
           .num_equations = num_equations,
           .global_dof_ids = global_dof_ids,
           .local_dof_ids = local_dof_ids,
       };
       const auto insert_result = model_metadata.emplace(global_element_id, metadata);
       FOUR_C_ASSERT_ALWAYS(insert_result.second,
-          "Duplicate reduced-lung model data for element {}.", global_element_id + 1);
+          "Duplicate reduced-lung model data for element {}.", global_element_id);
     }
 
     /**
@@ -82,8 +79,7 @@ namespace ReducedLung
      */
     std::map<int, ElementModelMetadata> collect_element_model_metadata(
         const Airways::AirwayContainer& airways,
-        const TerminalUnits::TerminalUnitContainer& terminal_units,
-        const Core::LinAlg::Map& row_map)
+        const TerminalUnits::TerminalUnitContainer& terminal_units)
     {
       std::map<int, ElementModelMetadata> model_metadata;
 
@@ -93,16 +89,17 @@ namespace ReducedLung
         for (std::size_t i = 0; i < data.global_element_id.size(); ++i)
         {
           FOUR_C_ASSERT_ALWAYS(i < data.local_row_id.size(),
-              "Missing airway local row id for element {}.", data.global_element_id[i] + 1);
+              "Missing airway local row id for element {}.", data.global_element_id[i]);
           std::vector<int> global_dof_ids{data.gid_p1[i], data.gid_p2[i], data.gid_q1[i]};
           std::vector<int> local_dof_ids{data.lid_p1[i], data.lid_p2[i], data.lid_q1[i]};
-          if (data.n_state_equations == 2)
+          if (!data.gid_q2.empty())
           {
             global_dof_ids.push_back(data.gid_q2[i]);
             local_dof_ids.push_back(data.lid_q2[i]);
           }
           insert_element_model_metadata(model_metadata, data.global_element_id[i],
-              data.local_row_id[i], data.n_state_equations, global_dof_ids, local_dof_ids, row_map);
+              data.local_row_id[i], Airways::n_state_equations(model), global_dof_ids,
+              local_dof_ids);
         }
       }
 
@@ -112,11 +109,11 @@ namespace ReducedLung
         for (std::size_t i = 0; i < data.global_element_id.size(); ++i)
         {
           FOUR_C_ASSERT_ALWAYS(i < data.local_row_id.size(),
-              "Missing terminal-unit local row id for element {}.", data.global_element_id[i] + 1);
+              "Missing terminal-unit local row id for element {}.", data.global_element_id[i]);
           const std::vector<int> global_dof_ids{data.gid_p1[i], data.gid_p2[i], data.gid_q[i]};
           const std::vector<int> local_dof_ids{data.lid_p1[i], data.lid_p2[i], data.lid_q[i]};
           insert_element_model_metadata(model_metadata, data.global_element_id[i],
-              data.local_row_id[i], 1, global_dof_ids, local_dof_ids, row_map);
+              data.local_row_id[i], 1, global_dof_ids, local_dof_ids);
         }
       }
 
@@ -125,10 +122,10 @@ namespace ReducedLung
 
     int element_index(const ReducedLungTreeMetadata& metadata, int global_element_id)
     {
-      const auto it = metadata.element_index_by_global_id.find(global_element_id);
-      FOUR_C_ASSERT_ALWAYS(it != metadata.element_index_by_global_id.end(),
-          "Reduced-lung tree metadata references unknown element {}.", global_element_id + 1);
-      return it->second;
+      FOUR_C_ASSERT_ALWAYS(
+          global_element_id >= 0 && global_element_id < static_cast<int>(metadata.elements.size()),
+          "Reduced-lung tree metadata references unknown element {}.", global_element_id);
+      return global_element_id;
     }
 
     /**
@@ -204,15 +201,15 @@ namespace ReducedLung
     {
       auto& parent = metadata.elements[static_cast<std::size_t>(parent_index)];
       FOUR_C_ASSERT_ALWAYS(parent.child_count < 2,
-          "Reduced-lung tree element {} has unsupported branch degree {}.", parent_global_id + 1,
+          "Reduced-lung tree element {} has unsupported branch degree {}.", parent_global_id,
           parent.child_count + 1);
       for (int i = 0; i < parent.child_count; ++i)
       {
         FOUR_C_ASSERT_ALWAYS(
             parent.child_element_indices[static_cast<std::size_t>(i)] != child_index,
             "Duplicate junction child metadata for parent element {} and child element {}.",
-            parent_global_id + 1,
-            metadata.elements[static_cast<std::size_t>(child_index)].global_element_id + 1);
+            parent_global_id,
+            metadata.elements[static_cast<std::size_t>(child_index)].global_element_id);
       }
 
       parent.child_element_indices[static_cast<std::size_t>(parent.child_count)] = child_index;
@@ -221,7 +218,7 @@ namespace ReducedLung
       auto& child = metadata.elements[static_cast<std::size_t>(child_index)];
       FOUR_C_ASSERT_ALWAYS(child.parent_element_index == -1,
           "Reduced-lung tree element {} has more than one parent element.",
-          child.global_element_id + 1);
+          child.global_element_id);
       child.parent_element_index = parent_index;
     }
 
@@ -251,7 +248,7 @@ namespace ReducedLung
       {
         FOUR_C_ASSERT_ALWAYS(element.kind != TreeElementKind::TerminalUnit || element.is_leaf(),
             "Terminal-unit element {} has child elements, which is unsupported for tree metadata.",
-            element.global_element_id + 1);
+            element.global_element_id);
       }
 
       validate_connected_from_root(metadata);
@@ -283,16 +280,6 @@ namespace ReducedLung
       std::reverse(metadata.bottom_up_layers.begin(), metadata.bottom_up_layers.end());
     }
 
-    std::vector<int> copy_dof_ids(const std::array<int, 4>& dof_ids)
-    {
-      return std::vector<int>(dof_ids.begin(), dof_ids.end());
-    }
-
-    std::vector<int> copy_dof_ids(const std::array<int, 6>& dof_ids)
-    {
-      return std::vector<int>(dof_ids.begin(), dof_ids.end());
-    }
-
     /**
      * Copy one-child junction equation metadata from existing connection data.
      */
@@ -313,17 +300,15 @@ namespace ReducedLung
         junction.parent_element_index = parent_index;
         junction.child_element_indices[0] = child_index;
         junction.child_count = 1;
-        junction.first_global_equation_id = connections.first_global_equation_id[i];
         junction.first_local_equation_id = connections.first_local_equation_id[i];
         junction.num_equations = 2;
-        junction.global_dof_ids = copy_dof_ids(connections.global_dof_ids[i]);
-        junction.local_dof_ids = copy_dof_ids(connections.local_dof_ids[i]);
+        metadata.junction_of_element[parent_index] = static_cast<int>(metadata.junctions.size());
         metadata.junctions.push_back(junction);
 
         const auto insert_result =
             junction_kind.emplace(parent_index, TreeJunctionKind::Connection);
         FOUR_C_ASSERT_ALWAYS(insert_result.second,
-            "Duplicate junction metadata for parent element {}.", parent_global_id + 1);
+            "Duplicate junction metadata for parent element {}.", parent_global_id);
       }
     }
 
@@ -351,17 +336,15 @@ namespace ReducedLung
         junction.child_element_indices[0] = child_1_index;
         junction.child_element_indices[1] = child_2_index;
         junction.child_count = 2;
-        junction.first_global_equation_id = bifurcations.first_global_equation_id[i];
         junction.first_local_equation_id = bifurcations.first_local_equation_id[i];
         junction.num_equations = 3;
-        junction.global_dof_ids = copy_dof_ids(bifurcations.global_dof_ids[i]);
-        junction.local_dof_ids = copy_dof_ids(bifurcations.local_dof_ids[i]);
+        metadata.junction_of_element[parent_index] = static_cast<int>(metadata.junctions.size());
         metadata.junctions.push_back(junction);
 
         const auto insert_result =
             junction_kind.emplace(parent_index, TreeJunctionKind::Bifurcation);
         FOUR_C_ASSERT_ALWAYS(insert_result.second,
-            "Duplicate junction metadata for parent element {}.", parent_global_id + 1);
+            "Duplicate junction metadata for parent element {}.", parent_global_id);
       }
     }
 
@@ -381,19 +364,19 @@ namespace ReducedLung
 
         const auto junction_it = junction_kind.find(static_cast<int>(i));
         FOUR_C_ASSERT_ALWAYS(junction_it != junction_kind.end(),
-            "Missing junction metadata for parent element {}.", element.global_element_id + 1);
+            "Missing junction metadata for parent element {}.", element.global_element_id);
 
         if (element.child_count == 1)
         {
           FOUR_C_ASSERT_ALWAYS(junction_it->second == TreeJunctionKind::Connection,
               "Parent element {} has one child but is not represented by a connection.",
-              element.global_element_id + 1);
+              element.global_element_id);
         }
         else if (element.child_count == 2)
         {
           FOUR_C_ASSERT_ALWAYS(junction_it->second == TreeJunctionKind::Bifurcation,
               "Parent element {} has two children but is not represented by a bifurcation.",
-              element.global_element_id + 1);
+              element.global_element_id);
         }
       }
     }
@@ -425,8 +408,8 @@ namespace ReducedLung
       {
         return TreeBoundarySide::Outlet;
       }
-      FOUR_C_THROW("Boundary condition node {} is not attached to element {}.", node_id + 1,
-          element.global_element_id + 1);
+      FOUR_C_THROW("Boundary condition node {} is not attached to element {}.", node_id,
+          element.global_element_id);
     }
 
     /**
@@ -450,8 +433,6 @@ namespace ReducedLung
               .node_id = data.node_id[i],
               .element_index = element_index_value,
               .local_equation_id = data.local_equation_id[i],
-              .global_equation_id = data.global_equation_id[i],
-              .global_dof_id = data.global_dof_id[i],
               .local_dof_id = data.local_dof_id[i],
           });
         }
@@ -459,86 +440,50 @@ namespace ReducedLung
     }
 
     /**
-     * Count boundary conditions attached to one element side.
+     * Validate that the root inlet and all leaf outlets close the tree system, and index their
+     * boundary conditions.
      */
-    int count_boundaries_on_element_side(
-        const ReducedLungTreeMetadata& metadata, int element_index_value, TreeBoundarySide side)
+    void index_boundary_closure(ReducedLungTreeMetadata& metadata)
     {
-      return static_cast<int>(
-          std::count_if(metadata.boundary_conditions.begin(), metadata.boundary_conditions.end(),
-              [element_index_value, side](const TreeBoundaryConditionMetadata& boundary)
-              { return boundary.element_index == element_index_value && boundary.side == side; }));
-    }
+      std::vector<int> inlet_count(metadata.elements.size(), 0);
+      std::vector<int> outlet_count(metadata.elements.size(), 0);
+      metadata.outlet_boundary_of_element.assign(metadata.elements.size(), -1);
+      for (std::size_t b = 0; b < metadata.boundary_conditions.size(); ++b)
+      {
+        const auto& boundary = metadata.boundary_conditions[b];
+        const auto element = static_cast<std::size_t>(boundary.element_index);
+        if (boundary.side == TreeBoundarySide::Inlet)
+        {
+          ++inlet_count[element];
+          if (boundary.element_index == metadata.root_element_index)
+          {
+            metadata.root_inlet_boundary = static_cast<int>(b);
+          }
+        }
+        else
+        {
+          ++outlet_count[element];
+          metadata.outlet_boundary_of_element[element] = static_cast<int>(b);
+        }
+      }
 
-    /**
-     * Validate that the root inlet and all leaf outlets close the tree system.
-     */
-    void validate_boundary_closure(const ReducedLungTreeMetadata& metadata)
-    {
-      const int root_inlet_boundary_count = count_boundaries_on_element_side(
-          metadata, metadata.root_element_index, TreeBoundarySide::Inlet);
-      FOUR_C_ASSERT_ALWAYS(root_inlet_boundary_count == 1,
+      const auto root = static_cast<std::size_t>(metadata.root_element_index);
+      FOUR_C_ASSERT_ALWAYS(inlet_count[root] == 1,
           "Reduced-lung tree root inlet node {} must have exactly one boundary condition, found "
           "{}.",
-          metadata.root_node_id + 1, root_inlet_boundary_count);
+          metadata.root_node_id, inlet_count[root]);
 
       for (std::size_t i = 0; i < metadata.elements.size(); ++i)
       {
         const auto& element = metadata.elements[i];
-        if (!element.is_leaf())
-        {
-          continue;
-        }
-
-        const int outlet_boundary_count = count_boundaries_on_element_side(
-            metadata, static_cast<int>(i), TreeBoundarySide::Outlet);
-        FOUR_C_ASSERT_ALWAYS(outlet_boundary_count == 1,
+        if (!element.is_leaf()) continue;
+        FOUR_C_ASSERT_ALWAYS(outlet_count[i] == 1,
             "Reduced-lung tree leaf element {} outlet node {} must have exactly one boundary "
             "condition, found {}.",
-            element.global_element_id + 1, element.outlet_node_id + 1, outlet_boundary_count);
+            element.global_element_id, element.outlet_node_id, outlet_count[i]);
       }
     }
   }  // namespace
-
-  const TreeJunctionMetadata& tree_junction_for_parent(
-      const ReducedLungTreeMetadata& metadata, int parent_element_index)
-  {
-    const auto it = std::ranges::find_if(metadata.junctions,
-        [parent_element_index](const TreeJunctionMetadata& junction)
-        { return junction.parent_element_index == parent_element_index; });
-    FOUR_C_ASSERT(it != metadata.junctions.end(),
-        "Reduced-lung tree metadata has no junction for parent element index {}.",
-        parent_element_index);
-    return *it;
-  }
-
-  const TreeBoundaryConditionMetadata& tree_outlet_boundary_for_element(
-      const ReducedLungTreeMetadata& metadata, int element_index)
-  {
-    const auto it = std::ranges::find_if(metadata.boundary_conditions,
-        [element_index](const TreeBoundaryConditionMetadata& boundary)
-        {
-          return boundary.element_index == element_index &&
-                 boundary.side == TreeBoundarySide::Outlet;
-        });
-    FOUR_C_ASSERT(it != metadata.boundary_conditions.end(),
-        "Reduced-lung tree metadata has no outlet boundary for element index {}.", element_index);
-    return *it;
-  }
-
-  const TreeBoundaryConditionMetadata& tree_root_inlet_boundary(
-      const ReducedLungTreeMetadata& metadata)
-  {
-    const auto it = std::ranges::find_if(metadata.boundary_conditions,
-        [&metadata](const TreeBoundaryConditionMetadata& boundary)
-        {
-          return boundary.element_index == metadata.root_element_index &&
-                 boundary.side == TreeBoundarySide::Inlet;
-        });
-    FOUR_C_ASSERT(it != metadata.boundary_conditions.end(),
-        "Reduced-lung tree metadata has no root inlet boundary.");
-    return *it;
-  }
 
   /**
    * Build topology, equation, dof, junction, boundary, and traversal metadata for NewtonTree.
@@ -557,25 +502,24 @@ namespace ReducedLung
         context.element_types.size(), num_elements);
 
     const auto model_metadata =
-        collect_element_model_metadata(context.airways, context.terminal_units, context.row_map);
+        collect_element_model_metadata(context.airways, context.terminal_units);
 
     metadata.elements.reserve(static_cast<std::size_t>(num_elements));
     for (int global_element_id = 0; global_element_id < num_elements; ++global_element_id)
     {
       const auto* discretization_element = context.discretization.g_element(global_element_id);
       FOUR_C_ASSERT_ALWAYS(discretization_element != nullptr,
-          "Reduced-lung discretization is missing global element {}.", global_element_id + 1);
+          "Reduced-lung discretization is missing global element {}.", global_element_id);
       const auto topology_nodes = discretization_element->node_ids();
       FOUR_C_ASSERT_ALWAYS(discretization_element->num_node() == 2,
-          "Reduced-lung element {} must have 2 nodes, got {}.", global_element_id + 1,
+          "Reduced-lung element {} must have 2 nodes, got {}.", global_element_id,
           discretization_element->num_node());
       FOUR_C_ASSERT_ALWAYS(topology_nodes[0] != topology_nodes[1],
-          "Reduced-lung element {} uses identical inlet and outlet node ids.",
-          global_element_id + 1);
+          "Reduced-lung element {} uses identical inlet and outlet node ids.", global_element_id);
 
       const auto model_metadata_it = model_metadata.find(global_element_id);
       FOUR_C_ASSERT_ALWAYS(model_metadata_it != model_metadata.end(),
-          "Missing model equation metadata for reduced-lung element {}.", global_element_id + 1);
+          "Missing model equation metadata for reduced-lung element {}.", global_element_id);
       const auto& element_model_metadata = model_metadata_it->second;
 
       TreeElementMetadata element{
@@ -586,33 +530,18 @@ namespace ReducedLung
           .parent_element_index = -1,
           .child_element_indices = {-1, -1},
           .child_count = 0,
-          .first_global_dof = element_model_metadata.global_dof_ids.front(),
           .num_dofs = static_cast<int>(element_model_metadata.global_dof_ids.size()),
           .global_dof_ids = element_model_metadata.global_dof_ids,
           .local_dof_ids = element_model_metadata.local_dof_ids,
           .first_local_state_equation_id = element_model_metadata.first_local_equation_id,
-          .first_global_state_equation_id = element_model_metadata.first_global_equation_id,
           .num_state_equations = element_model_metadata.num_equations,
       };
-
-      if (element.kind == TreeElementKind::Airway)
-      {
-        metadata.airway_element_indices.push_back(static_cast<int>(metadata.elements.size()));
-      }
-      else if (element.kind == TreeElementKind::TerminalUnit)
-      {
-        metadata.terminal_unit_element_indices.push_back(
-            static_cast<int>(metadata.elements.size()));
-      }
-
-      metadata.element_index_by_global_id.emplace(
-          global_element_id, static_cast<int>(metadata.elements.size()));
       metadata.elements.push_back(std::move(element));
     }
+    metadata.junction_of_element.assign(metadata.elements.size(), -1);
 
     metadata.num_global_dofs = context.locally_relevant_dof_map.num_global_elements();
     metadata.num_global_equations = context.row_map.num_global_elements();
-    metadata.num_locally_relevant_dofs = context.locally_relevant_dof_map.num_my_elements();
     FOUR_C_ASSERT_ALWAYS(metadata.num_global_equations == metadata.num_global_dofs,
         "Reduced-lung tree metadata requires a square Newton system, got {} equation rows and {} "
         "dofs.",
@@ -620,7 +549,7 @@ namespace ReducedLung
 
     build_junction_topology_and_metadata(metadata, context.connections, context.bifurcations);
     build_boundary_condition_metadata(metadata, context.boundary_conditions);
-    validate_boundary_closure(metadata);
+    index_boundary_closure(metadata);
     build_layers(metadata);
 
     return metadata;

@@ -8,11 +8,10 @@
 #include "4C_reduced_lung_junctions.hpp"
 
 #include "4C_fem_discretization.hpp"
-#include "4C_fem_general_node.hpp"
+#include "4C_fem_general_element.hpp"
 #include "4C_linalg_map.hpp"
-#include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
-#include "4C_reduced_lung_tree_linear_solver.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 #include "4C_utils_exceptions.hpp"
 
 #include <array>
@@ -23,189 +22,113 @@ namespace ReducedLung
 {
   namespace Junctions
   {
-    namespace
-    {
-      void validate_connection_candidate(const ConnectionData& connections,
-          const BifurcationData& bifurcations, const std::array<int, 2>& global_ele_ids)
-      {
-        for (size_t i = 0; i < connections.size(); ++i)
-        {
-          FOUR_C_ASSERT_ALWAYS((connections.global_parent_element_id[i] != global_ele_ids[1] ||
-                                   connections.global_child_element_id[i] != global_ele_ids[0]),
-              "Connection instantiated twice! Check node ordering in input file.");
-          FOUR_C_ASSERT_ALWAYS(connections.global_parent_element_id[i] != global_ele_ids[0],
-              "Second connection entity at parent element! Check input file.");
-        }
-        for (size_t i = 0; i < bifurcations.size(); ++i)
-        {
-          FOUR_C_ASSERT_ALWAYS(
-              (((bifurcations.global_parent_element_id[i] != global_ele_ids[1]) ||
-                   (bifurcations.global_child_1_element_id[i] != global_ele_ids[0] &&
-                       bifurcations.global_child_2_element_id[i] != global_ele_ids[0])) &&
-                  (bifurcations.global_parent_element_id[i] != global_ele_ids[0])),
-              "Bifurcation and connection instantiated at the same node! Check input file.");
-        }
-      }
-
-      void validate_bifurcation_candidate(const ConnectionData& connections,
-          const BifurcationData& bifurcations, const std::array<int, 3>& global_ele_ids)
-      {
-        for (size_t i = 0; i < bifurcations.size(); ++i)
-        {
-          FOUR_C_ASSERT_ALWAYS(
-              ((bifurcations.global_parent_element_id[i] != global_ele_ids[1] &&
-                   bifurcations.global_parent_element_id[i] != global_ele_ids[2]) ||
-                  (bifurcations.global_child_1_element_id[i] != global_ele_ids[0] &&
-                      bifurcations.global_child_2_element_id[i] != global_ele_ids[0])),
-              "Bifurcation instantiated twice! Check node ordering in input file.");
-          FOUR_C_ASSERT_ALWAYS(bifurcations.global_parent_element_id[i] != global_ele_ids[0],
-              "Second bifurcation entity at parent element! Check input file.");
-        }
-        for (size_t i = 0; i < connections.size(); ++i)
-        {
-          FOUR_C_ASSERT_ALWAYS(((connections.global_parent_element_id[i] != global_ele_ids[1] ||
-                                    connections.global_child_element_id[i] != global_ele_ids[0]) &&
-                                   connections.global_parent_element_id[i] != global_ele_ids[0]),
-              "Connection and bifurcation instantiated at the same node! Check input file.");
-        }
-      }
-    }  // namespace
-
     void ConnectionData::clear()
     {
       first_global_equation_id.clear();
       first_local_equation_id.clear();
-      local_connection_id.clear();
       global_parent_element_id.clear();
       global_child_element_id.clear();
       global_dof_ids.clear();
       local_dof_ids.clear();
-      first_row.clear();
-    }
-
-    void ConnectionData::reserve(size_t count)
-    {
-      first_global_equation_id.reserve(count);
-      first_local_equation_id.reserve(count);
-      local_connection_id.reserve(count);
-      global_parent_element_id.reserve(count);
-      global_child_element_id.reserve(count);
-      global_dof_ids.reserve(count);
-      local_dof_ids.reserve(count);
-      first_row.reserve(count);
     }
 
     void ConnectionData::add_connection(
-        int local_id, int global_parent_id, int global_child_id, const std::array<int, 4>& dof_ids)
+        int global_parent_id, int global_child_id, const std::array<int, 4>& dof_ids)
     {
-      first_global_equation_id.push_back(0);
-      first_local_equation_id.push_back(0);
-      local_connection_id.push_back(local_id);
+      first_global_equation_id.push_back(-1);
+      first_local_equation_id.push_back(-1);
       global_parent_element_id.push_back(global_parent_id);
       global_child_element_id.push_back(global_child_id);
       global_dof_ids.push_back(dof_ids);
-      local_dof_ids.push_back(std::array<int, 4>{});
-      first_row.push_back(0);
+      local_dof_ids.push_back({-1, -1, -1, -1});
     }
 
     void BifurcationData::clear()
     {
       first_global_equation_id.clear();
       first_local_equation_id.clear();
-      local_bifurcation_id.clear();
       global_parent_element_id.clear();
       global_child_1_element_id.clear();
       global_child_2_element_id.clear();
       global_dof_ids.clear();
       local_dof_ids.clear();
-      first_row.clear();
     }
 
-    void BifurcationData::reserve(size_t count)
-    {
-      first_global_equation_id.reserve(count);
-      first_local_equation_id.reserve(count);
-      local_bifurcation_id.reserve(count);
-      global_parent_element_id.reserve(count);
-      global_child_1_element_id.reserve(count);
-      global_child_2_element_id.reserve(count);
-      global_dof_ids.reserve(count);
-      local_dof_ids.reserve(count);
-      first_row.reserve(count);
-    }
-
-    void BifurcationData::add_bifurcation(int local_id, int global_parent_id, int global_child_1_id,
+    void BifurcationData::add_bifurcation(int global_parent_id, int global_child_1_id,
         int global_child_2_id, const std::array<int, 6>& dof_ids)
     {
-      first_global_equation_id.push_back(0);
-      first_local_equation_id.push_back(0);
-      local_bifurcation_id.push_back(local_id);
+      first_global_equation_id.push_back(-1);
+      first_local_equation_id.push_back(-1);
       global_parent_element_id.push_back(global_parent_id);
       global_child_1_element_id.push_back(global_child_1_id);
       global_child_2_element_id.push_back(global_child_2_id);
       global_dof_ids.push_back(dof_ids);
-      local_dof_ids.push_back(std::array<int, 6>{});
-      first_row.push_back(0);
+      local_dof_ids.push_back({-1, -1, -1, -1, -1, -1});
     }
 
     void create_junctions(const Core::FE::Discretization& discretization,
-        const std::map<int, std::vector<int>>& global_ele_ids_per_node,
-        const std::map<int, int>& global_dof_per_ele,
-        const std::map<int, int>& first_global_dof_of_ele, ConnectionData& connections,
-        BifurcationData& bifurcations)
+        const std::map<int, std::vector<AdjacentElement>>& adjacent_elements,
+        ConnectionData& connections, BifurcationData& bifurcations)
     {
       connections.clear();
       bifurcations.clear();
-      int local_connection_id = 0;
-      int local_bifurcation_id = 0;
 
       for (auto ele : discretization.my_row_element_range())
       {
-        const auto nodes = ele.nodes();
-        auto node_out = nodes[1];
-        const auto node_out_it = global_ele_ids_per_node.find(node_out.global_id());
-        FOUR_C_ASSERT_ALWAYS(node_out_it != global_ele_ids_per_node.end(),
-            "Node {} missing from element adjacency map.", node_out.global_id());
+        const int parent_id = ele.global_id();
+        const int node_out = ele.nodes()[1].global_id();
+        const auto node_out_it = adjacent_elements.find(node_out);
+        FOUR_C_ASSERT_ALWAYS(node_out_it != adjacent_elements.end(),
+            "Node {} missing from element adjacency map.", node_out);
 
-        const auto& node_out_elements = node_out_it->second;
-        const auto node_out_n_eles = node_out_elements.size();
+        const AdjacentElement* parent = nullptr;
+        std::vector<const AdjacentElement*> children;
+        for (const auto& element : node_out_it->second)
+        {
+          if (element.element_id == parent_id)
+            parent = &element;
+          else
+            children.push_back(&element);
+        }
+        FOUR_C_ASSERT_ALWAYS(parent != nullptr,
+            "Element {} is missing from the adjacency of its outlet node {}.", parent_id, node_out);
+        if (children.size() > 2) FOUR_C_THROW("Too many elements at junction.");
+        for (const auto* child : children)
+        {
+          FOUR_C_ASSERT_ALWAYS(child->starts_here,
+              "Elements {} and {} both end at node {}. Every element must point away from the "
+              "root, i.e. its first node must be the outlet node of its parent.",
+              parent_id, child->element_id, node_out);
+        }
 
-        if (node_out_n_eles == 2)
+        const ElementDofs& dofs = parent->dofs;
+        if (children.size() == 1)
         {
-          std::array<int, 2> global_ele_ids{node_out_elements[0], node_out_elements[1]};
-          validate_connection_candidate(connections, bifurcations, global_ele_ids);
-          // dofs: {p2_parent, p1_child, q2_parent (q for non-compliant airways), q1_child}
-          std::array<int, 4> global_dof_ids{first_global_dof_of_ele.at(global_ele_ids[0]) + 1,
-              first_global_dof_of_ele.at(global_ele_ids[1]),
-              first_global_dof_of_ele.at(global_ele_ids[0]) +
-                  global_dof_per_ele.at(global_ele_ids[0]) - 1,
-              first_global_dof_of_ele.at(global_ele_ids[1]) + 2};
-          connections.add_connection(
-              local_connection_id, global_ele_ids[0], global_ele_ids[1], global_dof_ids);
-          local_connection_id++;
+          const ElementDofs& child = children[0]->dofs;
+          connections.add_connection(parent_id, children[0]->element_id,
+              {dofs.p_out(), child.p_in(), dofs.q_out(), child.q_in()});
         }
-        else if (node_out_n_eles == 3)
+        else if (children.size() == 2)
         {
-          std::array<int, 3> global_ele_ids{
-              node_out_elements[0], node_out_elements[1], node_out_elements[2]};
-          validate_bifurcation_candidate(connections, bifurcations, global_ele_ids);
-          // dofs: {p2_parent, p1_child_1, p1_child_2, q2_parent (q for non-compliant airways),
-          // q1_child_1, q1_child_2}
-          std::array<int, 6> global_dof_ids{first_global_dof_of_ele.at(global_ele_ids[0]) + 1,
-              first_global_dof_of_ele.at(global_ele_ids[1]),
-              first_global_dof_of_ele.at(global_ele_ids[2]),
-              first_global_dof_of_ele.at(global_ele_ids[0]) +
-                  global_dof_per_ele.at(global_ele_ids[0]) - 1,
-              first_global_dof_of_ele.at(global_ele_ids[1]) + 2,
-              first_global_dof_of_ele.at(global_ele_ids[2]) + 2};
-          bifurcations.add_bifurcation(local_bifurcation_id, global_ele_ids[0], global_ele_ids[1],
-              global_ele_ids[2], global_dof_ids);
-          local_bifurcation_id++;
+          const ElementDofs& child_1 = children[0]->dofs;
+          const ElementDofs& child_2 = children[1]->dofs;
+          bifurcations.add_bifurcation(parent_id, children[0]->element_id, children[1]->element_id,
+              {dofs.p_out(), child_1.p_in(), child_2.p_in(), dofs.q_out(), child_1.q_in(),
+                  child_2.q_in()});
         }
-        else if (node_out_n_eles > 3)
-        {
-          FOUR_C_THROW("Too many elements at junction.");
-        }
+      }
+    }
+
+    void append_global_dof_ids(const ConnectionData& connections,
+        const BifurcationData& bifurcations, std::vector<int>& dof_ids)
+    {
+      for (const auto& ids : connections.global_dof_ids)
+      {
+        dof_ids.insert(dof_ids.end(), ids.begin(), ids.end());
+      }
+      for (const auto& ids : bifurcations.global_dof_ids)
+      {
+        dof_ids.insert(dof_ids.end(), ids.begin(), ids.end());
       }
     }
 
@@ -216,14 +139,12 @@ namespace ReducedLung
       {
         // Every connection adds 1 momentum and 1 mass balance equation.
         connections.first_local_equation_id[i] = n_local_equations;
-        connections.first_row[i] = n_local_equations;
         n_local_equations += 2;
       }
       for (size_t i = 0; i < bifurcations.size(); ++i)
       {
         // Every bifurcation adds 2 momentum balance equations and 1 mass balance equation.
         bifurcations.first_local_equation_id[i] = n_local_equations;
-        bifurcations.first_row[i] = n_local_equations;
         n_local_equations += 3;
       }
     }
@@ -270,11 +191,10 @@ namespace ReducedLung
     {
       auto residual_values = rhs.local_values_as_span();
       const auto dof_values = locally_relevant_dofs.local_values_as_span();
-      const auto& connection_first_row = connections.first_row;
       for (size_t i = 0; i < connections.size(); ++i)
       {
         const auto& local_dof_ids = connections.local_dof_ids[i];
-        const int first_row = connection_first_row[i];
+        const int first_row = connections.first_local_equation_id[i];
         const double pressure_res = dof_values[local_dof_ids[ConnectionData::p_out_parent]] -
                                     dof_values[local_dof_ids[ConnectionData::p_in_child]];
         residual_values[static_cast<std::size_t>(first_row)] = pressure_res;
@@ -284,11 +204,10 @@ namespace ReducedLung
         residual_values[static_cast<std::size_t>(first_row + 1)] = flow_res;
       }
 
-      const auto& bifurcation_first_row = bifurcations.first_row;
       for (size_t i = 0; i < bifurcations.size(); ++i)
       {
         const auto& local_dof_ids = bifurcations.local_dof_ids[i];
-        const int first_row = bifurcation_first_row[i];
+        const int first_row = bifurcations.first_local_equation_id[i];
         const double child_1_pressure_res =
             dof_values[local_dof_ids[BifurcationData::p_out_parent]] -
             dof_values[local_dof_ids[BifurcationData::p_in_child_1]];
@@ -306,58 +225,10 @@ namespace ReducedLung
       }
     }
 
-    void evaluate_jacobian(const ConnectionData& connections, const BifurcationData& bifurcations,
-        Core::LinAlg::SparseMatrix& sysmat)
+    void initialize_linearization(const ConnectionData& connections,
+        const BifurcationData& bifurcations, LinearizationTarget& target)
     {
-      if (sysmat.filled())
-      {
-        return;
-      }
-
-      std::array<double, 2> vals_momentum{1.0, -1.0};
-      std::array<double, 3> vals_mass{1.0, -1.0, -1.0};
-
-      for (size_t i = 0; i < connections.size(); ++i)
-      {
-        const auto& local_dof_ids = connections.local_dof_ids[i];
-        std::array<int, 2> local_ids{
-            local_dof_ids[ConnectionData::p_out_parent], local_dof_ids[ConnectionData::p_in_child]};
-        sysmat.insert_my_values(connections.first_local_equation_id[i], vals_momentum.size(),
-            vals_momentum.data(), local_ids.data());
-
-        local_ids = {
-            local_dof_ids[ConnectionData::q_out_parent], local_dof_ids[ConnectionData::q_in_child]};
-        sysmat.insert_my_values(connections.first_local_equation_id[i] + 1,
-            vals_momentum.size() /*mass balance*/, vals_momentum.data() /*mass balance*/,
-            local_ids.data());
-      }
-
-      for (size_t i = 0; i < bifurcations.size(); ++i)
-      {
-        const auto& local_dof_ids = bifurcations.local_dof_ids[i];
-        std::array<int, 2> local_ids_mom_balance{local_dof_ids[BifurcationData::p_out_parent],
-            local_dof_ids[BifurcationData::p_in_child_1]};
-        sysmat.insert_my_values(bifurcations.first_local_equation_id[i], vals_momentum.size(),
-            vals_momentum.data(), local_ids_mom_balance.data());
-
-        local_ids_mom_balance = {local_dof_ids[BifurcationData::p_out_parent],
-            local_dof_ids[BifurcationData::p_in_child_2]};
-        sysmat.insert_my_values(bifurcations.first_local_equation_id[i] + 1, vals_momentum.size(),
-            vals_momentum.data(), local_ids_mom_balance.data());
-
-        std::array<int, 3> local_ids_mass_balance = {local_dof_ids[BifurcationData::q_out_parent],
-            local_dof_ids[BifurcationData::q_in_child_1],
-            local_dof_ids[BifurcationData::q_in_child_2]};
-        sysmat.insert_my_values(bifurcations.first_local_equation_id[i] + 2, vals_mass.size(),
-            vals_mass.data(), local_ids_mass_balance.data());
-      }
-    }
-
-    void initialize_tree_linearization(const ConnectionData& connections,
-        const BifurcationData& bifurcations, TreeLinearSolver& target)
-    {
-      /* Junction equations are linear and state-independent; only constant coefficients are stored.
-       */
+      // The junction equations are linear, so their linearization is constant.
       for (size_t i = 0; i < connections.size(); ++i)
       {
         const auto& local_dof_ids = connections.local_dof_ids[i];

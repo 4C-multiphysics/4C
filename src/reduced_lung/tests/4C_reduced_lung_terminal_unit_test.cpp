@@ -9,9 +9,9 @@
 
 #include "4C_reduced_lung_terminal_unit.hpp"
 
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_output.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
-#include "4C_reduced_lung_terminal_unit_model_registry.hpp"
 #include "4C_reduced_lung_terminal_unit_recruitment.hpp"
 #include "4C_reduced_lung_terminal_unit_rheology.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
@@ -37,8 +37,7 @@ namespace
       ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType;
   using PressureLawType =
       ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::PressureLawType;
-  // The same enum under its registry-facing name, where "recruitment" is not otherwise in scope.
-  using ModelRegistry::RecruitmentModelType;
+  using RecruitmentModelType = PressureLawType;
   using TimeLawType = ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::TimeLawType;
   using HysteresisPath =
       ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::HysteresisPath;
@@ -432,8 +431,8 @@ namespace
     none_case.v0 = {4.0, 4.0, 4.0};
     const auto none_params = make_terminal_unit_parameters(none_case);
     TerminalUnitContainer none_units;
-    TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(none_units, 0, 0,
-        RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear, RecruitmentModelType::None);
+    TerminalUnits::add_terminal_unit(none_units, 0, 0, RheologicalModelType::KelvinVoigt,
+        ElasticityModelType::Linear, RecruitmentModelType::None);
     TerminalUnits::initialize_models(none_units, none_params.lung_tree.terminal_units);
     EXPECT_DOUBLE_EQ(none_units.models.front().data.volume_v[0], 4.0);
 
@@ -442,9 +441,8 @@ namespace
     recruitment_case.v0 = {1.2, 1.2, 1.2};
     const auto recruitment_params = make_terminal_unit_parameters(recruitment_case);
     TerminalUnitContainer recruitment_units;
-    TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(recruitment_units, 0, 0,
-        RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear,
-        RecruitmentModelType::LinearPressure);
+    TerminalUnits::add_terminal_unit(recruitment_units, 0, 0, RheologicalModelType::KelvinVoigt,
+        ElasticityModelType::Linear, RecruitmentModelType::LinearPressure);
     TerminalUnits::initialize_models(
         recruitment_units, recruitment_params.lung_tree.terminal_units);
     EXPECT_DOUBLE_EQ(recruitment_units.models.front().data.volume_v[0], 1.2);
@@ -479,9 +477,8 @@ namespace
       const auto recruitment_model_type =
           params.lung_tree.terminal_units.recruitment_model.pressure_law_type.at(
               global_element_id, "pressure_law_type");
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units,
-          global_element_id, global_element_id, RheologicalModelType::KelvinVoigt,
-          ElasticityModelType::Linear, recruitment_model_type);
+      TerminalUnits::add_terminal_unit(terminal_units, global_element_id, global_element_id,
+          RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear, recruitment_model_type);
     }
     TerminalUnits::initialize_models(terminal_units, params.lung_tree.terminal_units);
 
@@ -521,8 +518,8 @@ namespace
       const auto recruitment_model_type =
           params.lung_tree.terminal_units.recruitment_model.pressure_law_type.at(
               0, "pressure_law_type");
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(units, 0, 0,
-          RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear, recruitment_model_type);
+      TerminalUnits::add_terminal_unit(units, 0, 0, RheologicalModelType::KelvinVoigt,
+          ElasticityModelType::Linear, recruitment_model_type);
       EXPECT_THROW(TerminalUnits::initialize_models(units, params.lung_tree.terminal_units),
           Core::Exception);
     };
@@ -647,8 +644,8 @@ namespace
       const auto params = make_terminal_unit_parameters(model_case);
 
       TerminalUnitContainer terminal_units;
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units, 0, 0,
-          RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear, recruitment_model_type);
+      TerminalUnits::add_terminal_unit(terminal_units, 0, 0, RheologicalModelType::KelvinVoigt,
+          ElasticityModelType::Linear, recruitment_model_type);
       TerminalUnits::initialize_models(terminal_units, params.lung_tree.terminal_units);
       auto& model = terminal_units.models.front();
       model.data.volume_v[0] = current_volume;
@@ -688,11 +685,8 @@ namespace
     terminal_units.models.push_back(model);
 
     Airways::AirwayContainer airways;
-    const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-    const std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-    const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-    const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-        global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+    const auto col_map = TestUtils::make_column_map(airways, terminal_units);
 
     Vector<double> locally_relevant_dofs(col_map, true);
     fill_terminal_unit_test_dofs(locally_relevant_dofs);
@@ -742,11 +736,8 @@ namespace
       terminal_units.models.push_back(model);
 
       Airways::AirwayContainer airways;
-      const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-      const std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-      const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-      const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-          global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+      const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+      const auto col_map = TestUtils::make_column_map(airways, terminal_units);
 
       Vector<double> locally_relevant_dofs(col_map, true);
       fill_terminal_unit_test_dofs(locally_relevant_dofs);
@@ -792,11 +783,8 @@ namespace
     terminal_units.models.push_back(model);
 
     Airways::AirwayContainer airways;
-    const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-    const std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-    const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-    const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-        global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+    const auto col_map = TestUtils::make_column_map(airways, terminal_units);
 
     Vector<double> locally_relevant_dofs(col_map, true);
     fill_terminal_unit_test_dofs(locally_relevant_dofs);
@@ -839,9 +827,9 @@ namespace
 
     for (int global_element_id = 0; global_element_id < 3; ++global_element_id)
     {
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units,
-          global_element_id, global_element_id, model_case.rheological_model_type,
-          model_case.elasticity_model_type, model_case.recruitment_model_type);
+      TerminalUnits::add_terminal_unit(terminal_units, global_element_id, global_element_id,
+          model_case.rheological_model_type, model_case.elasticity_model_type,
+          model_case.recruitment_model_type);
     }
     TerminalUnits::initialize_models(terminal_units, params.lung_tree.terminal_units);
     ASSERT_EQ(terminal_units.models.size(), 1u);
@@ -867,17 +855,15 @@ namespace
     }
 
     Airways::AirwayContainer airways;
-    const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-    std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-
-    assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
+    TerminalUnits::assign_global_dof_ids(
+        terminal_units, {{0, {.first = 0, .count = 3}}, {1, {.first = 3, .count = 3}},
+                            {2, {.first = 6, .count = 3}}});
 
     int n_local_equations = 0;
     TerminalUnits::assign_local_equation_ids(terminal_units, n_local_equations);
 
-    const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-    const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-        global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+    const auto col_map = TestUtils::make_column_map(airways, terminal_units);
     TerminalUnits::assign_local_dof_ids(terminal_units, col_map);
 
     // Artificial dof vector: every terminal unit gets the case's (p1, p2, q)
@@ -907,9 +893,12 @@ namespace
 
     SparseMatrix jac(row_map, col_map, 3);
     // Assembly consumes the cached reference volume, so the model state must be synchronized with
-    // the dof vector first -- the solver does this via the state updaters on every dof change.
+    // the dof vector first -- the solver does this in sync_state() on every dof change.
     TerminalUnits::update_internal_state(model, locally_relevant_dofs, dt);
-    TerminalUnits::evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+    SparseMatrixTarget target(jac);
+    TerminalUnits::initialize_linearization(model, target);
+    target.complete_pattern();
+    TerminalUnits::evaluate_linearization(model, target, locally_relevant_dofs, dt);
 
     check_jacobian_column_against_fd(
         model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
@@ -920,8 +909,8 @@ namespace
 
     if (model_case.check_completed_jacobian_update)
     {
-      jac.complete();  // Sparsity pattern already filled the first time
-      TerminalUnits::evaluate_jacobian(model, jac, locally_relevant_dofs, dt);
+      // A second evaluation overwrites the state-dependent entries of the filled matrix.
+      TerminalUnits::evaluate_linearization(model, target, locally_relevant_dofs, dt);
       check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       check_jacobian_column_against_fd(
@@ -947,9 +936,9 @@ namespace
     const auto params = make_terminal_unit_parameters(model_case);
 
     TerminalUnitContainer terminal_units;
-    EXPECT_THROW(TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(
-                     terminal_units, 0, 0, static_cast<RheologicalModelType>(-1),
-                     ElasticityModelType::Linear, RecruitmentModelType::None),
+    EXPECT_THROW(TerminalUnits::add_terminal_unit(terminal_units, 0, 0,
+                     static_cast<RheologicalModelType>(-1), ElasticityModelType::Linear,
+                     RecruitmentModelType::None),
         Core::Exception);
   }
 
