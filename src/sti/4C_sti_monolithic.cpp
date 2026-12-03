@@ -29,6 +29,8 @@
 
 #include <Teuchos_StandardParameterEntryValidators.hpp>
 
+#include <algorithm>
+
 FOUR_C_NAMESPACE_OPEN
 
 /*--------------------------------------------------------------------------------*
@@ -1049,6 +1051,80 @@ void STI::Monolithic::assemble_mat_and_rhs()
 
     case Core::LinAlg::MatrixType::sparse:
     {
+      if (!condensationthermo_)
+      {
+        // The global graph is the union of four blocks; 27 slots per row may not fit it.
+        const auto& rowmap = *dof_row_map();
+        auto systemmatrix = std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(systemmatrix_);
+        FOUR_C_ASSERT(systemmatrix != nullptr, "System matrix is not a sparse matrix!");
+        // Keep the Epetra matrix for symbolic-factorization reuse if its graph still suffices.
+        bool reuse_graph = systemmatrix->filled() && systemmatrix->row_map().same_as(rowmap);
+        std::vector<int> capacities(rowmap.num_my_elements(), 0);
+        auto reserve_contribution = [&](const Core::LinAlg::SparseMatrix& matrix)
+        {
+          for (int row = 0; row < matrix.num_my_rows(); ++row)
+          {
+            const int row_gid = matrix.row_map().gid(row);
+            const int target_row = rowmap.lid(row_gid);
+            if (target_row < 0)
+              FOUR_C_THROW("STI system contribution row {} is not locally owned", row_gid);
+            capacities[target_row] += matrix.num_my_entries(row);
+
+            // Capacities are needed for every row; the graph check only while reuse is possible.
+            // reuse_graph only goes from true to false, also across the reserve_contribution calls.
+            if (!reuse_graph) continue;
+
+            // Equal row widths do not imply equal columns, so check the existing graph itself.
+            int existing_entries;
+            double* existing_values;
+            int* existing_columns;
+            systemmatrix->extract_my_row_view(
+                target_row, existing_entries, existing_values, existing_columns);
+
+            int contribution_entries;
+            double* contribution_values;
+            int* contribution_columns;
+            matrix.extract_my_row_view(
+                row, contribution_entries, contribution_values, contribution_columns);
+
+            if (existing_entries == 0 && contribution_entries != 0)
+            {
+              reuse_graph = false;
+              continue;
+            }
+
+            const bool sorted = existing_entries == 0 || std::is_sorted(existing_columns,
+                                                             existing_columns + existing_entries);
+            for (int entry = 0; entry < contribution_entries; ++entry)
+            {
+              const int column_gid = matrix.col_map().gid(contribution_columns[entry]);
+              const int column = systemmatrix->col_map().lid(column_gid);
+              if (column < 0 ||
+                  (sorted ? !std::binary_search(
+                                existing_columns, existing_columns + existing_entries, column)
+                          : std::find(existing_columns, existing_columns + existing_entries,
+                                column) == existing_columns + existing_entries))
+              {
+                reuse_graph = false;
+                break;
+              }
+            }
+          }
+        };
+        reserve_contribution(*scatra_field()->system_matrix());
+        reserve_contribution(
+            *std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(scatrathermo_domain_interface));
+        reserve_contribution(
+            *std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(thermoscatra_domain_interface));
+        reserve_contribution(*thermo_field()->system_matrix());
+        if (!reuse_graph)
+        {
+          for (int& entries : capacities) entries = std::max(27, entries);
+          systemmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(rowmap, capacities,
+              Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, true);
+        }
+      }
+
       // check global system matrix
       auto systemmatrix = std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(systemmatrix_);
       if (systemmatrix == nullptr) FOUR_C_THROW("System matrix is not a sparse matrix!");
@@ -1596,6 +1672,20 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
     std::shared_ptr<Core::LinAlg::SparseOperator>& scatrathermo_domain_interface,
     std::shared_ptr<Core::LinAlg::SparseOperator>& thermoscatra_domain_interface) const
 {
+  // Slave-row extraction needs the source rows' widths, which can exceed the old 27-slot guess.
+  auto row_capacities_for_subset =
+      [](const Core::LinAlg::SparseMatrix& matrix, const Core::LinAlg::Map& rowmap)
+  {
+    std::vector<int> capacities(rowmap.num_my_elements());
+    for (int row = 0; row < rowmap.num_my_elements(); ++row)
+    {
+      const int entries = matrix.num_global_entries(rowmap.gid(row));
+      FOUR_C_ASSERT(entries >= 0, "Off-diagonal matrix is missing row {}", rowmap.gid(row));
+      capacities[row] = std::max(27, entries);
+    }
+    return capacities;
+  };
+
   // initialize scatra-thermo blocks
   switch (scatra_field()->matrix_type())
   {
@@ -1612,10 +1702,46 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
     }
     case Core::LinAlg::MatrixType::sparse:
     {
-      scatrathermo_domain_interface = std::make_shared<Core::LinAlg::SparseMatrix>(
-          *scatra_field()->discretization()->dof_row_map(), 27, false, true);
+      // Domain and interface contributions can have disjoint columns in the same row.
+      auto combined_row_capacities = [](const Core::LinAlg::Map& rowmap,
+                                         const Core::LinAlg::SparseOperator& domain,
+                                         const Core::LinAlg::SparseOperator& interface)
+      {
+        std::vector<int> entries_per_row(rowmap.num_my_elements(), 0);
+        for (const auto* contribution : {&domain, &interface})
+        {
+          const auto& matrix = dynamic_cast<const Core::LinAlg::SparseMatrix&>(*contribution);
+          for (int row = 0; row < matrix.num_my_rows(); ++row)
+          {
+            const int row_gid = matrix.row_map().gid(row);
+            const int target_row = rowmap.lid(row_gid);
+            FOUR_C_ASSERT(
+                target_row >= 0, "Off-diagonal contribution row {} is not locally owned", row_gid);
+            entries_per_row[target_row] += matrix.num_my_entries(row);
+          }
+        }
+        // Keep the original minimum for subsequent mesh-tying row transformations.
+        for (int& entries : entries_per_row) entries = std::max(27, entries);
+        return entries_per_row;
+      };
+
+      const auto& scatra_rows = *scatra_field()->discretization()->dof_row_map();
+      const auto& thermo_rows = *thermo_field()->discretization()->dof_row_map();
+      auto scatra_capacities = combined_row_capacities(
+          scatra_rows, *scatrathermoblockdomain_, *scatrathermoblockinterface_);
+      auto thermo_capacities = combined_row_capacities(
+          thermo_rows, *thermoscatrablockdomain_, *thermoscatrablockinterface_);
+      // Row transformations may introduce new columns; size static storage after projection.
+      const auto thermo_profile =
+          strategythermo_->coupling_type() == S2I::coupling_matching_nodes ||
+                  strategythermo_->coupling_type() == S2I::coupling_mortar_condensed_bubnov
+              ? Core::LinAlg::SparseMatrix::StorageProfile::dynamic_profile
+              : Core::LinAlg::SparseMatrix::StorageProfile::static_profile;
+      scatrathermo_domain_interface =
+          std::make_shared<Core::LinAlg::SparseMatrix>(scatra_rows, scatra_capacities,
+              Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, true);
       thermoscatra_domain_interface = std::make_shared<Core::LinAlg::SparseMatrix>(
-          *thermo_field()->discretization()->dof_row_map(), 27, false, true);
+          thermo_rows, thermo_capacities, thermo_profile, false, true);
       break;
     }
     default:
@@ -1652,11 +1778,6 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
       // loop over all thermo-scatra matrix blocks
       for (int iblock = 0; iblock < blockmaps_->num_maps() - 1; ++iblock)
       {
-        // initialize temporary matrix for slave-side rows of current thermo-scatra matrix
-        // block
-        Core::LinAlg::SparseMatrix thermoscatrarowsslave(
-            *icoupthermo_->source_dof_map(), 27, false, true);
-
         // extract current thermo-scatra matrix block
         auto& thermoscatrablock =
             scatra_field()->matrix_type() == Core::LinAlg::MatrixType::block_condition
@@ -1665,6 +1786,12 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
                       ->matrix(0, iblock)
                 : *std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(
                       thermoscatra_domain_interface);
+
+        // Preserve all slave-side entries before transforming matching-node rows.
+        auto capacities =
+            row_capacities_for_subset(thermoscatrablock, *icoupthermo_->source_dof_map());
+        Core::LinAlg::SparseMatrix thermoscatrarowsslave(*icoupthermo_->source_dof_map(),
+            capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, true);
 
         // extract slave-side rows of thermo-scatra matrix block into temporary matrix
         ScaTra::MeshtyingStrategyS2I::extract_matrix_rows(
@@ -1695,10 +1822,6 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
     // loop over all thermo-scatra matrix blocks
     for (int iblock = 0; iblock < blockmaps_->num_maps() - 1; ++iblock)
     {
-      // initialize temporary matrix for slave-side rows of current thermo-scatra matrix block
-      Core::LinAlg::SparseMatrix thermoscatrarowsslave(
-          *strategythermo_->interface_maps()->map(1), 27, false, true);
-
       // extract current thermo-scatra matrix block
       auto& thermoscatrablock =
           scatra_field()->matrix_type() == Core::LinAlg::MatrixType::block_condition
@@ -1707,6 +1830,12 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
                     ->matrix(0, iblock)
               : *std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(
                     thermoscatra_domain_interface);
+
+      // Mortar projection likewise starts from complete slave-side rows.
+      const auto& slave_rows = *strategythermo_->interface_maps()->map(1);
+      auto capacities = row_capacities_for_subset(thermoscatrablock, slave_rows);
+      Core::LinAlg::SparseMatrix thermoscatrarowsslave(slave_rows, capacities,
+          Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, true);
 
       // extract slave-side rows of thermo-scatra matrix block into temporary matrix
       ScaTra::MeshtyingStrategyS2I::extract_matrix_rows(
@@ -1734,6 +1863,22 @@ void STI::Monolithic::assemble_domain_interface_off_diag(
     }
     case Core::LinAlg::MatrixType::sparse:
     {
+      if (strategythermo_->coupling_type() == S2I::coupling_matching_nodes ||
+          strategythermo_->coupling_type() == S2I::coupling_mortar_condensed_bubnov)
+      {
+        // Projection can add columns absent from both inputs. Once complete, copy the growable
+        // intermediate into exactly sized static storage for subsequent assembly.
+        auto combined =
+            std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(thermoscatra_domain_interface);
+        combined->complete(*maps_->map(0), *maps_->map(1));
+        std::vector<int> capacities(combined->num_my_rows());
+        for (int row = 0; row < combined->num_my_rows(); ++row)
+          capacities[row] = std::max(27, combined->num_my_entries(row));
+        auto static_matrix = std::make_shared<Core::LinAlg::SparseMatrix>(combined->row_map(),
+            capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, true);
+        Core::LinAlg::matrix_add(*combined, false, 1.0, *static_matrix, 0.0);
+        thermoscatra_domain_interface = std::move(static_matrix);
+      }
       scatrathermo_domain_interface->complete(
           *thermo_field()->discretization()->dof_row_map(), *maps_->map(0));
       thermoscatra_domain_interface->complete(*maps_->map(0), *maps_->map(1));
