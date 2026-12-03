@@ -300,7 +300,7 @@ void Mat::MuscleCombo::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* defgra
           Core::LinAlg::FourTensorOperations::holzapfel_product(invC);
   cmat -= expbeta * detC *
           Core::LinAlg::FourTensorOperations::derivative_of_inva_b_inva_product(invC, invCLinvC);
-  cmat += active_terms.dEta / (8 * lambdaM) * dyadic_M;
+  cmat += active_terms.dEta / (4 * lambdaM) * dyadic_M;
   cmat *= gamma;
 }
 
@@ -386,8 +386,7 @@ Mat::MuscleCombo::ActivationTerms Mat::MuscleCombo::evaluate_activation_level(
 
     // invariant I and its first derivative w.r.t. lambdaM
     const double I = Ip + terms.omegaa * std::pow(lambdaM, 2);
-    const double dI =
-        dIp + 2 * terms.omegaa * lambdaM + 2 * std::pow(lambdaM, 2) * terms.derivOmegaa;
+    const double dI = dIp + 2 * terms.omegaa * lambdaM + std::pow(lambdaM, 2) * terms.derivOmegaa;
 
     // prefactor eta and its first derivative w.r.t. lambdaM
     terms.eta = exp(alpha * (I - 1)) * lambdaM * terms.derivOmegaa;
