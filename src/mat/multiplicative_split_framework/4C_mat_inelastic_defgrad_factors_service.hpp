@@ -884,8 +884,12 @@ namespace Mat
       //! safeguard)
       double max_exceedance_fact_incr_tol;
 
+      //! use the reformulated residual (requires logarithmic time integration), which does not
+      //! evaluate the stiff plastic strain rate
       bool use_reformulated_residual{false};
 
+      //! scaling of the flow stress residual, e.g. the ratio of yield stress to elastic stiffness
+      //! (required if use_reformulated_residual is true)
       std::optional<double> flow_stress_residual_scaling{};
     };
 
