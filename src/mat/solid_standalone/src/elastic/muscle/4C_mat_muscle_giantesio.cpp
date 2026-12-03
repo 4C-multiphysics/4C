@@ -273,9 +273,8 @@ void Mat::MuscleGiantesio::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* de
   // determinant of C
   const double detC = Core::LinAlg::det(C);
 
-  // derivative of C w.r.t C, i.e., forth order identity tensor
-  const auto dCdC =
-      Core::LinAlg::assume_symmetry(Core::LinAlg::TensorGenerators::identity<double, 3, 3, 3, 3>);
+  // derivative of C w.r.t C, i.e., symmetric fourth order identity tensor
+  const auto dCdC = Core::LinAlg::TensorGenerators::symmetric_identity<double, 3, 3, 3, 3>;
 
   // inverse right Cauchy Green tensor C^-1
   const auto invC = Core::LinAlg::inv(C);
@@ -362,7 +361,7 @@ void Mat::MuscleGiantesio::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* de
   // S2 = detFa * invF * dPsiedFe * (F * dinvFadF)  = 2 detFa (C Fa^-1 Se) dFa^-1dC
   // or: S2 = -2 S1 : (C Fa^-1 dFadomegaa) domegaadC
   // in index notation: S2_sl = -2 S1_ij (C Fa^-1 dFadomegaa)_ij domegaadC_sl
-  const auto CinvFadFadomegaa = Core::LinAlg::assume_symmetry(C * invFa * dFadomegaa);
+  const auto CinvFadFadomegaa = C * invFa * dFadomegaa;
   const double scalar_contraction = -2.0 * Core::LinAlg::ddot(S1, CinvFadFadomegaa);
   const auto S2 = scalar_contraction * domegaadC;
 
@@ -375,9 +374,9 @@ void Mat::MuscleGiantesio::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* de
   // compute cmat1 = 2 dS1dC
   // derivative of S1 = detFa * invFa * Se * invFa^T  w.r.t. C
   // = detFa * (dinvFadC * (Se * dinvFa^T) + invFa * dSedC * invFa^T + (invFa * Se) * dinvFadC)
-  auto dS1dC = Core::LinAlg::einsum<"ijkm", "mn", "nl">(
-      dinvFadC, Se_dSedC.Se, Core::LinAlg::transpose(invFa));  // dinvFadC * (Se * dinvFa^T)
-  dS1dC += (Core::LinAlg::einsum<"im", "mjkn", "nl">(
+  auto dS1dC = Core::LinAlg::einsum<"imkl", "mn", "nj">(
+      dinvFadC, Se_dSedC.Se, Core::LinAlg::transpose(invFa));  // dinvFadC * (Se * invFa^T)
+  dS1dC += (Core::LinAlg::einsum<"im", "mnkl", "nj">(
       invFa, Se_dSedC.dSedC, Core::LinAlg::transpose(invFa)));  // invFa * dSedC * invFa^T
   dS1dC += (Core::LinAlg::einsum<"im", "mn", "njkl">(
       invFa, Se_dSedC.Se, dinvFadC));  //  (invFa * Se) * dinvFadC
@@ -395,11 +394,12 @@ void Mat::MuscleGiantesio::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* de
   // derivative of the scalar (-2 S1_ij (C Fa^-1 dFadomegaa)_ij) w.r.t. C
   // dscalardC_pq = -2 (dS1dC_ijpq (C invFa dFadomegaa)_ij + S1_ij d(C invFa dFadomegaa)dC_ijpq)
   const auto H = dinvFadomegaa * dFadomegaa + invFa * ddFaddomegaa;
-  const auto CH = Core::LinAlg::assume_symmetry(C * H);
-  const double helper = Core::LinAlg::ddot(S1, CH);
-
+  const auto CH = C * H;
+  const double S1CH = Core::LinAlg::ddot(S1, CH);
+  const auto dFadomegaa_invFa = dFadomegaa * invFa;
   const auto dscalardC =
-      helper * domegaadC + Core::LinAlg::assume_symmetry(S1 * dFadomegaa * invFa) +
+      S1CH * domegaadC +
+      0.5 * Core::LinAlg::assume_symmetry(S1 * dFadomegaa_invFa + dFadomegaa_invFa * S1) +
       Core::LinAlg::assume_symmetry(Core::LinAlg::einsum<"ij", "ijpq">(CinvFadFadomegaa, dS1dC));
 
   // compute cmat2 = 2 dS2dC = 2 [domegaadC_sl dscalardC_pq + scalar * ddomegaaddC_slpq]
