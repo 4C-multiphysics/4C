@@ -417,8 +417,10 @@ namespace ReducedLung::PipeFlow1D
       beta.replace_global_value(node_gid, beta_value);
 
       // initial state
-      solution.replace_global_value(2 * node_gid, A0_value);
-      solution.replace_global_value(2 * node_gid + 1, 0.0);
+      const int A_dof = discretization.dof(node.user_node(), 0);
+      const int u_dof = discretization.dof(node.user_node(), 1);
+      solution.replace_global_value(A_dof, A0_value);
+      solution.replace_global_value(u_dof, 0.0);
     }
   }
 
@@ -597,8 +599,8 @@ namespace ReducedLung::PipeFlow1D
         int global_node_id = junction.node_ids[i];
 
         // get local ID for solution
-        const int local_A_id = solution_for_junction.get_map().lid(global_node_id * 2);
-        const int local_u_id = solution_for_junction.get_map().lid(global_node_id * 2 + 1);
+        const int local_A_id = solution_for_junction.get_map().lid(junction.dof_ids_A[i]);
+        const int local_u_id = solution_for_junction.get_map().lid(junction.dof_ids_u[i]);
         const int local_node_id = characteristics_for_junction.get_map().lid(global_node_id);
 
         // get data from node
@@ -646,8 +648,8 @@ namespace ReducedLung::PipeFlow1D
       for (int i = 0; i < N_connected_nodes; ++i)
       {
         // set A_np and u_np for application of fluxes at junctions
-        dof_update.replace_global_value(2 * junction.node_ids[i], x(i + N_connected_nodes));
-        dof_update.replace_global_value(2 * junction.node_ids[i] + 1, x(i));
+        dof_update.replace_global_value(junction.dof_ids_A[i], x(i + N_connected_nodes));
+        dof_update.replace_global_value(junction.dof_ids_u[i], x(i));
       }
     }
   }
@@ -659,22 +661,30 @@ namespace ReducedLung::PipeFlow1D
       const Core::LinAlg::Vector<double>& normals, const Core::LinAlg::Vector<double>& solution,
       const std::vector<JunctionInfo>& all_junctions)
   {
-    for (const auto& [node_ids, _] : all_junctions)
+    for (const auto& junction : all_junctions)
     {
-      for (const auto global_node_id : node_ids)
+      for (std::size_t i = 0; i < junction.node_ids.size(); ++i)
       {
+        const int global_node_id = junction.node_ids[i];
         // node found on this rank
         if (const int local_node_id = normals.get_map().lid(global_node_id); local_node_id != -1)
         {
-          const int A_id = 2 * local_node_id;
-          const int junction_dof_id_A = solution_update_junction.get_map().lid(2 * global_node_id);
+          const int local_A_id = solution.get_map().lid(junction.dof_ids_A[i]);
+          const int local_u_id = solution.get_map().lid(junction.dof_ids_u[i]);
+          const int junction_dof_id_A =
+              solution_update_junction.get_map().lid(junction.dof_ids_A[i]);
           const int junction_dof_id_u =
-              solution_update_junction.get_map().lid(2 * global_node_id + 1);
+              solution_update_junction.get_map().lid(junction.dof_ids_u[i]);
+          FOUR_C_ASSERT(local_A_id != -1 && local_u_id != -1,
+              "Dofs of owned junction node {} are not in the solution map.", global_node_id);
+          FOUR_C_ASSERT(junction_dof_id_A != -1 && junction_dof_id_u != -1,
+              "Dofs of junction node {} are not in the junction update map.", global_node_id);
+
           const double A_condition = solution_update_junction.get_values()[junction_dof_id_A];
           const double u_condition = solution_update_junction.get_values()[junction_dof_id_u];
 
-          const double A_n = solution.get_values()[A_id];
-          const double u_n = solution.get_values()[A_id + 1];
+          const double A_n = solution.get_values()[local_A_id];
+          const double u_n = solution.get_values()[local_u_id];
           const double beta_node = beta.get_values()[local_node_id];
           const double A0_node = reference_area.get_values()[local_node_id];
           const double normal_in_out = normals.get_values()[local_node_id];
@@ -688,8 +698,8 @@ namespace ReducedLung::PipeFlow1D
                               (beta_node * (std::sqrt(A_n) - std::sqrt(A0_node))) / density_rho;
 
           // set values in rhs_junction
-          rhs_junction.replace_local_value(2 * local_node_id, normal_in_out * (F1_h - F1));
-          rhs_junction.replace_local_value(2 * local_node_id + 1, normal_in_out * (F2_h - F2));
+          rhs_junction.replace_global_value(junction.dof_ids_A[i], normal_in_out * (F1_h - F1));
+          rhs_junction.replace_global_value(junction.dof_ids_u[i], normal_in_out * (F2_h - F2));
         }
       }
     }
@@ -805,6 +815,8 @@ namespace ReducedLung::PipeFlow1D
         local_in_out_nodes.push_back(NodeInfo{
             .id = node.global_id(),
             .owner = mpi_rank,
+            .dof_id_A = discretization->dof(node.user_node(), 0),
+            .dof_id_u = discretization->dof(node.user_node(), 1),
             .x = node.x()[0],
             .y = node.x()[1],
             .z = node.x()[2],
@@ -822,17 +834,19 @@ namespace ReducedLung::PipeFlow1D
 
     for (auto it = all_in_out_nodes.begin(); it != all_in_out_nodes.end(); ++it)
     {
-      const auto& [id1, owner1, x1, y1, z1] = *it;
+      const auto& [id1, owner1, dof_A1, dof_u1, x1, y1, z1] = *it;
       if (visited_nodes.contains(id1)) continue;
 
       JunctionInfo junction_info;
       junction_info.node_ids.push_back(id1);
       junction_info.node_owners.push_back(owner1);
+      junction_info.dof_ids_A.push_back(dof_A1);
+      junction_info.dof_ids_u.push_back(dof_u1);
 
       visited_nodes.insert(id1);
       for (auto it_other = it + 1; it_other != all_in_out_nodes.end(); ++it_other)
       {
-        const auto& [id2, owner2, x2, y2, z2] = *it_other;
+        const auto& [id2, owner2, dof_A2, dof_u2, x2, y2, z2] = *it_other;
         // junctions
         if (constexpr double tol = 1e-10;
             std::abs(x1 - x2) < tol && std::abs(y1 - y2) < tol && std::abs(z1 - z2) < tol)
@@ -840,6 +854,8 @@ namespace ReducedLung::PipeFlow1D
           visited_nodes.insert(id2);
           junction_info.node_ids.push_back(id2);
           junction_info.node_owners.push_back(owner2);
+          junction_info.dof_ids_A.push_back(dof_A2);
+          junction_info.dof_ids_u.push_back(dof_u2);
         }
       }
 
@@ -882,17 +898,17 @@ namespace ReducedLung::PipeFlow1D
     std::vector<int> locally_relevant_nodes_for_junctions;
     std::vector<int> owned_nodes_at_junctions;
 
-    for (const auto& [node_ids, node_owners] : all_junctions)
+    for (const auto& [node_ids, node_owners, dof_ids_A, dof_ids_u] : all_junctions)
     {
-      // Remap nodes to dof
+      // Collect nodes and dofs
       for (std::size_t i = 0; i < node_ids.size(); ++i)
       {
         int node_id = node_ids[i];
         // Locally relevant for junction
         // A
-        locally_relevant_dof_for_junctions.push_back(node_id * 2);
+        locally_relevant_dof_for_junctions.push_back(dof_ids_A[i]);
         // u
-        locally_relevant_dof_for_junctions.push_back(node_id * 2 + 1);
+        locally_relevant_dof_for_junctions.push_back(dof_ids_u[i]);
         // nodes and elements
         locally_relevant_nodes_for_junctions.push_back(node_id);
         // owned nodes
@@ -1379,7 +1395,10 @@ namespace ReducedLung::PipeFlow1D
         for (const auto& node : discretization->my_row_node_range())
         {
           int local_id = discretization->node_row_map()->lid(node.global_id());
-          int A_id = 2 * local_id;
+          const int A_dof = discretization->dof(node.user_node(), 0);
+          const int u_dof = discretization->dof(node.user_node(), 1);
+          const int A_id = solution.get_map().lid(A_dof);
+          const int u_id = solution.get_map().lid(u_dof);
           FOUR_C_ASSERT(solution.get_values()[A_id] > 0,
               "area in solution_np < 0 at node {}, time {}", node.global_id(), time_n);
           double pressure_p =
@@ -1387,7 +1406,7 @@ namespace ReducedLung::PipeFlow1D
                                                 std::sqrt(reference_area_0.get_values()[local_id]));
           pressure_solution.replace_local_value(local_id, pressure_p);
           flow_solution.replace_local_value(
-              local_id, solution.get_values()[A_id] * solution.get_values()[A_id + 1]);
+              local_id, solution.get_values()[A_id] * solution.get_values()[u_id]);
           radius_solution.replace_local_value(
               local_id, std::sqrt(solution.get_values()[A_id] / std::numbers::pi));
         }
