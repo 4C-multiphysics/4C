@@ -217,8 +217,9 @@ Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::get_detailed_error_messa
 {
   switch (err_type)
   {
-    case ErrorType::negative_plastic_strain:
-      return "Error in InelasticDefgradTransvIsotropElastViscoplast: negative plastic strain!";
+    case ErrorType::invalid_plastic_strain:
+      return "Error in InelasticDefgradTransvIsotropElastViscoplast: invalid plastic strain "
+             "(negative plastic strain or negative plastic strain increment)!";
     case ErrorType::overflow_error:
       return "Error in InelasticDefgradTransvIsotropElastViscoplast: overflow error related to "
              "the evaluation of the plastic strain increment!";
