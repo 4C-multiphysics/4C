@@ -363,8 +363,8 @@ void Mat::MuscleWeickenmeier::evaluate_activation_level(const double lambdaM, co
       (2.0 * alpha / gamma * std::exp(0.5 * alpha * (2.0 - 2.0 * Ip + lambdaM * derivIp))) *
           (Pa + lambdaM * derivPa +
               0.5 * alpha * Pa * lambdaM * (lambdaM * derivderivIp - derivIp)) +
-      0.5 * alpha * (1.0 + 0.5 * alpha) * std::exp(0.5 * alpha * lambdaM * derivIp) *
-          (derivIp + lambdaM * derivderivIp);
+      0.5 * alpha * (1.0 + 0.5 * alpha * lambdaM * derivIp) *
+          std::exp(0.5 * alpha * lambdaM * derivIp) * (derivIp + lambdaM * derivderivIp);
   double derivLambert = derivXi / ((1.0 + W0) * std::exp(W0));
 
   // computation of activation level omegaa
