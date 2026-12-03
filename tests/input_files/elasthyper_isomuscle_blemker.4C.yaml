@@ -5,7 +5,8 @@ TITLE:
   - "- The setup of the test-case is one cube of size 1x1x1 discretized by 2 linear HEX elements in each
     direction. Hence the cube consists of 8 HEX8 elements."
   - "Fibers:"
-  - "- Element fiber notation (FIBER1 FIBER2): FIBER 1 in z-direction"
+  - "- FIBER_ORIENTATION [sin(30 deg), 0, cos(30 deg)], i.e., tilted by 30 degrees from the z-direction
+    in the x-z plane"
   - "Material:"
   - "- Blemker muscle material, activation start after one timestep at t=0.0001"
   - "- To achieve incompressibility, a volumetric Ogden part is added to the deviatoric part. Parameters
@@ -18,13 +19,13 @@ TITLE:
   - "Part 1: Free contraction till 0.001s"
   - "- cube fixed on the bottom surface (z=0) to zero displacement in x-, y- and z-direction"
   - "- cube fixed on the top surface to zero displacement in x- and y-direction"
-  - "- active contraction happens in the z-direction"
+  - "- active contraction happens along the fibers"
   - "Part 2: Shear displacement in x-direction on top surface from t=0.001s till 0.002s"
   - "- cube fixed on the bottom surface (z=0) to zero displacement in x-, y- and z-direction"
   - "- cube fixed on the top surface to zero displacement y-direction"
   - "- top nodes of cube displaced linearly up to 0.1 mm in x-direction"
-  - "- active contraction still happens in the z-direction"
-  - "Dynamictype: Static"
+  - "- active contraction still happens along the fibers"
+  - "Dynamictype: Statics"
   - "Resultscheck:"
   - "- displacements of top surface nodes"
   - "- shear stresses of top nodes at x=1"
@@ -38,7 +39,7 @@ STRUCTURAL DYNAMIC:
   MAXTIME: 0.002
   TOLDISP: 1e-06
   TOLRES: 1e-06
-  MAXITER: 40
+  MAXITER: 6
   LINEAR_SOLVER: 1
 SOLVER 1:
   SOLVER: "UMFPACK"
@@ -63,79 +64,79 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 1
       QUANTITY: "dispz"
-      VALUE: 0.00830345612290355
+      VALUE: 0.023018717695606542
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 2
       QUANTITY: "dispz"
-      VALUE: 0.012618513426732005
+      VALUE: 0.007227214795693766
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 3
       QUANTITY: "dispz"
-      VALUE: 0.00883270754921015
+      VALUE: 0.03068524096493354
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 5
       QUANTITY: "dispz"
-      VALUE: 0.013962475229874536
+      VALUE: 0.013035799675406494
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 9
       QUANTITY: "dispz"
-      VALUE: 0.021252913484750915
+      VALUE: -0.010093163584091602
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 10
       QUANTITY: "dispz"
-      VALUE: 0.023997693874207277
+      VALUE: -0.005303959571858584
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 13
       QUANTITY: "dispz"
-      VALUE: 0.008303456122903136
+      VALUE: 0.023018717695606677
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 14
       QUANTITY: "dispz"
-      VALUE: 0.012618513426732285
+      VALUE: 0.0072272147956937965
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 21
       QUANTITY: "dispz"
-      VALUE: 0.02125291348475141
+      VALUE: -0.01009316358409149
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 23
       QUANTITY: "stress_xy"
-      VALUE: -0.008478439417081247
+      VALUE: 0.05232502416365308
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 27
       QUANTITY: "stress_xy"
-      VALUE: 0.008478439417082002
+      VALUE: -0.052325024163653075
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 23
       QUANTITY: "stress_zz"
-      VALUE: -9.428039455191138
+      VALUE: 6.83820085156279
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 27
       QUANTITY: "stress_zz"
-      VALUE: -9.428039455191271
+      VALUE: 6.838200851562688
       TOLERANCE: 1e-09
 MATERIALS:
   - MAT: 1
@@ -156,7 +157,7 @@ MATERIALS:
       BETA: 34.40168764326955
       ACTSTARTTIME: 0.0001
       FIBER_ORIENTATION:
-        constant: [0, 0, 1]
+        constant: [0.5, 0, 0.8660254037844386]
   - MAT: 3
     ELAST_VolOgden:
       KAPPA: 500
