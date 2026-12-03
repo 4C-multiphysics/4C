@@ -14,9 +14,12 @@
 #include "4C_linalg_vector.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_input.hpp"
 
+#include <unordered_map>
+#include <vector>
+
 FOUR_C_NAMESPACE_OPEN
 
-namespace ReducedLung1dPipeFlow
+namespace ReducedLung::PipeFlow1D
 {
   /**
    * Who owns nodes in a junction.
@@ -40,9 +43,10 @@ namespace ReducedLung1dPipeFlow
   /**
    * Fills vectors created from nodal maps with data from input file.
    *
-   * Input values are listed in @param parameters and accessed to fill the passed vectors.
-   * The following vectors are filled with properties for each node, given that they are described
-   * elementwise in the inputfile:
+   * Input values are listed in @param parameters (`vessels`) and accessed to fill
+   * the passed vectors.
+   * The following vectors are filled with properties for each node, using the elementwise input
+   * fields through @param adjacent_pipe_element_of_node:
    * @param reference_area @param thickness @param Young @param beta @param radius
    * e.g. X = [X_0 X_1 ...]^T The solution
    * vector is set to the initial state with the two DOF/ node:
@@ -50,10 +54,12 @@ namespace ReducedLung1dPipeFlow
    *  The @param discretization is required, as writing to the vectors is
    * performed across MPI ranks.
    */
-  void fill_parameters(Parameters& parameters, Core::LinAlg::Vector<double>& solution,
-      Core::LinAlg::Vector<double>& reference_area, Core::LinAlg::Vector<double>& thickness,
-      Core::LinAlg::Vector<double>& Young, Core::LinAlg::Vector<double>& beta,
-      Core::LinAlg::Vector<double>& radius, const Core::FE::Discretization& discretization);
+  void fill_parameters(const Parameters& parameters,
+      const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
+      Core::LinAlg::Vector<double>& solution, Core::LinAlg::Vector<double>& reference_area,
+      Core::LinAlg::Vector<double>& thickness, Core::LinAlg::Vector<double>& Young,
+      Core::LinAlg::Vector<double>& beta, Core::LinAlg::Vector<double>& radius,
+      const Core::FE::Discretization& discretization);
 
   /**
    * Computes and returns element length.
@@ -70,7 +76,7 @@ namespace ReducedLung1dPipeFlow
    * The associated derivative matrix in @param dNdxi_matrix .
    * The @param flux_jacobian is defined by H = [u A, c^2/ A u] and @param delta is defined by L /
    * (2*lambda_max).
-   * The derivative dxidx is defined by 1 / @param L
+   * The derivative dxidx is defined by 2 / @param L
    */
   void compute_psi_matrix(Core::LinAlg::Matrix<2, 4>& Psi_matrix,
       const Core::LinAlg::Matrix<2, 4>& N_matrix, const Core::LinAlg::Matrix<2, 4>& dNdxi_matrix,
@@ -80,13 +86,13 @@ namespace ReducedLung1dPipeFlow
    * Get conditions for A and u when flow Q is prescribed. Computed through Newton-Raphson with
    * f = (W_in - W_out)^4 /1024 (rho/beta)^2 /2 * (W_in + W_out) .
    * W_out is known from the domain, W_in needs to be determined from prescribed Q.
-   * Constants needed for computation are passed in @param input and the prescribed flow in
-   * @param Q_condition .
+   * Constants needed for computation are the fluid density @param density_rho and the prescribed
+   * flow in @param Q_condition .
    * Known parameters at the node are @param boundary_A0 @param characteristic_W_outgoing
    * @param beta
    * The computed conditions for A and u are written to @param A_condition and @param u_condition
    */
-  void conditions_from_newton_raphson(const Parameters& input, const double Q_condition,
+  void conditions_from_newton_raphson(const double density_rho, const double Q_condition,
       const double boundary_A0, const double characteristic_W_outgoing, const double beta,
       double& A_condition, double& u_condition);
 
@@ -151,10 +157,9 @@ namespace ReducedLung1dPipeFlow
    * A / par t) + (par (A * u) / par x) = 0 (II) : (par u / par t) + 1/rho (par p / par x) +
    * viscosity * u / A = 0
    */
-  void main();
+  void pipe_flow_1d_main();
 
-
-}  // namespace ReducedLung1dPipeFlow
+}  // namespace ReducedLung::PipeFlow1D
 
 FOUR_C_NAMESPACE_CLOSE
 

@@ -1,0 +1,38 @@
+<VTKFile type="UnstructuredGrid" version="1.0" byte_order="LittleEndian">
+  <UnstructuredGrid>
+    <!-- T-shaped network: inlet tube (cells 0, 1), bifurcation into an upper branch (cells 2, 3)
+         and a lower branch (cells 4, 5). All cells are oriented along the flow. The three nodes at
+         the junction are coincident but distinct, with one node per element end. -->
+    <Piece NumberOfPoints="9" NumberOfCells="6">
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">
+          0.0 0.0 0.0  0.25 0.0 0.0  0.5 0.0 0.0  0.5 0.25 0.0  0.5 0.5 0.0  0.5 -0.25 0.0  0.5 -0.5 0.0  0.5 0.0 0.0  0.5 0.0 0.0
+        </DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int64" Name="connectivity" format="ascii">
+          0 1 1 2 7 3 3 4 8 5 5 6
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="ascii">
+          2 4 6 8 10 12
+        </DataArray>
+        <DataArray type="UInt8" Name="types" format="ascii">
+          3 3 3 3 3 3
+        </DataArray>
+      </Cells>
+      <CellData>
+        <DataArray type="Int32" Name="block_id" format="ascii">
+          1 1 1 1 1 1
+        </DataArray>
+        <DataArray type="Float64" Name="radius" format="ascii">
+          1.0118988298619669 1.0118988298619669 1.0118988298619669 1.0118988298619669 1.0118988298619669 1.0118988298619669
+        </DataArray>
+      </CellData>
+      <PointData>
+        <DataArray type="Int32" Name="bc_id" format="ascii">
+          1 0 0 0 0 0 0 0 0
+        </DataArray>
+      </PointData>
+    </Piece>
+  </UnstructuredGrid>
+</VTKFile>

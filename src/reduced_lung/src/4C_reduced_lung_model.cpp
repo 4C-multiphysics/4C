@@ -157,7 +157,7 @@ namespace ReducedLung
     void build_discretization()
     {
       lung_mesh_ = build_discretization_from_mesh(
-          *actdis_, context_.parameters.geometry, context_.rebalance_parameters);
+          *actdis_, context_.parameters.geometry.file, context_.rebalance_parameters);
       element_types_ = create_element_types(lung_mesh_.blocks, context_.parameters.lung_tree);
 
       // Must happen before fill_complete(), which triggers the redistribution of the fields.

@@ -170,7 +170,7 @@ namespace ReducedLung
   void build_discretization_from_nodes_and_elements(Core::FE::Discretization& discretization,
       std::span<const std::array<double, 3>> node_coordinates,
       std::span<const std::array<int, 2>> element_nodes,
-      const Core::Rebalance::RebalanceParameters& rebalance_parameters)
+      const Core::Rebalance::RebalanceParameters& rebalance_parameters, const int num_dof_per_node)
   {
     Core::FE::DiscretizationBuilder<3> builder(discretization.get_comm());
 
@@ -196,7 +196,7 @@ namespace ReducedLung
 
       builder.add_element(Core::FE::CellType::line2, node_ids, element_id,
           Core::FE::DiscretizationBuilder<3>::DofInfo{
-              .num_dof_per_node = 1,
+              .num_dof_per_node = num_dof_per_node,
               .num_dof_per_element = 0,
           });
     }
@@ -205,8 +205,8 @@ namespace ReducedLung
   }
 
   LungMesh build_discretization_from_mesh(Core::FE::Discretization& discretization,
-      const ReducedLungParameters::Geometry& geometry,
-      const Core::Rebalance::RebalanceParameters& rebalance_parameters)
+      const std::filesystem::path& mesh_file,
+      const Core::Rebalance::RebalanceParameters& rebalance_parameters, const int num_dof_per_node)
   {
     LungMesh lung_mesh;
     std::vector<std::array<double, 3>> node_coordinates;
@@ -215,7 +215,7 @@ namespace ReducedLung
     const MPI_Comm comm = discretization.get_comm();
     if (Core::Communication::my_mpi_rank(comm) == 0)
     {
-      lung_mesh.mesh = Core::IO::MeshInput::Mesh<3>(Core::IO::VTU::read_vtu_file(geometry.file));
+      lung_mesh.mesh = Core::IO::MeshInput::Mesh<3>(Core::IO::VTU::read_vtu_file(mesh_file));
 
       // read_vtu_file() already asserts that the mesh has points and non-empty cell blocks.
       for (const auto& coordinate : lung_mesh.mesh.points()) node_coordinates.push_back(coordinate);
@@ -230,7 +230,7 @@ namespace ReducedLung
           FOUR_C_THROW(
               "The reduced lung tree only supports line2 cells, but cell block {} of mesh file "
               "'{}' has cell type '{}'.",
-              cell_block.label(), geometry.file.string(),
+              cell_block.label(), mesh_file.string(),
               Core::FE::cell_type_to_string(cell_block.cell_type()));
         }
 
@@ -249,7 +249,7 @@ namespace ReducedLung
         FOUR_C_THROW(
             "The mesh file '{}' does not contain the point data array 'bc_id'. It assigns every "
             "node the id of the boundary condition it carries, or 0 if it carries none.",
-            geometry.file.string());
+            mesh_file.string());
       }
 
       std::unordered_map<int, int> bc_id_of_node;
@@ -262,7 +262,7 @@ namespace ReducedLung
           FOUR_C_THROW(
               "Node {} of mesh file '{}' has the negative boundary condition id {}. Ids must be "
               "positive, 0 means that the node carries no boundary condition.",
-              node_id, geometry.file.string(), bc_id);
+              node_id, mesh_file.string(), bc_id);
         }
         lung_mesh.bc_nodes[bc_id].push_back(node_id);
       }
@@ -274,7 +274,7 @@ namespace ReducedLung
     Core::Communication::broadcast(lung_mesh.bc_nodes, 0, comm);
 
     build_discretization_from_nodes_and_elements(
-        discretization, node_coordinates, element_nodes, rebalance_parameters);
+        discretization, node_coordinates, element_nodes, rebalance_parameters, num_dof_per_node);
 
     return lung_mesh;
   }

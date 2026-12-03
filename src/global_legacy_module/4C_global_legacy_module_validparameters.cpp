@@ -348,7 +348,7 @@ std::vector<Core::IO::InputSpec> Global::valid_parameters()
   push_specs(specs, ArtDyn::valid_parameters());
   push_specs(specs, BioFilm::valid_parameters());
   push_specs(specs, ReducedLung::valid_parameters());
-  push_specs(specs, ReducedLung1dPipeFlow::valid_parameters());
+  push_specs(specs, ReducedLung::PipeFlow1D::valid_parameters());
   push_specs(specs, Cardiovascular0DInput::valid_parameters());
   push_specs(specs, FPSI::valid_parameters());
   push_specs(specs, FBI::valid_parameters());

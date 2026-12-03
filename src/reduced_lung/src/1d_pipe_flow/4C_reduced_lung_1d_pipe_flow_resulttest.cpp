@@ -12,7 +12,7 @@
 #include "4C_comm_mpi_utils.hpp"
 #include "4C_fem_general_node.hpp"
 #include "4C_io_input_parameter_container.hpp"
-#include "4C_reduced_lung_1d_pipe_flow_terminal_unit.hpp"
+#include "4C_reduced_lung_1d_pipe_flow_outlet.hpp"
 #include "4C_utils_result_test.hpp"
 
 #include <cmath>
@@ -20,19 +20,19 @@
 
 FOUR_C_NAMESPACE_OPEN
 // Constructor
-ReducedLung1dPipeFlow::ResultTest::ResultTest(std::shared_ptr<Core::FE::Discretization> dis,
+ReducedLung::PipeFlow1D::ResultTest::ResultTest(std::shared_ptr<Core::FE::Discretization> dis,
     std::shared_ptr<const Core::LinAlg::Vector<double>> sol,
-    std::vector<ReducedLung1DPipe::TerminalUnit::TerminalUnitModel> terminal_units,
-    std::unordered_map<int, std::size_t> tu_index_map)
+    std::vector<OutletModels::Outlet> outlets,
+    std::unordered_map<int, std::size_t> outlet_index_map)
     : Core::Utils::ResultTest("ARTNET"),
       dis_(std::move(dis)),
       sol_(std::move(sol)),
-      terminal_units_(std::move(terminal_units)),
-      tu_index_map_(std::move(tu_index_map))
+      outlets_(std::move(outlets)),
+      outlet_index_map_(std::move(outlet_index_map))
 {
 }
 
-void ReducedLung1dPipeFlow::ResultTest::test_node(
+void ReducedLung::PipeFlow1D::ResultTest::test_node(
     const Core::IO::InputParameterContainer& container, int& nerr, int& test_count)
 {
   std::string dis = container.get<std::string>("DIS");
@@ -81,19 +81,18 @@ void ReducedLung1dPipeFlow::ResultTest::test_node(
   }
   else if (quantity == "impedance" || quantity == "impedance_f_min")
   {
-    const auto& index_it = tu_index_map_.find(gid);
+    const auto& index_it = outlet_index_map_.find(gid);
 
-    FOUR_C_ASSERT(index_it != tu_index_map_.end(),
-        "Node {} has no terminal unit; impedance quantities require a structured-tree "
-        "terminal unit",
+    FOUR_C_ASSERT(index_it != outlet_index_map_.end(),
+        "Node {} has no outlet model; impedance quantities require a structured-tree "
+        "outlet model",
         gid + 1);
 
     const auto* structured_tree =
-        std::get_if<ReducedLung1DPipe::TerminalUnit::StructuredTreeTerminalUnit>(
-            &terminal_units_[index_it->second].model);
+        std::get_if<OutletModels::StructuredTreeOutlet>(&outlets_[index_it->second].model);
 
     FOUR_C_ASSERT(structured_tree != nullptr,
-        "Terminal unit at node {} is not a structured-tree model", gid + 1);
+        "Outlet model at node {} is not a structured-tree model", gid + 1);
 
     const auto& spectrum = structured_tree->impedance_spectrum;
     FOUR_C_ASSERT(spectrum.size() > 2,

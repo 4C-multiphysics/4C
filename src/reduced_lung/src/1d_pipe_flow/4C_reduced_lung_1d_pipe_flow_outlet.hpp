@@ -5,35 +5,23 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#ifndef FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_TERMINAL_UNIT_HPP
-#define FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_TERMINAL_UNIT_HPP
+#ifndef FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_OUTLET_HPP
+#define FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_OUTLET_HPP
 
 #include "4C_config.hpp"
 
 #include "4C_reduced_lung_1d_pipe_flow_input.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_structured_tree.hpp"
+#include "4C_utils_function.hpp"
 
+#include <functional>
 #include <variant>
 
 FOUR_C_NAMESPACE_OPEN
-namespace ReducedLung1DPipe
+namespace ReducedLung::PipeFlow1D
 {
-  namespace TerminalUnit
+  namespace OutletModels
   {
-    /**
-     * @brief Container for all terminal unit elements.
-     *
-     * Stores identifiers for each terminal unit,
-     * which are used across all rheological and elasticity models.
-     */
-    struct TerminalUnitData
-    {
-      // nodal ID
-      int global_node_id;
-      // Owner
-      int node_owner;
-    };
-
     // ----- Rheological models of viscoelasticity -----
 
     /**
@@ -115,7 +103,7 @@ namespace ReducedLung1DPipe
     };
 
     /**
-     * @brief Combination of rheological and elasticity models for terminal units.
+     * @brief Combination of rheological and elasticity models for outlets.
      */
     struct RheologicalElasticityModel
     {
@@ -126,29 +114,28 @@ namespace ReducedLung1DPipe
     };
 
     /**
-     * @brief Variant type for terminal unit models.
+     * @brief Variant type for outlet models.
      */
-    using TerminalUnitModelVariant =
-        std::variant<RheologicalElasticityModel, WindkesselModel, StructuredTreeTerminalUnit>;
+    using OutletVariant =
+        std::variant<RheologicalElasticityModel, WindkesselModel, StructuredTreeOutlet>;
 
     /**
-     * @brief Encapsulates a terminal unit model.
+     * @brief Encapsulates an outlet model.
      *
-     * Stores the element-specific data and associated evaluation functions
-     * (residuals, jacobians, internal state updates, end-of-timestep routines) for a given model
-     * combination. Every terminal-unit specific information or action can be found here.
+     * Stores the associated evaluation functions (residuals, jacobians, internal state updates,
+     * end-of-timestep routines) for a given model combination. Every outlet specific information
+     * or action can be found here.
      */
-    struct TerminalUnitModel
+    struct Outlet
     {
-      TerminalUnitData data;
-      TerminalUnitModelVariant model;
+      OutletVariant model;
 
       /**
-       * Evaluates the residual and the jacobian on a terminal unit depending on area A.
+       * Evaluates the residual and the jacobian on an outlet depending on area A.
        * @param area_A Updated through Newton iterations.
-       * @param reference_area_A0 Reference area of 1D terminal unit.
+       * @param reference_area_A0 Reference area of the 1D outlet node.
        * @param beta wall stiffness parameter
-       * @param Pext External pressure at the terminal 1D node.
+       * @param Pext External pressure at the outlet 1D node.
        * @param density_rho Density of the fluid.
        * @param characteristic_W_outgoing Characteristic traveling outside the 1D domain.
        * @param dt Time step size.
@@ -171,7 +158,7 @@ namespace ReducedLung1DPipe
           const double density_rho, const double characteristic_W_outgoing, const double dt);
 
       /**
-       * Updates the data stored in the TerminalUnit container, depending on the respective
+       * Updates the data stored in the outlet container, depending on the respective
        * rheological model.
        * @param flow_Q Flow condition applied to the boundary node.
        * @param dt Time step size.
@@ -180,51 +167,53 @@ namespace ReducedLung1DPipe
        * @param density_rho Density of the fluid
        * @param characteristic_W_outgoing Characteristic wave traveling outside the 1D domain.
        */
-      void update_terminal_unit_data(const double flow_Q, const double dt, const double area_A,
+      void update_outlet_data(const double flow_Q, const double dt, const double area_A,
           const double beta, const double density_rho, const double characteristic_W_outgoing);
     };
 
-    TerminalUnitModel create_terminal_unit_model(const ReducedLung1dPipeFlow::Parameters& params,
-        int global_id, double root_radius, int node_owner);
+    Outlet create_outlet_model(const std::function<const Core::Utils::FunctionOfAnything&(int)>&
+                                   function_of_anything_by_id,
+        const Parameters& parameters, const Parameters::BoundaryConditions::Outlet& definition,
+        int global_id, int outlet_element_id, double root_radius);
 
     /**
      * Evaluates the linear elastic pressure if ElasticityModel == LinearElasticity.
      * @param linear_elastic_model Chosen model: LinearElasticity
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @param Q Flow depending on area: Q = u(A) * A
      * @param dt Time step size.
      * @return p_el
      */
     double evaluate_linear_elastic_pressure(LinearElasticity& linear_elastic_model,
-        const RheologicalElasticityModel& terminal_unit_model, const double Q, const double dt);
+        const RheologicalElasticityModel& outlet_model, const double Q, const double dt);
 
     /**
      * Evaluates the linear elastic pressure gradient with respect to area A if ElasticityModel ==
      * LinearElasticity.
      * @param linear_elastic_model Chosen model: LinearElasticity.
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @param dQdA Derivative of flow with respect  to area A.
      * @param dt Time step size.
      * @return dpel_dA
      */
     double evaluate_linear_elastic_pressure_gradient(LinearElasticity& linear_elastic_model,
-        const RheologicalElasticityModel& terminal_unit_model, const double dQdA, const double dt);
+        const RheologicalElasticityModel& outlet_model, const double dQdA, const double dt);
 
     /**
      * Evaluates the Ogden Hyperelastic pressure p_el.
      * @param ogden_hyperelastic_model  Chosen model: OgdenHyperelasticity
      * @param Q Flow as function of area A: Q = A * u
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @param dt Time step size.
      * @return p_el
      */
     double evaluate_ogden_hyperelastic_pressure(OgdenHyperelasticity& ogden_hyperelastic_model,
-        const double Q, const RheologicalElasticityModel& terminal_unit_model, const double dt);
+        const double Q, const RheologicalElasticityModel& outlet_model, const double dt);
 
     /**
      * Evaluate Ogden Hyperelastic pressure gradient, derivative of p_el w.r.t. A.
      * @param ogden_hyperelastic_model Chosen model: OgdenHyperelasticity
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @param Q
      * @param dQdA
      * @param dt
@@ -232,43 +221,43 @@ namespace ReducedLung1DPipe
      */
     double evaluate_ogden_hyperelastic_pressure_gradient(
         OgdenHyperelasticity& ogden_hyperelastic_model,
-        const RheologicalElasticityModel& terminal_unit_model, const double Q, const double dQdA,
+        const RheologicalElasticityModel& outlet_model, const double Q, const double dQdA,
         const double dt);
 
     /**
      * Evaluate residual when RheologyModel is Kelvin Voigt.
      * @param area_A Updated area in Newton iterations.
      * @param velocity_u Velocity, computed from updated A.
-     * @param reference_area_A0 Reference area of terminal 1D node.
+     * @param reference_area_A0 Reference area of outlet 1D node.
      * @param beta Wall stiffness parameter in 1D.
-     * @param Pext External pressure at terminal 1D node.
+     * @param Pext External pressure at outlet 1D node.
      * @param kelvin_voigt_model Chosen model: KelvinVoigt
      * @param elastic_pressure_p_el Elastic pressure computed depending on chosen ElasticityModel
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @return
      */
     double evaluate_kelvin_voigt_residual(const double area_A, const double velocity_u,
         const double reference_area_A0, const double beta, const double Pext,
         const KelvinVoigt& kelvin_voigt_model, const double elastic_pressure_p_el,
-        const RheologicalElasticityModel& terminal_unit_model);
+        const RheologicalElasticityModel& outlet_model);
 
     /**
      * Evaluate residual when RheologyModel is Four Element Maxwell.
      * @param area_A Updated area in Newton iterations.
      * @param velocity_u Velocity, computed from updated A.
-     * @param reference_area_A0 Reference area of terminal 1D node.
+     * @param reference_area_A0 Reference area of outlet 1D node.
      * @param beta Wall stiffness parameter in 1D.
-     * @param Pext External pressure at terminal 1D node.
+     * @param Pext External pressure at outlet 1D node.
      * @param four_element_maxwell_model Chosen model: FourElementMaxwell
      * @param elastic_pressure_p_el Elastic pressure computed depending on chosen ElasticityModel
      * @param dt Time step size.
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @return
      */
     double evaluate_four_element_maxwell_residual(const double area_A, const double velocity_u,
         const double reference_area_A0, const double beta, const double Pext,
         const FourElementMaxwell& four_element_maxwell_model, const double elastic_pressure_p_el,
-        const double dt, const RheologicalElasticityModel& terminal_unit_model);
+        const double dt, const RheologicalElasticityModel& outlet_model);
 
     /**
      * Calculates jacobian df/dA for KelvinVoigt model.
@@ -276,12 +265,12 @@ namespace ReducedLung1DPipe
      * @param beta Wall stiffness parameter in 1D.
      * @param kelvin_voigt_model Model containing information of material behavior.
      * @param dp_el_dA Derivative of elastic pressure w.r.t Newton-Raphson variable A.
-     * @param terminal_unit_model Struct containing information of terminal unit.
+     * @param outlet_model Struct containing information of the outlet.
      * @return jacobian
      */
     double evaluate_kelvin_voigt_jacobian(const double area_A, const double dQdA, const double beta,
         const KelvinVoigt& kelvin_voigt_model, const double dp_el_dA,
-        const RheologicalElasticityModel& terminal_unit_model);
+        const RheologicalElasticityModel& outlet_model);
 
     /**
      * Calculates jacobian df/dA for FourElementMaxwell model.
@@ -291,37 +280,30 @@ namespace ReducedLung1DPipe
      * @param four_element_maxwell_model Model containing information of material behavior.
      * @param dp_el_dA Derivative of elastic pressure w.r.t Newton-Raphson variable A.
      * @param dt Time step size.
-     * @param terminal_unit_model TerminalUnitData storing geometrical information of terminal node.
+     * @param outlet_model Outlet data storing geometrical information of the outlet node.
      * @return jacobian
      */
     double evaluate_four_element_maxwell_jacobian(const double area_A, const double dQdA,
         const double beta, const FourElementMaxwell& four_element_maxwell_model,
-        const double dp_el_dA, const double dt,
-        const RheologicalElasticityModel& terminal_unit_model);
+        const double dp_el_dA, const double dt, const RheologicalElasticityModel& outlet_model);
 
     /**
      * Initializes the corresponding rheological model.
-     * @param rheology_model Struct RheologicalModel from input file
-     * @param global_id global node ID of terminal unit node
-     * @return RheologicalModel for terminal unit
+     * @param model Struct with rheological model parameters from the input file
+     * @param outlet_element_id id of the pipe element next to the outlet node, used to access the
+     * input fields
+     * @return RheologicalModel for the outlet
      */
     RheologicalModel create_rheological_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::RheologicalModel& rheology_model,
-        const int global_id);
+        const Parameters::BoundaryConditions::Outlet::RheologicalElasticity& model,
+        int outlet_element_id);
 
-    /**
-     * Initializes the corresponding elasticity model.
-     * @param elasticity_model Struct ElasticityModel from input file
-     * @param global_id global node ID of terminal unit node
-     * @return ElasticityModel for terminal unit
-     */
     ElasticityModel create_elasticity_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::ElasticityModel& elasticity_model,
-        const int global_id);
+        const Parameters::BoundaryConditions::Outlet::RheologicalElasticity& model,
+        int outlet_element_id);
 
     WindkesselModel create_windkessel_model(
-        const ReducedLung1dPipeFlow::Parameters::TerminalUnits::WindkesselModel& windkessel_model,
-        const int global_id);
+        const Parameters::BoundaryConditions::Outlet::Windkessel& model, int outlet_element_id);
 
     double evaluate_windkessel_residual(const double area_A, const double velocity_u,
         const double reference_area_A0, const double beta, const double Pext,
@@ -330,7 +312,7 @@ namespace ReducedLung1DPipe
     double evaluate_windkessel_jacobian(
         const double area_A, const double dQdA, const double beta, const WindkesselModel& wk_model);
 
-  }  // namespace TerminalUnit
-}  // namespace ReducedLung1DPipe
+  }  // namespace OutletModels
+}  // namespace ReducedLung::PipeFlow1D
 FOUR_C_NAMESPACE_CLOSE
-#endif  // FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_TERMINAL_UNIT_HPP
+#endif  // FOUR_C_REDUCED_LUNG_1D_PIPE_FLOW_OUTLET_HPP

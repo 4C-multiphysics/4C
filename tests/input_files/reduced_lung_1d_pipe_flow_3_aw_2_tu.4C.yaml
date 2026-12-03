@@ -1,46 +1,48 @@
 TITLE:
-  - "Example with 3 airways and 2 outlet boundaries with terminal units (LinearElasticity and KelvinVoigt)"
-reduced_lung:
-  general:
-    final_time: 0.15
-    steps: 15000
-    result_every: 100000
-    fluid_properties:
-      density_rho: 1.176e-06
-      viscosity_mu: 1.79105e-05
-    geometry_parameters:
-      reference_radius_r0:
-        from_file: reduced_lung_1d_pipe_flow_3_aw_2_tu.json
-      thickness_th:
-        constant: 0.1
-    material_parameters:
-      Poisson_ratio_nue: 0.49
-      Young_E:
-        constant: 5000
-    boundary_conditions:
-      input: pressure
-      function_ID: 1
-      output: terminal_unit
-      condition_outflow: 0
-    terminal_units:
-      terminal_unit_type:
-        constant: RheologicalElasticity
-      rheological_model:
-        rheological_model_type:
-          constant: KelvinVoigt
-        kelvin_voigt:
-          viscosity_kelvin_voigt_eta:
-            constant: 0
-      elasticity_model:
-        acinar_reference_volume_v0:
-          constant: 4.2
-        elasticity_model_type:
-          constant: Linear
-        linear:
-          elasticity_e:
-            constant: 1.0
+  - "Example with 3 pipe elements and a global rheological elasticity outlet (Linear elasticity and Kelvin-Voigt
+    rheology)"
 PROBLEM TYPE:
   PROBLEMTYPE: "Reduced_Lung_1D_Pipe_Flow"
+reduced_lung_1d_pipe_flow:
+  dynamics:
+    time_increment: 1.0e-5
+    number_of_steps: 15000
+    results_every: 0
+    linear_solver: 1
+  geometry:
+    file: "vtu/reduced_lung_1d_pipe_flow_3_aw_2_tu.vtu"
+  fluid_properties:
+    density: 1.176e-06
+    dynamic_viscosity: 1.79105e-05
+  vessels:
+    radius:
+      from_mesh: "radius"
+    wall_thickness:
+      constant: 0.1
+    young_modulus:
+      constant: 5000
+    poisson_ratio: 0.49
+  boundary_conditions:
+    pressure:
+      - id: 1
+        function_id: 1
+    outlet:
+      type: RheologicalElasticity
+      rheological_elasticity_model:
+        v0:
+          constant: 4.2
+        rheological_model:
+          rheological_model_type:
+            constant: KelvinVoigt
+          kelvin_voigt:
+            viscosity_kelvin_voigt_eta:
+              constant: 0
+        elasticity_model:
+          elasticity_model_type:
+            constant: Linear
+          linear:
+            elasticity_e:
+              constant: 1.0
 IO/RUNTIME VTK OUTPUT:
   OUTPUT_DATA_FORMAT: ascii
 SOLVER 1:
@@ -48,28 +50,6 @@ SOLVER 1:
   NAME: "Arterial_Network_Solver"
 FUNCT1:
   - SYMBOLIC_FUNCTION_OF_TIME: "t"
-
-NODE COORDS:
-  - NODE 1 COORD 0.0 0.0 0.0
-  - NODE 2 COORD 1.0 0.0 0.0
-  - NODE 3 COORD 1.0 0.0 0.0
-  - NODE 4 COORD 1.0 1.0 0.0
-  - NODE 5 COORD 1.0 0.0 0.0
-  - NODE 6 COORD 1.0 -1.0 0.0
-ARTERY ELEMENTS:
-  - 1 ART LINE2 1 2 MAT 1 GP 5 TYPE LinExp DIAM 26.52
-  - 2 ART LINE2 3 4 MAT 1 GP 5 TYPE LinExp DIAM 16.4
-  - 3 ART LINE2 5 6 MAT 1 GP 5 TYPE LinExp DIAM 10.4
-MATERIALS:
-  - MAT: 1
-    MAT_CNST_ART:
-      VISCOSITY: 0.04
-      DENS: 0.001
-      YOUNG: 400000
-      NUE: 0.5
-      TH: 1.63
-      PEXT1: 0
-      PEXT2: 0
 RESULT DESCRIPTION:
   - ARTNET:
       DIS: "artery"
@@ -79,13 +59,13 @@ RESULT DESCRIPTION:
       TOLERANCE: 1e-8
   - ARTNET:
       DIS: "artery"
-      NODE: 4
+      NODE: 3
       QUANTITY: "flow"
       VALUE: 4.19632846
       TOLERANCE: 1e-8
   - ARTNET:
       DIS: "artery"
-      NODE: 6
+      NODE: 4
       QUANTITY: "flow"
       VALUE: 4.19444068
       TOLERANCE: 1e-8

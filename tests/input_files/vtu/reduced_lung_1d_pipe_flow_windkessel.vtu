@@ -1,0 +1,46 @@
+<VTKFile type="UnstructuredGrid" version="1.0" byte_order="LittleEndian">
+  <UnstructuredGrid>
+    <!-- Straight tube of length 0.08 made of 8 cells in x-direction, neighboring cells share their
+         node. The cell data provides the element-wise parameters of the global Windkessel outlet. -->
+    <Piece NumberOfPoints="9" NumberOfCells="8">
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">
+          0.00 0.0 0.0  0.01 0.0 0.0  0.02 0.0 0.0  0.03 0.0 0.0  0.04 0.0 0.0  0.05 0.0 0.0  0.06 0.0 0.0  0.07 0.0 0.0  0.08 0.0 0.0
+        </DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int64" Name="connectivity" format="ascii">
+          0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="ascii">
+          2 4 6 8 10 12 14 16
+        </DataArray>
+        <DataArray type="UInt8" Name="types" format="ascii">
+          3 3 3 3 3 3 3 3
+        </DataArray>
+      </Cells>
+      <CellData>
+        <DataArray type="Int32" Name="block_id" format="ascii">
+          1 1 1 1 1 1 1 1
+        </DataArray>
+        <DataArray type="Float64" Name="windkessel_R_p" format="ascii">
+          3.38e8 3.38e8 3.38e8 3.38e8 3.38e8 3.38e8 3.38e8 3.38e8
+        </DataArray>
+        <DataArray type="Float64" Name="windkessel_C" format="ascii">
+          1.75e-10 1.75e-10 1.75e-10 1.75e-10 1.75e-10 1.75e-10 1.75e-10 1.75e-10
+        </DataArray>
+        <DataArray type="Float64" Name="windkessel_R_d" format="ascii">
+          1.78e9 1.78e9 1.78e9 1.78e9 1.78e9 1.78e9 1.78e9 1.78e9
+        </DataArray>
+        <DataArray type="Float64" Name="windkessel_p_peripheral" format="ascii">
+          0 0 0 0 0 0 0 0
+        </DataArray>
+      </CellData>
+      <PointData>
+        <DataArray type="Int32" Name="bc_id" format="ascii">
+          1 0 0 0 0 0 0 0 0
+        </DataArray>
+      </PointData>
+    </Piece>
+  </UnstructuredGrid>
+</VTKFile>
