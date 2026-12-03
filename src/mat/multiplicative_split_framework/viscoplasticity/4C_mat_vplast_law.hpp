@@ -170,8 +170,9 @@ namespace Mat
               const = 0;
 
       /*!
-       * @brief Evaluate the residual of the inverse flow rule (flow rule solved for the stress
-       * instead of the plastic strain rate)
+       * @brief Evaluate the flow stress residual, i.e., the residual of the flow rule solved for
+       * the equivalent stress instead of the plastic strain rate (flow stress rule). In this form,
+       * the equivalent stress enters linearly, with an exponent of 1.
        *
        * @param[in] equiv_stress Equivalent stress \f$ \overline{\sigma}  \f$
        * @param[in] equiv_plastic_strain Equivalent plastic strain \f$ \varepsilon^{\text{p}}\f$
@@ -179,14 +180,14 @@ namespace Mat
        * @param[in] dt Time step size
        * @param[in] scaling Scaling of the residual
        * @param[out] err_status Output variable: error in the evaluation?
-       * @return Residual of the inverse flow rule
+       * @return Flow stress residual
        */
       [[nodiscard]] virtual double evaluate_flow_stress_residual(double equiv_stress,
           double equiv_plastic_strain, double plastic_strain_increment, double dt, double scaling,
           Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::ErrorType& err_status) const = 0;
 
       /*!
-       * @brief Evaluate the derivatives of the residual of the inverse flow rule
+       * @brief Evaluate the derivatives of the flow stress residual
        *
        * @param[in] equiv_stress Equivalent stress \f$ \overline{\sigma}  \f$
        * @param[in] equiv_plastic_strain Equivalent plastic strain \f$ \varepsilon^{\text{p}}\f$
@@ -194,7 +195,8 @@ namespace Mat
        * @param[in] dt Time step size
        * @param[in] scaling Scaling of the residual
        * @param[out] err_status Output variable: error in the evaluation?
-       * @return Derivatives of the residual w.r.t. the equivalent stress and plastic strain
+       * @return Derivatives of the flow stress residual w.r.t. the equivalent stress and the
+       * equivalent plastic strain
        */
       [[nodiscard]] virtual FlowStressResidualDerivs evaluate_derivatives_of_flow_stress_residual(
           double equiv_stress, double equiv_plastic_strain, double plastic_strain_increment,
