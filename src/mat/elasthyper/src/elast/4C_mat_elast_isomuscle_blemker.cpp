@@ -210,10 +210,9 @@ void Mat::Elastic::IsoMuscleBlemker::add_stress_aniso_modified(
   modcmat.update(delta8, IddI5sumdI5Id, 1.0);
   modcmat.update(delta10, dI5dI5, 1.0);
   modcmat.update(delta11, MdI5sumdI5M, 1.0);
-  Core::LinAlg::FourTensorOperations::add_elasticity_tensor_product(
-      modcmat, delta12, Id3, M_mat, 1.0);  // summand 12 = ddI5/dC^2 = Id_ik*M_jl ...
-  Core::LinAlg::FourTensorOperations::add_elasticity_tensor_product(
-      modcmat, delta12, M_mat, Id3, 1.0);  // ... + M_ik*Id_jl
+  // ddI5/dC^2 = Id o M + M o Id with (A o B)_ijkl = 1/2 (A_ik B_jl + A_il B_jk)
+  Core::LinAlg::FourTensorOperations::add_symmetric_holzapfel_product(
+      modcmat, Id3, M_mat, 0.5 * delta12);
   modcmat.scale(std::pow(J, -4.0 / 3.0));
 
   // modified projection tensor Psl = Cinv o Cinv - 1/3 Cinv x Cinv
