@@ -276,6 +276,6 @@ void Mat::Elastic::IsoMuscleBlemker::evaluate_total_fiber_cauchy_stress_and_deri
   sigma_fiber_total = (sigma_max * f_passive + sigma_max_ft * f_active) * lambdaM / lambda_ofl;
   deriv_sigma_fiber_total =
       (sigma_max * deriv_f_passive + sigma_max_ft * deriv_f_active) * lambdaM / lambda_ofl +
-      sigma_fiber_total / lambda_ofl;
+      sigma_fiber_total / lambdaM;
 }
 FOUR_C_NAMESPACE_CLOSE
