@@ -5,7 +5,8 @@ TITLE:
     active material response (cube 2, 3)."
   - "Cube 3 additionally tests the velocity dependence of the active forces while cube 2 neglects this
     dependency."
-  - "Fibers are aligned in z-direction."
+  - "Fibers of cube 1 and 2 are tilted by 30 degrees from the z-direction in the x-z plane, such that
+    the deformation includes shear; fibers of cube 3 are aligned in z-direction."
   - "Boundary conditions:"
   - "Cube 1: uniaxial compression/extension"
   - "- fixed on the bottom surface (z=0) to zero displacement in z-direction"
@@ -17,7 +18,7 @@ TITLE:
   - "- fixed on the sides x=2 and y=0 to zero displacement in x- respectively y-direction"
   - "- unconstrained top surface (z=1)"
   - "Fibers:"
-  - "- Element fiber notation (FIBER1 FIBER 2): FIBER 1 in z-direction"
+  - "- FIBER_ORIENTATION [sin(30 deg), 0, cos(30 deg)] (cube 1, 2) and [0, 0, 1] (cube 3)"
   - "Elements:"
   - "- HEX8"
   - "Materials: Weickenmeier muscle material; units are kg, mm, s"
@@ -34,7 +35,7 @@ TITLE:
     modelling of skeletal muscles based on the finite element method', Computer Methods in Biomechanics
     and Biomedical Engineering, vol. 11, no. 5, 2008, doi: 10.1080/10255840701771750\""
   - "Note that incompressibility parameter kappa was divided by 10 to decrease simulation runtime"
-  - "Dynamictype: Static"
+  - "Dynamictype: Statics"
   - "Resultscheck:"
   - "Cube 1: stresses in z-direction of top surface nodes"
   - "Cube 2 and 3: displacements of top surface nodes"
@@ -44,12 +45,13 @@ STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   RESULTSEVERY: 10
   RESTARTEVERY: 10
+  PREDICT: "TangDis"
   TIMESTEP: 0.0001
   NUMSTEP: 150
   MAXTIME: 0.015
   TOLDISP: 1e-09
   TOLRES: 1e-09
-  MAXITER: 100
+  MAXITER: 10
   LINEAR_SOLVER: 1
 SOLVER 1:
   SOLVER: "UMFPACK"
@@ -74,49 +76,49 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 1
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001847317
+      VALUE: 40.90840406920736
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 4
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001845748
+      VALUE: 42.70480220123581
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 5
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001846197
+      VALUE: 34.34851255931795
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 8
       QUANTITY: "stress_zz"
-      VALUE: 144.037950018469
+      VALUE: 35.860311572072476
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 9
       QUANTITY: "dispz"
-      VALUE: -0.3023875096843267
+      VALUE: -0.1967598732277263
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 12
       QUANTITY: "dispz"
-      VALUE: -0.30238750968432654
+      VALUE: -0.2744763409134001
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 13
       QUANTITY: "dispz"
-      VALUE: -0.3023875096843265
+      VALUE: -0.22074939226140866
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 16
       QUANTITY: "dispz"
-      VALUE: -0.3023875096843262
+      VALUE: -0.2926909480924126
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
@@ -169,7 +171,7 @@ MATERIALS:
       ACTVALUES: [0]
       DENS: 1
       FIBER_ORIENTATION:
-        constant: [0, 0, 1]
+        constant: [0.5, 0, 0.8660254037844386]
   - MAT: 2
     MAT_Muscle_Weickenmeier:
       ALPHA: 19.69
@@ -196,7 +198,7 @@ MATERIALS:
       ACTVALUES: [1]
       DENS: 1
       FIBER_ORIENTATION:
-        constant: [0, 0, 1]
+        constant: [0.5, 0, 0.8660254037844386]
   - MAT: 3
     MAT_Muscle_Weickenmeier:
       ALPHA: 19.69
