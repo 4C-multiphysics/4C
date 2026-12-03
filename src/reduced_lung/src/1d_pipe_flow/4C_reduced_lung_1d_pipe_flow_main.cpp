@@ -37,6 +37,7 @@
 #include <ranges>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -828,6 +829,8 @@ namespace ReducedLung::PipeFlow1D
         local_in_out_nodes, comm);  // contains all nodes with normal_in_out = +/-1
     std::unordered_set<int> visited_nodes;
     std::vector<JunctionInfo> all_junctions;
+    // Nodes of all junctions, including those this rank does not participate in.
+    std::unordered_set<int> junction_node_ids;
     std::vector<int> outlet_boundary_nodes;
     std::vector<OutletModels::Outlet> all_outlets;
     std::unordered_map<int, std::size_t> outlet_model_index_by_global_nid;
@@ -861,6 +864,7 @@ namespace ReducedLung::PipeFlow1D
 
       if (junction_info.node_ids.size() > 1)
       {
+        junction_node_ids.insert(junction_info.node_ids.begin(), junction_info.node_ids.end());
         bool does_this_rank_participate = std::ranges::find(junction_info.node_owners, mpi_rank) !=
                                           junction_info.node_owners.end();
         if (does_this_rank_participate) all_junctions.emplace_back(junction_info);
@@ -999,7 +1003,7 @@ namespace ReducedLung::PipeFlow1D
         // check if junction or outer boundary
 
         // set property if node is junction or boundary
-        if (normals_for_junctions.get_map().lid(global_node_id) != -1)
+        if (junction_node_ids.contains(global_node_id))
         {
           is_junction[inode] = true;
         }

@@ -1612,6 +1612,7 @@ __four_c_test_vtk(BASED_ON ${current_restart} PVD_RESULT_FILE xxx-restart-reduce
 four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_continuous.4C.yaml NP 2 REQUIRED_DEPENDENCIES VTK)
 four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_discontinuous.4C.yaml NP 2 REQUIRED_DEPENDENCIES VTK)
 four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_junction.4C.yaml NP 2 REQUIRED_DEPENDENCIES VTK)
+four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_junction.4C.yaml NP 3 REQUIRED_DEPENDENCIES VTK)
 four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_3_aw_2_tu.4C.yaml NP 2 REQUIRED_DEPENDENCIES VTK)
 four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_structured_tree_tu.4C.yaml NP 2 REQUIRED_DEPENDENCIES FFTW VTK)
 four_c_test(TEST_FILE reduced_lung_1d_pipe_flow_windkessel.4C.yaml NP 3 REQUIRED_DEPENDENCIES VTK)
