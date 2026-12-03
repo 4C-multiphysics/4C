@@ -167,7 +167,8 @@ void Mat::Elastic::IsoMuscleBlemker::add_stress_aniso_modified(
                   (8. * G2 * std::pow(H3, 2.)) / (std::pow(H2, 2.)) +
                   (2. * B2 * G2 * (3. * H1 - 2. * modI1 * lambdaM)) / (H2 * std::pow(modI4, 2.)) -
                   (8. * B2 * G2 * std::pow(H3, 2.) * H1) / (std::pow(H2, 3.));
-  delta7 += 2. * (-sigma_fiber_total / std::pow(modI4, 2.) + deriv_sigma_fiber_total / modI4);
+  delta7 += 2. * (-sigma_fiber_total / std::pow(modI4, 2.) +
+                     deriv_sigma_fiber_total / (2. * lambdaM * modI4));
   double delta8 = (2. * B2 * G2 * H1) / (std::pow(H2, 3.)) - (2. * G2) / (std::pow(H2, 2.));
   double delta10 =
       (2. * G2) / (std::pow(H2, 2) * modI4) - (2. * B2 * G2 * H1) / (modI4 * std::pow(H2, 3.));
