@@ -479,6 +479,14 @@ namespace Core::LinAlg
    * auto trace = einsum<"ii">(A); // trace of matrix A
    * @endcode
    *
+   * @note The order of the indices of the result cannot be specified: the free indices are sorted
+   * alphabetically, independent of their order in the index strings. Example:
+   * @code{.cpp}
+   * auto C = einsum<"jk", "ki">(A, B);
+   * @endcode
+   * The free indices are j and i. Since they are sorted alphabetically, the result is
+   * C_ij = A_jk B_ki = (A B)_ji, i.e., C = (A B)^T (and not C_ji = A_jk B_ki, i.e., C = A B).
+   *
    * @note Using the Einstein convention is a powerful way to express tensor operations, however,
    * it does not necessarily minimize the number of floating-point operations. The cost of
    * evaluating the Einstein summation is:
