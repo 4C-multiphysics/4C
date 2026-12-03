@@ -8,10 +8,8 @@
 #include "4C_mat_elast_isomuscle_blemker.hpp"
 
 #include "4C_global_data.hpp"
-#include "4C_linalg_fixedsizematrix_generators.hpp"
 #include "4C_linalg_fixedsizematrix_tensor_products.hpp"
-#include "4C_linalg_fixedsizematrix_voigt_notation.hpp"
-#include "4C_linalg_tensor_conversion.hpp"
+#include "4C_linalg_tensor_generators.hpp"
 #include "4C_mat_elasthyper_service.hpp"
 #include "4C_mat_muscle_utils.hpp"
 #include "4C_mat_service.hpp"
@@ -58,38 +56,24 @@ void Mat::Elastic::IsoMuscleBlemker::add_stress_aniso_modified(
     Core::LinAlg::SymmetricTensor<double, 3, 3>& stress, double I3, const int gp, const int eleGID,
     const EvaluationContext<3>& context)
 {
-  // right Cauchy Green tensor C in matrix notation
-  const Core::LinAlg::Matrix<3, 3> C = Core::LinAlg::make_matrix(Core::LinAlg::get_full(rcg));
+  // volume ratio J and isochoric factor J^(-2/3)
+  const double J = std::sqrt(I3);
+  const double incJ = std::pow(J, -2.0 / 3.0);
 
-  // compute volume ratio J
-  double J = std::sqrt(I3);
-  double incJ = std::pow(J, -2.0 / 3.0);
-
-  // compute modified right Cauchy-Green Tensor
-  Core::LinAlg::Matrix<3, 3> modC(Core::LinAlg::Initialization::uninitialized);
-  modC.update(incJ, C, 0.0);
+  // modified right Cauchy-Green tensor
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> modC = incJ * rcg;
 
   // interpolate fiber orientation at current integration point
-  Core::LinAlg::Tensor<double, 3> orientation =
+  const Core::LinAlg::Tensor<double, 3> orientation =
       params_->fiber_orientation_.interpolate(eleGID, context.xi->as_span());
 
   // structural tensor M, i.e. dyadic product of fibre directions
   const Core::LinAlg::SymmetricTensor<double, 3, 3> M = Core::LinAlg::self_dyadic(orientation);
-  Core::LinAlg::Matrix<6, 1> Mv = Core::LinAlg::make_stress_like_voigt_view(M);
-  const Core::LinAlg::Matrix<3, 3> M_mat = Core::LinAlg::make_matrix(Core::LinAlg::get_full(M));
 
-  // compute modified invariants modI1, modI4 and modI5
-  double modI1 = modC(0, 0) + modC(1, 1) + modC(2, 2);
-
-  Core::LinAlg::Matrix<3, 3> modCM(Core::LinAlg::Initialization::zero);
-  modCM.multiply_nn(1.0, modC, M_mat);                       // modC*M
-  double modI4 = (modCM(0, 0) + modCM(1, 1) + modCM(2, 2));  // modI4 = tr(modC*M)
-
-  Core::LinAlg::Matrix<3, 3> modC2(Core::LinAlg::Initialization::zero);
-  modC2.multiply_nn(1.0, modC, modC);  // modC*modC
-  Core::LinAlg::Matrix<3, 3> modC2M(Core::LinAlg::Initialization::zero);
-  modC2M.multiply_nn(1.0, modC2, M_mat);                        // (modC*modC)*M
-  double modI5 = (modC2M(0, 0) + modC2M(1, 1) + modC2M(2, 2));  // modI5 = tr((modC*modC)*M)
+  // modified invariants modI1 = tr(modC), modI4 = modC : M and modI5 = modC^2 : M
+  const double modI1 = Core::LinAlg::trace(modC);
+  const double modI4 = Core::LinAlg::ddot(modC, M);
+  const double modI5 = Core::LinAlg::ddot(modC * modC, M);
 
   // compute time-dependent activation level
   const double& alpha = params_->alpha_;
@@ -97,13 +81,13 @@ void Mat::Elastic::IsoMuscleBlemker::add_stress_aniso_modified(
   const double& sigma_max = params_->sigma_max_;
   const double& t_act_start = params_->t_act_start_;
   const double& t_tot = *context.total_time;  // current simulation time
-  double sigma_max_ft = Mat::Utils::Muscle::evaluate_time_dependent_active_stress_tanh(
+  const double sigma_max_ft = Mat::Utils::Muscle::evaluate_time_dependent_active_stress_tanh(
       sigma_max, alpha, beta, t_act_start, t_tot);
 
   // compute total fiber cauchy stress and derivative w.r.t. fibre stretch
   double sigma_fiber_total = 0.0;
   double deriv_sigma_fiber_total = 0.0;
-  double lambdaM = std::sqrt(modI4);  // fiber stretch
+  const double lambdaM = std::sqrt(modI4);  // fiber stretch
   evaluate_total_fiber_cauchy_stress_and_derivative(
       lambdaM, sigma_max_ft, sigma_fiber_total, deriv_sigma_fiber_total);
 
@@ -111,9 +95,9 @@ void Mat::Elastic::IsoMuscleBlemker::add_stress_aniso_modified(
   double H1 = (modI1 * modI4 - modI5) / (2.0 * lambdaM);
   // prevents singularities in cross-fiber-shear-free states
   if ((H1 - 1.0) < 1e-15) H1 = 1.0 + 1e-15;
-  double H2 = std::sqrt(H1 * H1 - 1.0);
-  double H3 = modI1 / (2.0 * lambdaM) - H1 / (2.0 * modI4);
-  double B2 = std::acosh(H1);
+  const double H2 = std::sqrt(H1 * H1 - 1.0);
+  const double H3 = modI1 / (2.0 * lambdaM) - H1 / (2.0 * modI4);
+  const double B2 = std::acosh(H1);
 
   // get material parameters
   const double& G1 = params_->G1_;
@@ -121,132 +105,90 @@ void Mat::Elastic::IsoMuscleBlemker::add_stress_aniso_modified(
 
   // scalar prefactors, gamma_i = derivative of strain-energy function w.r.t. modified
   // invariant i; Psi_iso = W1(modI4, modI5) + W2(mod_I1, modI4, modI5) + W3(modI4)
-  double gamma1 = 2.0 * G2 * (B2 / H2) * lambdaM;
-  double gamma4_1 = -4.0 * G1 * modI5 / std::pow(modI4, 3.0);  // dW1/dI4
-  double gamma4_2 = 4.0 * G2 * (B2 / H2) * H3;                 // dW2/dI4
-  double gamma4_3 = sigma_fiber_total / modI4;                 // dW3/dI4
-  double gamma4 = gamma4_1 + gamma4_2 + gamma4_3;
-  double gamma5 = 2.0 * G1 / std::pow(modI4, 2.0) - 2.0 * G2 * (B2 / H2) / lambdaM;
+  const double gamma1 = 2.0 * G2 * (B2 / H2) * lambdaM;
+  const double gamma4_1 = -4.0 * G1 * modI5 / std::pow(modI4, 3.0);  // dW1/dI4
+  const double gamma4_2 = 4.0 * G2 * (B2 / H2) * H3;                 // dW2/dI4
+  const double gamma4_3 = sigma_fiber_total / modI4;                 // dW3/dI4
+  const double gamma4 = gamma4_1 + gamma4_2 + gamma4_3;
+  const double gamma5 = 2.0 * G1 / std::pow(modI4, 2.0) - 2.0 * G2 * (B2 / H2) / lambdaM;
 
-  // matrix terms for stress evaluation
-  // unitary 3x3 matrix
-  const Core::LinAlg::Matrix<3, 3> Id3 = Core::LinAlg::identity_matrix<3>();
-  Core::LinAlg::Matrix<6, 1> Id3v(Core::LinAlg::Initialization::uninitialized);
-  Core::LinAlg::Voigt::identity_matrix(Id3v);
+  // second-order identity tensor
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> Id =
+      Core::LinAlg::TensorGenerators::identity<double, 3, 3>;
 
-  // sum modC*M + M*modC = dI5/dC
-  Core::LinAlg::Matrix<3, 3> modCMsumMmodC(modCM);
-  modCMsumMmodC.multiply_nn(1.0, M_mat, modC, 1.0);
-  Core::LinAlg::Matrix<6, 1> modCMsumMmodCv(Core::LinAlg::Initialization::uninitialized);
-  Core::LinAlg::Voigt::Stresses::matrix_to_vector(modCMsumMmodC, modCMsumMmodCv);
+  // dI5/dmodC = modC M + M modC
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> dI5dC =
+      Core::LinAlg::assume_symmetry(modC * M + M * modC);
 
   // fictitious 2nd Piola-Kirchhoff stress tensor modS
-  Core::LinAlg::Matrix<3, 3> modS(Core::LinAlg::Initialization::zero);
-  modS.update(gamma1, Id3, 1.0);            // + gamma1*I
-  modS.update(gamma4, M_mat, 1.0);          // + gamma4*M
-  modS.update(gamma5, modCMsumMmodC, 1.0);  // dyad(a0,modC*a0)+dyad(a0*C,a0) = (modC*M)' +modC'*M
-  Core::LinAlg::Matrix<6, 1> modSv(Core::LinAlg::Initialization::uninitialized);
-  Core::LinAlg::Voigt::Stresses::matrix_to_vector(modS, modSv);
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> modS =
+      gamma1 * Id + gamma4 * M + gamma5 * dI5dC;
 
-  // isometric 2nd Piola-Kirchhoff tensor S_iso from fictitious 2nd PK stress
-  double traceCmodS = modSv(0) * rcg(0, 0) + modSv(1) * rcg(1, 1) + modSv(2) * rcg(2, 2) +
-                      2 * (modSv(3) * rcg(0, 1) + modSv(4) * rcg(1, 2) + modSv(5) * rcg(0, 2));
-  Core::LinAlg::SymmetricTensor<double, 3, 3> S_isov =
-      Core::LinAlg::make_symmetric_tensor_from_stress_like_voigt_matrix(modSv);
-  S_isov = incJ * S_isov - incJ / 3.0 * traceCmodS * icg;  // icg comes in stress-like notation
+  // projection tensor P = II - 1/3 Cinv x C and its transpose P^T = II - 1/3 C x Cinv with the
+  // symmetric fourth-order identity tensor II = Id o Id
+  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> II =
+      Core::LinAlg::FourTensorOperations::holzapfel_product(Id);
+  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> P =
+      II - 1.0 / 3.0 * Core::LinAlg::dyadic(icg, rcg);
+  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> PT =
+      II - 1.0 / 3.0 * Core::LinAlg::dyadic(rcg, icg);
 
-  // update 2nd Piola-Kirchhoff  tensor
-  stress += S_isov;
+  // isochoric 2nd Piola-Kirchhoff stress S_iso = J^(-2/3) P : modS
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> S_iso = incJ * Core::LinAlg::ddot(P, modS);
+
+  // update 2nd Piola-Kirchhoff tensor
+  stress += S_iso;
 
   // scalar prefactors for computation of elasticity tensor
-  double delta1 =
+  const double delta1 =
       (2. * G2 * modI4) / (std::pow(H2, 2.)) - (2. * B2 * G2 * H1 * modI4) / (std::pow(H2, 3.));
-  double delta5 = (2. * B2 * G2) / (H2 * lambdaM) + (4. * G2 * H3 * lambdaM) / (std::pow(H2, 2.)) -
-                  (4. * B2 * G2 * H1 * H3 * lambdaM) / (std::pow(H2, 3.));
-  double delta7 = (24. * G1 * modI5) / (std::pow(modI4, 4.)) +
-                  (8. * G2 * std::pow(H3, 2.)) / (std::pow(H2, 2.)) +
-                  (2. * B2 * G2 * (3. * H1 - 2. * modI1 * lambdaM)) / (H2 * std::pow(modI4, 2.)) -
-                  (8. * B2 * G2 * std::pow(H3, 2.) * H1) / (std::pow(H2, 3.));
-  delta7 += 2. * (-sigma_fiber_total / std::pow(modI4, 2.) +
-                     deriv_sigma_fiber_total / (2. * lambdaM * modI4));
-  double delta8 = (2. * B2 * G2 * H1) / (std::pow(H2, 3.)) - (2. * G2) / (std::pow(H2, 2.));
-  double delta10 =
+  const double delta5 = (2. * B2 * G2) / (H2 * lambdaM) +
+                        (4. * G2 * H3 * lambdaM) / (std::pow(H2, 2.)) -
+                        (4. * B2 * G2 * H1 * H3 * lambdaM) / (std::pow(H2, 3.));
+  const double delta7 =
+      (24. * G1 * modI5) / (std::pow(modI4, 4.)) +
+      (8. * G2 * std::pow(H3, 2.)) / (std::pow(H2, 2.)) +
+      (2. * B2 * G2 * (3. * H1 - 2. * modI1 * lambdaM)) / (H2 * std::pow(modI4, 2.)) -
+      (8. * B2 * G2 * std::pow(H3, 2.) * H1) / (std::pow(H2, 3.)) +
+      2. * (-sigma_fiber_total / std::pow(modI4, 2.) +
+               deriv_sigma_fiber_total / (2. * lambdaM * modI4));
+  const double delta8 = (2. * B2 * G2 * H1) / (std::pow(H2, 3.)) - (2. * G2) / (std::pow(H2, 2.));
+  const double delta10 =
       (2. * G2) / (std::pow(H2, 2) * modI4) - (2. * B2 * G2 * H1) / (modI4 * std::pow(H2, 3.));
-  double delta11 = (2. * B2 * G2) / (H2 * std::pow(modI4, 3. / 2.)) -
-                   (8. * G1) / (std::pow(modI4, 3.)) -
-                   (4. * G2 * H3) / (std::pow(H2, 2.) * lambdaM) +
-                   (4. * B2 * G2 * H3 * H1) / (lambdaM * std::pow(H2, 3.));
-  double delta12 = (4. * G1) / (std::pow(modI4, 2.)) - (4. * B2 * G2) / (H2 * lambdaM);
+  const double delta11 = (2. * B2 * G2) / (H2 * std::pow(modI4, 3. / 2.)) -
+                         (8. * G1) / (std::pow(modI4, 3.)) -
+                         (4. * G2 * H3) / (std::pow(H2, 2.) * lambdaM) +
+                         (4. * B2 * G2 * H3 * H1) / (lambdaM * std::pow(H2, 3.));
+  const double delta12 = (4. * G1) / (std::pow(modI4, 2.)) - (4. * B2 * G2) / (H2 * lambdaM);
 
-  // summand tensors for computation of elasticity tensor
-  Core::LinAlg::Matrix<6, 6> IdId(Core::LinAlg::Initialization::uninitialized);
-  IdId.multiply_nt(Id3v, Id3v);  // summand1 = dyad(Id,Id) in Voigt-Notation
+  // precompute ddI5/dmodC^2 = Id o M + M o Id with (A o B)_ijkl = 1/2 (A_ik B_jl + A_il B_jk),
+  // i.e., 1/2 of the symmetric Holzapfel product of Id and M
+  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> ddI5ddC =
+      0.5 * Core::LinAlg::FourTensorOperations::symmetric_holzapfel_product(
+                Core::LinAlg::get_full(Id), Core::LinAlg::get_full(M));
 
-  Core::LinAlg::Matrix<6, 6> IdMsumMId(Core::LinAlg::Initialization::uninitialized);
-  IdMsumMId.multiply_nt(Id3v, Mv);
-  IdMsumMId.multiply_nt(
-      1.0, Mv, Id3v, 1.0);  // summand5 = dyad(Id,Md) + dyad(M,Id) in Voigt-Notation
+  // fictitious elasticity tensor, see Holzapfel (2000), p. 272
+  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> modcmat =
+      std::pow(J, -4.0 / 3.0) *
+      (delta1 * Core::LinAlg::dyadic(Id, Id) +
+          delta5 * (Core::LinAlg::dyadic(Id, M) + Core::LinAlg::dyadic(M, Id)) +
+          delta7 * Core::LinAlg::dyadic(M, M) +
+          delta8 * (Core::LinAlg::dyadic(Id, dI5dC) + Core::LinAlg::dyadic(dI5dC, Id)) +
+          delta10 * Core::LinAlg::dyadic(dI5dC, dI5dC) +
+          delta11 * (Core::LinAlg::dyadic(M, dI5dC) + Core::LinAlg::dyadic(dI5dC, M)) +
+          delta12 * ddI5ddC);
 
-  Core::LinAlg::Matrix<6, 6> MM(Core::LinAlg::Initialization::uninitialized);
-  MM.multiply_nt(Mv, Mv);  // summand7 = dyad(M,M) in Voigt-Notation
-
-  Core::LinAlg::Matrix<6, 6> IddI5sumdI5Id(Core::LinAlg::Initialization::uninitialized);
-  IddI5sumdI5Id.multiply_nt(Id3v, modCMsumMmodCv);
-  IddI5sumdI5Id.multiply_nt(
-      1.0, modCMsumMmodCv, Id3v, 1.0);  // summand8 = dyad(Id,dI5) + dyad(dI5,Id)
-
-  Core::LinAlg::Matrix<6, 6> dI5dI5(Core::LinAlg::Initialization::uninitialized);
-  dI5dI5.multiply_nt(modCMsumMmodCv, modCMsumMmodCv);  // summand10 = dyad(dI5,dI5)
-
-  Core::LinAlg::Matrix<6, 6> MdI5sumdI5M(Core::LinAlg::Initialization::uninitialized);
-  MdI5sumdI5M.multiply_nt(Mv, modCMsumMmodCv);
-  MdI5sumdI5M.multiply_nt(1.0, modCMsumMmodCv, Mv, 1.0);  // summand11 = dyad(M,dI5) + dyad(dI5,M)
-
-  // fictitious elasticity tensor
-  Core::LinAlg::Matrix<6, 6> modcmat(Core::LinAlg::Initialization::uninitialized);
-  modcmat.update(delta1, IdId);
-  modcmat.update(delta5, IdMsumMId, 1.0);
-  modcmat.update(delta7, MM, 1.0);
-  modcmat.update(delta8, IddI5sumdI5Id, 1.0);
-  modcmat.update(delta10, dI5dI5, 1.0);
-  modcmat.update(delta11, MdI5sumdI5M, 1.0);
-  // ddI5/dC^2 = Id o M + M o Id with (A o B)_ijkl = 1/2 (A_ik B_jl + A_il B_jk)
-  Core::LinAlg::FourTensorOperations::add_symmetric_holzapfel_product(
-      modcmat, Id3, M_mat, 0.5 * delta12);
-  modcmat.scale(std::pow(J, -4.0 / 3.0));
-
-  // modified projection tensor Psl = Cinv o Cinv - 1/3 Cinv x Cinv
-  Core::LinAlg::Matrix<6, 1> icg_view = Core::LinAlg::make_stress_like_voigt_view(icg);
-  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> Psl_t =
+  // modified projection tensor Psl = Cinv o Cinv - 1/3 Cinv x Cinv, see Holzapfel (2000), Eq.
+  // (6.170)
+  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> Psl =
       Core::LinAlg::FourTensorOperations::holzapfel_product(icg) -
       1.0 / 3.0 * Core::LinAlg::dyadic(icg, icg);
-  Core::LinAlg::Matrix<6, 6> Psl = Core::LinAlg::make_stress_like_voigt_view(Psl_t);
 
-  // Right Cauchy-Green tensor in stress-like Voigt notation
-  Core::LinAlg::Matrix<6, 1> rcg_stress = Core::LinAlg::make_stress_like_voigt_view(rcg);
-
-  // compute the projection tensor P = II - 1/3 Cinv x C
-  Core::LinAlg::Matrix<6, 6> P(Core::LinAlg::Initialization::uninitialized);
-  Core::LinAlg::Voigt::fourth_order_identity_matrix<Core::LinAlg::Voigt::NotationType::stress,
-      Core::LinAlg::Voigt::NotationType::stress>(P);
-  P.multiply_nt(-1.0 / 3.0, icg_view, rcg_stress, 1.0);
-
-  // compute the transpose of the projection tensor PT = II - 1/3 C x Cinv
-  Core::LinAlg::Matrix<6, 6> PT(Core::LinAlg::Initialization::uninitialized);
-  Core::LinAlg::Voigt::fourth_order_identity_matrix<Core::LinAlg::Voigt::NotationType::stress,
-      Core::LinAlg::Voigt::NotationType::stress>(PT);
-  PT.multiply_nt(-1.0 / 3.0, rcg_stress, icg_view, 1.0);
-
-  // compute isochoric cmat from fictitious elasticiy tensor
-  Core::LinAlg::Matrix<6, 6> cmatiso(Core::LinAlg::Initialization::uninitialized);
-  cmatiso.multiply_nn(P, modcmat);
-  cmatiso.multiply_nn(1.0, modcmat, PT, 1.0);
-  cmatiso.update(2.0 / 3.0 * incJ * traceCmodS, Psl, 1.0);
-  cmatiso.multiply_nt(-4.0 / 3.0, icg_view, Core::LinAlg::make_stress_like_voigt_view(S_isov), 1.0);
-  cmatiso.multiply_nt(-2.0 / 3.0, Core::LinAlg::make_stress_like_voigt_view(S_isov), icg_view, 1.0);
-
-  // update cmat
-  Core::LinAlg::make_stress_like_voigt_view(cmat).update(1.0, cmatiso, 1.0);
+  // isochoric elasticity tensor, see Holzapfel (2000), Eq. (6.168):
+  // cmat_iso = P : modcmat : P^T + 2/3 J^(-2/3) (modS : C) Psl - 2/3 (Cinv x S_iso + S_iso x Cinv)
+  cmat += Core::LinAlg::assume_symmetry(Core::LinAlg::ddot(Core::LinAlg::ddot(P, modcmat), PT)) +
+          2.0 / 3.0 * incJ * Core::LinAlg::ddot(modS, rcg) * Psl -
+          2.0 / 3.0 * (Core::LinAlg::dyadic(icg, S_iso) + Core::LinAlg::dyadic(S_iso, icg));
 }
 
 void Mat::Elastic::IsoMuscleBlemker::evaluate_total_fiber_cauchy_stress_and_derivative(

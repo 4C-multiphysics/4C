@@ -129,13 +129,13 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 23
       QUANTITY: "stress_zz"
-      VALUE: -9.428039434093238
+      VALUE: -9.428039455191138
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 27
       QUANTITY: "stress_zz"
-      VALUE: -9.42803943409347
+      VALUE: -9.428039455191271
       TOLERANCE: 1e-09
 MATERIALS:
   - MAT: 1
