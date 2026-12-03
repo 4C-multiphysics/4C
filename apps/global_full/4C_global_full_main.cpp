@@ -8,6 +8,7 @@
 #include "4C_config.hpp"
 #include "4C_config_revision.hpp"
 
+#include "4C_comm_mpi_abort_terminate_handler.hpp"
 #include "4C_comm_utils.hpp"
 #include "4C_global_data.hpp"
 #include "4C_global_full_io.hpp"
@@ -57,6 +58,9 @@ int main(int argc, char* argv[])
   {
     ~CleanUpMPI() { MPI_Finalize(); }
   } cleanup_mpi;
+
+  // Do not catch exceptions in main: unwinding may hang in destructors that communicate.
+  Core::Communication::set_mpi_abort_terminate_handler();
 
   // Kokkos should be initialized right after MPI.
   Kokkos::ScopeGuard kokkos_guard{};
@@ -171,32 +175,7 @@ int main(int argc, char* argv[])
     feenableexcept(FE_INVALID | FE_DIVBYZERO);
 #endif
 
-/*----------------------------------------------- everything is in here */
-#ifdef FOUR_C_ENABLE_CORE_DUMP
     run(arguments, communicators);
-#else
-    try
-    {
-      run(arguments, communicators);
-    }
-    catch (Core::Exception& err)
-    {
-      constexpr std::string_view line =
-          "\n=========================================================================\n";
-
-      std::cerr << "\n" << line << err.what_with_stacktrace() << line << "\n\n" << std::flush;
-
-      if (communicators.num_groups() > 1)
-      {
-        printf("Global processor %d has thrown an error and is waiting for the remaining procs\n\n",
-            Core::Communication::my_mpi_rank(communicators.global_comm()));
-        Core::Communication::barrier(communicators.global_comm());
-      }
-
-      MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
-    }
-#endif
-    /*----------------------------------------------------------------------*/
 
     get_memory_high_water_mark(communicators.global_comm());
   }
