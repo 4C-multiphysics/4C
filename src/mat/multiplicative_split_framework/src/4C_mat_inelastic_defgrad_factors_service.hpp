@@ -131,9 +131,10 @@ namespace Mat
     /// Reinterpolation, substepping, line search, global time-step reduction)
     enum class ErrorType
     {
-      no_errors,                ///< no errors
-      negative_plastic_strain,  ///< negative plastic strain which does not allow for evaluations
-                                ///< inside the viscoplasticity laws
+      no_errors,               ///< no errors
+      invalid_plastic_strain,  ///< negative plastic strain or negative plastic strain increment,
+                               ///< which does not allow for evaluations inside the
+                               ///< viscoplasticity laws
       overflow_error,  ///< overflow error of the term \f$ \Delta t \dot{\varepsilon}^{\text{p}} \f$
                        ///< (and \f$ \boldsymbol{E}^{\text{p}}  = \exp(- \Delta t
                        ///< \dot{\varepsilon}^{\text{p}} \boldsymbol{N}^{\text{p}}) \f$)

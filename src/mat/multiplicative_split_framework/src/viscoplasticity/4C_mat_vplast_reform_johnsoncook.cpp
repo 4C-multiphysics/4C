@@ -131,7 +131,7 @@ double Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_plastic_strain_rate(
   // substepping)
   if (equiv_plastic_strain < 0.0)
   {
-    err_status = ViscoplastErrorType::negative_plastic_strain;
+    err_status = ViscoplastErrorType::invalid_plastic_strain;
     return -1;
   }
 
@@ -195,7 +195,7 @@ Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_derivatives_of_plastic_stra
   // substepping)
   if (equiv_plastic_strain < 0.0)
   {
-    err_status = ViscoplastErrorType::negative_plastic_strain;
+    err_status = ViscoplastErrorType::invalid_plastic_strain;
     return InelasticDefgradTransvIsotropElastViscoplastUtils::PlasticStrainRateDerivs{
         .deriv_equiv_stress = 0.0, .deriv_plastic_strain = 0.0, .deriv_temperature = 0.0};
   }
@@ -309,7 +309,7 @@ double Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_flow_stress_residual
 
   if (equiv_plastic_strain < 0.0 || plastic_strain_increment < 0.0)
   {
-    err_status = ViscoplastErrorType::negative_plastic_strain;
+    err_status = ViscoplastErrorType::invalid_plastic_strain;
     return 0.0;
   }
 
@@ -334,7 +334,7 @@ Mat::Viscoplastic::ReformulatedJohnsonCook::evaluate_derivatives_of_flow_stress_
 
   if (equiv_plastic_strain < 0.0 || plastic_strain_increment < 0.0)
   {
-    err_status = ViscoplastErrorType::negative_plastic_strain;
+    err_status = ViscoplastErrorType::invalid_plastic_strain;
     return {};
   }
 
