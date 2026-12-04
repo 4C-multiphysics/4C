@@ -349,6 +349,15 @@ namespace ReducedLung
       boundary_conditions.requires_total_terminal_unit_volume =
           !bc_parameters.volume_dependent_pleural_pressure.empty();
 
+      boundary_conditions.pressure_definitions.clear();
+      for (const auto& [id, definition] : definitions)
+      {
+        if (definition.constrained_variable == ConstrainedVariable::Pressure)
+        {
+          boundary_conditions.pressure_definitions.emplace(id, definition.value_model);
+        }
+      }
+
       std::map<int, size_t> model_indices;
       std::map<std::pair<int, ConstrainedVariable>, int> bc_per_node_and_variable;
       int local_bc_id = 0;
@@ -449,6 +458,20 @@ namespace ReducedLung
           local_bc_id++;
         }
       }
+    }
+
+    double prescribed_pressure(const BoundaryConditionContainer& boundary_conditions,
+        int definition_id, int global_element_id, double time)
+    {
+      const auto it = boundary_conditions.pressure_definitions.find(definition_id);
+      FOUR_C_ASSERT_ALWAYS(it != boundary_conditions.pressure_definitions.end(),
+          "Boundary condition definition {} is not a pressure or volume-dependent pleural "
+          "pressure definition.",
+          definition_id);
+      const AssemblyContext assembly_context{.time = time,
+          .total_terminal_unit_volume = boundary_conditions.total_terminal_unit_volume};
+      return std::visit([&](const auto& value)
+          { return prescribed_value(value, assembly_context, global_element_id); }, it->second);
     }
 
     int count_boundary_conditions(const BoundaryConditionContainer& boundary_conditions)

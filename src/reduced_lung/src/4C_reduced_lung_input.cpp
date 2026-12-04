@@ -122,6 +122,40 @@ Core::IO::InputSpec ReducedLung::valid_parameters()
                           .required = false,
                           .store = in_struct(&ReducedLungParameters::LungTree::Airways::WallModel::
                                   KelvinVoigt::viscosity),
+                      }),
+                  group<ReducedLungParameters::LungTree::Airways::WallModel::KelvinVoigt::
+                          ExternalPressure>("external_pressure",
+                      {
+                          input_field<ReducedLungParameters::LungTree::Airways::WallModel::
+                                  KelvinVoigt::ExternalPressure::Type>("type",
+                              {
+                                  .description =
+                                      "Pressure acting on the outside of the airway wall: None, "
+                                      "or FromBoundaryCondition to follow the boundary "
+                                      "condition definition bc_id, evaluated at the airway as "
+                                      "for a terminal unit at the same location.",
+                                  .store = in_struct(&ReducedLungParameters::LungTree::Airways::
+                                          WallModel::KelvinVoigt::ExternalPressure::type),
+                                  .default_value = ReducedLungParameters::LungTree::Airways::
+                                      WallModel::KelvinVoigt::ExternalPressure::Type::None,
+                              }),
+                          input_field<int>("bc_id",
+                              {
+                                  .description =
+                                      "Id of the pressure or volume-dependent pleural pressure "
+                                      "boundary condition definition the external pressure "
+                                      "follows. Only used where type is "
+                                      "FromBoundaryCondition.",
+                                  .store = in_struct(&ReducedLungParameters::LungTree::Airways::
+                                          WallModel::KelvinVoigt::ExternalPressure::bc_id),
+                                  .default_value = 0,
+                              }),
+                      },
+                      {
+                          .description = "External pressure on the airway wall.",
+                          .required = false,
+                          .store = in_struct(&ReducedLungParameters::LungTree::Airways::WallModel::
+                                  KelvinVoigt::external_pressure),
                       })},
               {
                   .description = "Kelvin-Voigt type airway wall model.",

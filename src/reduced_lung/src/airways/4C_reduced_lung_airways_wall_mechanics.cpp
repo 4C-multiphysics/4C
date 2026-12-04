@@ -10,6 +10,7 @@
 #include "4C_reduced_lung_helpers.hpp"
 #include "4C_reduced_lung_tree_linear_solver.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <span>
@@ -107,6 +108,8 @@ namespace ReducedLung::Airways::WallMechanics
     const auto& q2_n = data.q2_n;
     const auto& viscous_resistance = kelvin_voigt_wall_model.viscous_resistance_Rvisc;
     const auto& compliance = kelvin_voigt_wall_model.compliance_C;
+    const auto& external_pressure = kelvin_voigt_wall_model.external_pressure;
+    const auto& external_pressure_n = kelvin_voigt_wall_model.external_pressure_n;
     for (size_t i = 0; i < data.number_of_elements(); i++)
     {
       const int momentum_row = local_row_id[i];
@@ -118,9 +121,11 @@ namespace ReducedLung::Airways::WallMechanics
 
       double res_momentum = (p1 - p2 - (resistance[i] / 2 + inertia[i] / (2 * dt)) * (q1 + q2) +
                              inertia[i] / (2 * dt) * (q1_n[i] + q2_n[i]));
-      double res_mass = (p1 + p2 - p1_n[i] - p2_n[i] -
-                         2 * (viscous_resistance[i] + dt / compliance[i]) * (q1 - q2) +
-                         2 * viscous_resistance[i] * (q1_n[i] - q2_n[i]));
+      // The wall law in rate form sees the change of the transmural pressure (p1 + p2) / 2 - p_ext.
+      double res_mass =
+          (p1 + p2 - p1_n[i] - p2_n[i] - 2 * (external_pressure[i] - external_pressure_n[i]) -
+              2 * (viscous_resistance[i] + dt / compliance[i]) * (q1 - q2) +
+              2 * viscous_resistance[i] * (q1_n[i] - q2_n[i]));
       residual_values[static_cast<std::size_t>(momentum_row)] = res_momentum;
       residual_values[static_cast<std::size_t>(mass_row)] = res_mass;
     }
@@ -594,6 +599,20 @@ namespace ReducedLung::Airways::WallMechanics
       {
         area.replace_local_value(data.local_element_id[i], wall_model_data.area[i]);
       }
+
+      // Only written when an external pressure is in use, so the output of existing models stays
+      // the same.
+      const bool has_external_pressure = std::ranges::any_of(wall_model_data.external_pressure_type,
+          [](auto type) { return type != KelvinVoigtWall::ExternalPressureType::None; });
+      if (has_external_pressure)
+      {
+        auto& external_pressure = collector.get_or_create_vector("external_pressure");
+        for (size_t i = 0; i < data.number_of_elements(); i++)
+        {
+          external_pressure.replace_local_value(
+              data.local_element_id[i], wall_model_data.external_pressure[i]);
+        }
+      }
     }
   }
 
@@ -627,6 +646,7 @@ namespace ReducedLung::Airways::WallMechanics
               for (size_t i = 0; i < data.number_of_elements(); i++)
               {
                 data.q2_n[i] = locally_relevant_dofs.local_values_as_span()[data.lid_q2[i]];
+                wall_model_data.external_pressure_n[i] = wall_model_data.external_pressure[i];
                 wall_model_data.area_n[i] =
                     wall_model_data.area_n[i] +
                     dt / data.ref_length[i] *
@@ -676,6 +696,15 @@ namespace ReducedLung::Airways::WallMechanics
             model.gamma_w.push_back(0.0);
             model.compliance_C.push_back(0.0);
             model.viscous_resistance_Rvisc.push_back(0.0);
+            const auto& external = parameters.kelvin_voigt.external_pressure;
+            const auto type = external.type.at(global_element_id, "type");
+            model.external_pressure_type.push_back(type);
+            model.external_pressure_bc_id.push_back(
+                type == KelvinVoigtWall::ExternalPressureType::FromBoundaryCondition
+                    ? external.bc_id.at(global_element_id, "bc_id")
+                    : -1);
+            model.external_pressure.push_back(0.0);
+            model.external_pressure_n.push_back(0.0);
           }
           else
           {

@@ -498,6 +498,76 @@ namespace
     }
   }
 
+  /*!
+   * An element evaluates a pressure definition to exactly the value the definition prescribes on
+   * a boundary node attached to that element, so an airway sees the pleural pressure a terminal
+   * unit at the same location sees.
+   */
+  TEST(BoundaryConditionsTests, PrescribedPressureMatchesBoundaryNodeValue)
+  {
+    skip_if_parallel();
+
+    auto fixture = make_fixture();
+    auto pleural = make_pleural_pressure_definition(1);
+    pleural.normalized_linear_exponential.pressure_offset =
+        Core::IO::InputField<double>(std::unordered_map<int, double>{{1, 0.5}, {2, 1.5}});
+    fixture.bc_nodes = {{1, {0}}, {2, {2}}};
+    fixture.parameters.boundary_conditions.pressure = {make_definition(2, 1)};
+    fixture.parameters.boundary_conditions.flow.clear();
+    fixture.parameters.boundary_conditions.volume_dependent_pleural_pressure = {pleural};
+
+    auto function_manager = make_function_manager({-2.5});
+    auto boundary_conditions = create_boundary_conditions_from_fixture(fixture, function_manager);
+    boundary_conditions.total_terminal_unit_volume = 3.0;
+
+    // Volume-dependent pleural pressure, with the offset of each element.
+    const double xi = (3.0 - 1.0) / (5.0 - 1.0);
+    const auto curve = [&](double offset)
+    { return offset + 2.0 * xi + 0.25 * (std::exp(0.1 * xi) - 1.0); };
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 1, 0, 0.7), curve(0.5));
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 1, 1, 0.7), curve(1.5));
+
+    // Function of time: the same everywhere.
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 2, 0, 0.7), -2.5);
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 2, 1, 0.7), -2.5);
+
+    // The same values the conditions impose on their boundary nodes.
+    int n_local_equations = 0;
+    assign_local_equation_ids(boundary_conditions, n_local_equations);
+    std::array<int, 2> global_dofs{0, 4};
+    Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
+    assign_local_dof_ids(col_map, boundary_conditions);
+    create_evaluators(boundary_conditions);
+    Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
+    Core::LinAlg::Vector<double> rhs(row_map, true);
+    Core::LinAlg::Vector<double> dofs(col_map, true);
+    update_residual_vector(rhs, boundary_conditions, dofs, 0.7);
+    for (const auto& model : boundary_conditions.models)
+    {
+      for (size_t i = 0; i < model.data.size(); ++i)
+      {
+        // The residual is dof - prescribed value, with all dofs zero.
+        EXPECT_DOUBLE_EQ(-rhs.local_values_as_span()[model.data.local_equation_id[i]],
+            prescribed_pressure(
+                boundary_conditions, model.definition_id, model.data.global_element_id[i], 0.7));
+      }
+    }
+  }
+
+  TEST(BoundaryConditionsTests, PrescribedPressureRejectsFlowDefinitions)
+  {
+    skip_if_parallel();
+
+    auto fixture = make_fixture();
+    auto function_manager = make_function_manager({2.5, -1.0});
+    const auto boundary_conditions =
+        create_boundary_conditions_from_fixture(fixture, function_manager);
+
+    // make_fixture() defines pressures 1 and 2 and the flow 3.
+    EXPECT_THROW([[maybe_unused]] double p = prescribed_pressure(boundary_conditions, 3, 0, 0.0),
+        Core::Exception);
+  }
+
   TEST(BoundaryConditionsTests, PleuralPressureGroupsPerDefinition)
   {
     skip_if_parallel();

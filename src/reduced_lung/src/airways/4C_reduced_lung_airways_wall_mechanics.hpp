@@ -32,6 +32,11 @@ namespace ReducedLung::Airways
 
   /**
    * @brief Kelvin-Voigt airway wall model data based on dissertation M. Ismail (2014).
+   *
+   * The wall responds to the transmural pressure, i.e. the airway pressure minus the external
+   * pressure acting on the outside of the wall. The external pressure is a prescribed input per
+   * airway and time step (zero unless set): the wall equation only sees its change over a step,
+   * so the state at the start of the simulation is the reference state of the wall.
    */
   struct KelvinVoigtWall
   {
@@ -47,6 +52,18 @@ namespace ReducedLung::Airways
     std::vector<double> compliance_C;
     std::vector<double> gamma_w;
     std::vector<double> beta_w;
+
+    using ExternalPressureType =
+        ReducedLungParameters::LungTree::Airways::WallModel::KelvinVoigt::ExternalPressure::Type;
+
+    //! Where the external pressure of every airway comes from.
+    std::vector<ExternalPressureType> external_pressure_type;
+    //! Boundary condition definition the external pressure follows, -1 if none.
+    std::vector<int> external_pressure_bc_id;
+    //! External pressure on the wall at the end of the current time step.
+    std::vector<double> external_pressure;
+    //! External pressure on the wall at the end of the last accepted time step.
+    std::vector<double> external_pressure_n;
   };
 
   /**

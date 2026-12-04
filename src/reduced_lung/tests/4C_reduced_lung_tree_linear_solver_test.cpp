@@ -35,9 +35,11 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace
@@ -921,6 +923,62 @@ namespace
     problem.parameters.dynamics.number_of_steps = 2;
     compare_all_solver_workflows("tree_workflow_mixed_airways_terminal_units", problem,
         {"0.5*t", "0.0"}, {.terminal_unit_volumes = true, .bifurcation_flow_balance = true});
+  }
+
+  /*!
+   * A Kelvin-Voigt airway held between two zero pressures shrinks when its external pressure is
+   * raised: once the wall has settled, its area satisfies the tube law beta (sqrt(A) - sqrt(A0)) =
+   * -dp_ext, for both nonlinear solvers. The external pressure is ramped up over 20 steps: the
+   * rate form of the wall law evaluates the compliance at the end of each step, which for a jump
+   * in one step would cost about 0.5% of the area change.
+   */
+  TEST(ReducedLungTreeWorkflowTests, KelvinVoigtAirwayShrinksUnderExternalPressure)
+  {
+    const double dt = 0.1;
+    const double external_pressure = 0.5;
+    TestProblem problem;
+    auto& params = problem.parameters;
+    set_common_air_properties(params);
+    params.dynamics = make_dynamics(dt);
+    params.dynamics.nonlinear_residual_tolerance = 1.0e-12;
+    problem.node_coordinates = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}};
+    problem.element_nodes = {{0, 1}};
+    problem.element_types = {ElementType::Airway};
+    set_airway_model(params, {{1, 1.0}}, ResistanceType::Linear, WallModelType::KelvinVoigt);
+    set_linear_terminal_unit_model(params);
+    set_pressure_boundaries(problem, {1});
+
+    // Tube law of the wall, P = beta (sqrt(A) - sqrt(A0)), with beta from the reference area.
+    const double area_0 = std::numbers::pi;
+    const double beta =
+        std::sqrt(std::numbers::pi) * 0.001 * 50000.0 / ((1.0 - 0.3 * 0.3) * area_0);
+    const double expected_area = std::pow(std::sqrt(area_0) - external_pressure / beta, 2);
+
+    for (const bool tree : {false, true})
+    {
+      SCOPED_TRACE(tree ? "NewtonTree" : "NewtonSparse");
+      LinearSolverFixture fixture(
+          tree ? "kv_external_pressure_tree" : "kv_external_pressure_sparse", problem,
+          {"0.0", "0.0"});
+      std::unique_ptr<NonlinearSolver> solver;
+      if (tree)
+        solver = fixture.create_tree_newton_workflow_solver();
+      else
+        solver = fixture.create_newton_sparse_solver();
+      ASSERT_EQ(fixture.airways.models.size(), 1u);
+      auto& wall = std::get<Airways::KelvinVoigtWall>(fixture.airways.models.front().wall_model);
+
+      for (int step = 1; step <= 40; ++step)
+      {
+        wall.external_pressure.assign(1, external_pressure * std::min(step / 20.0, 1.0));
+        solver->solve(step * dt, dt);
+        fixture.advance_end_of_timestep();
+      }
+
+      EXPECT_LT(wall.area_n.front(), area_0);
+      EXPECT_NEAR(wall.area_n.front(), expected_area, 1.0e-3 * (area_0 - expected_area));
+      EXPECT_DOUBLE_EQ(wall.external_pressure_n.front(), external_pressure);
+    }
   }
 
   /*!

@@ -192,6 +192,9 @@ namespace ReducedLung
       double total_terminal_unit_volume = 0.0;
       //! Whether any condition needs the volume; the collective reduction is skipped otherwise.
       bool requires_total_terminal_unit_volume = false;
+      //! Value model of every definition that prescribes a pressure, by definition id. Known on all
+      //! ranks, independent of which nodes a rank owns.
+      std::map<int, ValueModel> pressure_definitions;
     };
 
     /*!
@@ -208,6 +211,18 @@ namespace ReducedLung
         const std::map<int, int>& first_global_dof_of_ele,
         const Core::Utils::FunctionManager& function_manager,
         BoundaryConditionContainer& boundary_conditions);
+
+    /**
+     * @brief Pressure the definition @p definition_id prescribes at @p time for an entry attached
+     * to the element @p global_element_id.
+     *
+     * This is the value a terminal unit attached to that element would see, including a pressure
+     * offset that varies in space. A volume-dependent pleural pressure is evaluated from the
+     * volume of the last refresh_total_terminal_unit_volume(). Available on all ranks. Throws if
+     * the definition does not prescribe a pressure.
+     */
+    [[nodiscard]] double prescribed_pressure(const BoundaryConditionContainer& boundary_conditions,
+        int definition_id, int global_element_id, double time);
 
     /**
      * @brief Count the total number of boundary condition equations.

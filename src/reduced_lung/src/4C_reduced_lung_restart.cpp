@@ -54,6 +54,7 @@ namespace ReducedLung::Restart
             if constexpr (std::is_same_v<WallModelType, Airways::KelvinVoigtWall>)
             {
               visit("airway_area_n", wall_model.area_n);
+              visit("airway_external_pressure_n", wall_model.external_pressure_n);
             }
           },
           model.wall_model);
