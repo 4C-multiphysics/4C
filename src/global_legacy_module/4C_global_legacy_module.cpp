@@ -49,7 +49,6 @@
 #include "4C_mat_cnst_1d_art.hpp"
 #include "4C_mat_constraintmixture.hpp"
 #include "4C_mat_constraintmixture_history.hpp"
-#include "4C_mat_crystal_plasticity.hpp"
 #include "4C_mat_damage.hpp"
 #include "4C_mat_elasthyper.hpp"
 #include "4C_mat_elchmat.hpp"
@@ -192,7 +191,6 @@ namespace
       << Mat::CarreauYasudaType::instance().name() << " "
       << Mat::ConstraintMixtureType::instance().name() << " "
       << Mat::ConstraintMixtureHistoryType::instance().name() << " "
-      << Mat::CrystalPlasticityType::instance().name() << " "
       << Mat::ElastHyperType::instance().name() << " "
       << Mat::ViscoElastHyperType::instance().name() << " " << Mat::FluidPoroType::instance().name()
       << " " << Mat::FluidPoroSinglePhaseType::instance().name() << " "
