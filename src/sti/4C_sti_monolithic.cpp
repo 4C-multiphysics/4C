@@ -7,6 +7,7 @@
 
 #include "4C_sti_monolithic.hpp"
 
+#include "4C_comm_mpi_utils.hpp"
 #include "4C_constraint_framework_embeddedmesh_solid_to_solid_mortar_manager.hpp"
 #include "4C_coupling_adapter.hpp"
 #include "4C_coupling_adapter_converter.hpp"
@@ -1128,6 +1129,13 @@ void STI::Monolithic::assemble_mat_and_rhs()
       // check global system matrix
       auto systemmatrix = std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(systemmatrix_);
       if (systemmatrix == nullptr) FOUR_C_THROW("System matrix is not a sparse matrix!");
+      if (condensationthermo_)
+      {
+        // Assemble in dynamic storage as rows can grow during condensation and projection.
+        // Once complete, copy the result into static storage sized to the assembled rows.
+        systemmatrix = std::make_shared<Core::LinAlg::SparseMatrix>(*dof_row_map(), 27,
+            Core::LinAlg::SparseMatrix::StorageProfile::dynamic_profile, false, false);
+      }
 
       // construct global system matrix by adding matrix blocks
       Core::LinAlg::matrix_add(*scatra_field()->system_matrix(), false, 1.0, *systemmatrix, 0.0);
@@ -1207,6 +1215,31 @@ void STI::Monolithic::assemble_mat_and_rhs()
         systemmatrix->add(*scatrathermo_domain_interface, false, 1.0, 1.0);
         systemmatrix->add(*thermoscatra_domain_interface, false, 1.0, 1.0);
         Core::LinAlg::matrix_add(*thermo_field()->system_matrix(), false, 1.0, *systemmatrix, 1.0);
+      }
+
+      if (condensationthermo_)
+      {
+        systemmatrix->complete();
+        auto stored = std::dynamic_pointer_cast<Core::LinAlg::SparseMatrix>(systemmatrix_);
+        // Graph comparison and FillComplete can communicate, so all ranks must make the same
+        // decision to compare and to rebuild.
+        const bool all_filled =
+            Core::Communication::min_all(stored->filled() ? 1 : 0, systemmatrix->get_comm()) == 1;
+        const bool local_reuse = all_filled && stored->get_current_graph().is_identical_to(
+                                                   systemmatrix->get_current_graph());
+        const bool reuse =
+            Core::Communication::min_all(local_reuse ? 1 : 0, systemmatrix->get_comm()) == 1;
+        if (!reuse)
+        {
+          std::vector<int> capacities(systemmatrix->num_my_rows());
+          for (int row = 0; row < systemmatrix->num_my_rows(); ++row)
+            capacities[row] = systemmatrix->num_my_entries(row);
+          stored = std::make_shared<Core::LinAlg::SparseMatrix>(systemmatrix->row_map(), capacities,
+              Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, true);
+          systemmatrix_ = stored;
+        }
+        // Retain the solver's matrix when its graph has not changed.
+        Core::LinAlg::matrix_add(*systemmatrix, false, 1.0, *stored, 0.0);
       }
       break;
     }
