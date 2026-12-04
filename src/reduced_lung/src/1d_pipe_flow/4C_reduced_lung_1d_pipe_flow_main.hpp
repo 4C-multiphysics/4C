@@ -22,21 +22,25 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung::PipeFlow1D
 {
   /**
-   * Who owns nodes in a junction.
+   * Nodes of a junction with their owner and the global dof ids of A and u.
    */
   struct JunctionInfo
   {
     std::vector<int> node_ids;
     std::vector<int> node_owners;
+    std::vector<int> dof_ids_A;
+    std::vector<int> dof_ids_u;
   };
 
   /**
-   * ID, owner, coordinates of a node
+   * ID, owner, global dof ids of A and u, coordinates of a node
    */
   struct NodeInfo
   {
     int id;
     int owner;
+    int dof_id_A;
+    int dof_id_u;
     double x, y, z;
   };
 
