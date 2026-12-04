@@ -229,8 +229,8 @@ namespace Solid
     //! discretization pointer
     std::shared_ptr<Core::FE::Discretization> discret_ptr_;
 
-    //! pointer to the overlying time integrator (read-only)
-    std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+    //! non-owning back-reference to the overlying time integrator
+    const Solid::TimeInt::Base* timint_ptr_;
 
     //! Pointer to the local coordinate system manager
     std::shared_ptr<Core::Conditions::LocsysManager> locsysman_ptr_;

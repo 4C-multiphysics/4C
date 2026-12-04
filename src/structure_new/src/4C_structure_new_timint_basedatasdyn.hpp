@@ -467,9 +467,9 @@ namespace Solid
       /// @name Get model evaluator control parameters (read and write access)
       ///@{
       /// Return a pointer to the coupling model evaluator
-      const std::shared_ptr<Solid::ModelEvaluator::Generic>& coupling_model_ptr()
+      std::shared_ptr<Solid::ModelEvaluator::Generic> coupling_model_ptr()
       {
-        return coupling_model_ptr_;
+        return coupling_model_ptr_.lock();
       }
       ///@}
 
@@ -574,8 +574,8 @@ namespace Solid
       /// current active element technologies
       std::shared_ptr<std::set<Solid::EleTech>> eletechs_;
 
-      /// pointer to the coupling model evaluator object
-      std::shared_ptr<Solid::ModelEvaluator::Generic> coupling_model_ptr_;
+      /// non-owning back-reference to the coupling model evaluator object
+      std::weak_ptr<Solid::ModelEvaluator::Generic> coupling_model_ptr_;
 
       ///@}
 

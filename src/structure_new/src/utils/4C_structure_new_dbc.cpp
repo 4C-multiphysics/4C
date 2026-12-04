@@ -48,7 +48,8 @@ void Solid::Dbc::init(const std::shared_ptr<Core::FE::Discretization>& discret_p
 
   discret_ptr_ = discret_ptr;
   freact_ptr_ = freact_ptr.get();
-  timint_ptr_ = timint_ptr;
+  timint_ptr_ = timint_ptr.get();
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
 
   isinit_ = true;
 }
@@ -63,7 +64,7 @@ void Solid::Dbc::setup()
   // ---------------------------------------------------------------------------
   zeros_ptr_ = std::make_shared<Core::LinAlg::Vector<double>>(*g_state().dof_row_map_view(), true);
   Teuchos::ParameterList p;
-  p.set<double>("total time", timint_ptr_->get_data_global_state().get_time_np());
+  p.set<double>("total time", g_state().get_time_np());
   dbcmap_ptr_ = std::make_shared<Core::LinAlg::MapExtractor>();
   p.set<const Core::Utils::FunctionManager*>(
       "function_manager", &Global::Problem::instance()->function_manager());
@@ -160,8 +161,7 @@ void Solid::Dbc::update_loc_sys_manager()
  *----------------------------------------------------------------------------*/
 std::shared_ptr<Core::LinAlg::Vector<double>> Solid::Dbc::get_dirichlet_increment()
 {
-  std::shared_ptr<const Core::LinAlg::Vector<double>> disn =
-      timint_ptr_->get_data_global_state().get_dis_n();
+  std::shared_ptr<const Core::LinAlg::Vector<double>> disn = g_state().get_dis_n();
   std::shared_ptr<Core::LinAlg::Vector<double>> dbcincr =
       std::make_shared<Core::LinAlg::Vector<double>>(*disn);
   const double& timenp = g_state().get_time_np();
@@ -455,6 +455,7 @@ Core::LinAlg::Vector<double>& Solid::Dbc::freact() const
  *----------------------------------------------------------------------------*/
 const Solid::TimeInt::BaseDataGlobalState& Solid::Dbc::g_state() const
 {
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator back-reference is not set!");
   return timint_ptr_->get_data_global_state();
 }
 

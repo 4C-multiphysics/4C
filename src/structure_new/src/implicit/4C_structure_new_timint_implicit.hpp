@@ -101,7 +101,7 @@ namespace Solid
       void finalize_successful_step() override;
 
       //! returns pointer to generic implicit object
-      std::shared_ptr<Solid::IMPLICIT::Generic> impl_int_ptr()
+      Solid::IMPLICIT::Generic* impl_int_ptr()
       {
         check_init_setup();
         return implint_ptr_;
@@ -211,8 +211,8 @@ namespace Solid
       //! Apply a changed time-step size and refresh all dependent time-integration state.
       void set_new_time_step_size(double new_dt);
 
-      //! ptr to the implicit time integrator object
-      std::shared_ptr<Solid::IMPLICIT::Generic> implint_ptr_;
+      //! non-owning pointer to the implicit time integrator object
+      Solid::IMPLICIT::Generic* implint_ptr_ = nullptr;
 
       //! ptr to the predictor object
       std::shared_ptr<Solid::Predict::Generic> predictor_ptr_;

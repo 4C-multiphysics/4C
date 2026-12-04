@@ -36,6 +36,7 @@
 #include "4C_structure_new_timint_basedataio_runtime_vtk_output.hpp"
 #include "4C_structure_new_timint_implicit.hpp"
 #include "4C_utils_exceptions.hpp"
+#include "4C_utils_shared_ptr_from_ref.hpp"
 
 #include <Teuchos_ParameterList.hpp>
 
@@ -1294,7 +1295,8 @@ void Solid::ModelEvaluator::Structure::evaluate_internal(
     std::shared_ptr<Core::LinAlg::Vector<double>>* eval_vec)
 {
   Teuchos::ParameterList p;
-  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>("interface", eval_data_ptr());
+  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>(
+      "interface", Core::Utils::shared_ptr_from_ref<Core::Elements::ParamsInterface>(eval_data()));
 
   evaluate_internal(p, eval_mat, eval_vec);
 }
@@ -1331,7 +1333,8 @@ void Solid::ModelEvaluator::Structure::evaluate_internal_specified_elements(
     const Core::LinAlg::Map* ele_map_to_be_evaluated)
 {
   Teuchos::ParameterList p;
-  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>("interface", eval_data_ptr());
+  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>(
+      "interface", Core::Utils::shared_ptr_from_ref<Core::Elements::ParamsInterface>(eval_data()));
 
   evaluate_internal_specified_elements(p, eval_mat, eval_vec, ele_map_to_be_evaluated);
 }
@@ -1371,7 +1374,8 @@ void Solid::ModelEvaluator::Structure::evaluate_neumann(Core::LinAlg::Vector<dou
     const std::shared_ptr<Core::LinAlg::SparseOperator>& eval_mat)
 {
   Teuchos::ParameterList p;
-  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>("interface", eval_data_ptr());
+  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>(
+      "interface", Core::Utils::shared_ptr_from_ref<Core::Elements::ParamsInterface>(eval_data()));
   evaluate_neumann(p, eval_vec, eval_mat);
 }
 
@@ -1672,7 +1676,8 @@ void Solid::ModelEvaluator::Structure::determine_strain_energy(
   std::array<std::shared_ptr<Core::LinAlg::SparseOperator>, 2> eval_mat = {nullptr, nullptr};
 
   Teuchos::ParameterList p;
-  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>("interface", eval_data_ptr());
+  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>(
+      "interface", Core::Utils::shared_ptr_from_ref<Core::Elements::ParamsInterface>(eval_data()));
 
   // evaluate energy contributions on element level (row elements only)
   evaluate_internal_specified_elements(
@@ -1738,8 +1743,8 @@ void Solid::ModelEvaluator::Structure::determine_analytical_error(
     discret().set_state(0, "displacement", *global_state().get_dis_np());
 
     Teuchos::ParameterList evaluation_parameters;
-    evaluation_parameters.set<std::shared_ptr<Core::Elements::ParamsInterface>>(
-        "interface", eval_data_ptr());
+    evaluation_parameters.set<std::shared_ptr<Core::Elements::ParamsInterface>>("interface",
+        Core::Utils::shared_ptr_from_ref<Core::Elements::ParamsInterface>(eval_data()));
 
     eval_data().set_action_type(Core::Elements::struct_calc_analytical_error);
 

@@ -39,8 +39,8 @@ namespace Discret
 
      public:
       /// Singleton access method
-      static ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>* instance(const int numdofpernode,
-          const int numscal, const std::string& disname, bool create = true);
+      static ScaTraEleCalcHDGCardiacMonodomain<distype, probdim>* instance(
+          const int numdofpernode, const int numscal, const std::string& disname);
 
       //! evaluate the element
       int evaluate_action(Core::Elements::Element* ele, Teuchos::ParameterList& params,

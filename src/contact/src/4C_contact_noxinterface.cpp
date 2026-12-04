@@ -35,7 +35,8 @@ void CONTACT::NoxInterface::init(const std::shared_ptr<CONTACT::AbstractStrategy
 {
   issetup_ = false;
 
-  strategy_ptr_ = strategy_ptr;
+  strategy_ptr_ = strategy_ptr.get();
+  FOUR_C_ASSERT(strategy_ptr_, "The contact strategy must not be null!");
 
   // set flag at the end
   isinit_ = true;

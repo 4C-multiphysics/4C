@@ -38,7 +38,7 @@ Solid::TimeInt::BaseDataSDyn::BaseDataSDyn()
       neglectinertia_(false),
       modeltypes_(nullptr),
       eletechs_(nullptr),
-      coupling_model_ptr_(nullptr),
+      coupling_model_ptr_(),
       dyntype_(Solid::DynamicType::Statics),
       stcscale_(Solid::stc_inactive),
       stclayer_(-1),
@@ -91,7 +91,6 @@ Solid::TimeInt::BaseDataSDyn::BaseDataSDyn()
 {
   // empty constructor
 }
-
 
 /*----------------------------------------------------------------------------*
  *----------------------------------------------------------------------------*/

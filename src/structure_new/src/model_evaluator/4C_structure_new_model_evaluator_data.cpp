@@ -198,8 +198,9 @@ void Solid::ModelEvaluator::Data::init(
   sdyn_ptr_ = timint_ptr->get_data_sdyn_ptr();
   io_ptr_ = timint_ptr->get_data_io_ptr();
   gstate_ptr_ = timint_ptr->get_data_global_state_ptr();
-  timint_ptr_ = timint_ptr;
-  comm_ = timint_ptr->get_data_global_state().get_comm_ptr();
+  timint_ptr_ = timint_ptr.get();
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
+  comm_ = timint_ptr_->get_data_global_state().get_comm_ptr();
   isinit_ = true;
 }
 
@@ -263,8 +264,8 @@ void Solid::ModelEvaluator::Data::fill_norm_type_maps()
   // --- check if the nox nln solver is active ---------------------------------
   bool isnox = false;
   std::shared_ptr<const Solid::Nln::SOLVER::Nox> nox_nln_ptr = nullptr;
-  std::shared_ptr<const Solid::TimeInt::Implicit> timint_impl_ptr =
-      std::dynamic_pointer_cast<const Solid::TimeInt::Implicit>(timint_ptr_);
+  const Solid::TimeInt::Implicit* timint_impl_ptr =
+      dynamic_cast<const Solid::TimeInt::Implicit*>(timint_ptr_);
   if (timint_impl_ptr)
   {
     nox_nln_ptr = std::dynamic_pointer_cast<const Solid::Nln::SOLVER::Nox>(

@@ -48,15 +48,17 @@ void Solid::TimeInt::Implicit::setup()
   // ---------------------------------------------------------------------------
   // cast the base class integrator
   // ---------------------------------------------------------------------------
-  implint_ptr_ = std::dynamic_pointer_cast<Solid::IMPLICIT::Generic>(integrator_ptr());
+  implint_ptr_ = dynamic_cast<Solid::IMPLICIT::Generic*>(integrator_ptr().get());
+  FOUR_C_ASSERT(
+      implint_ptr_, "Failed to cast the structural integrator to the implicit integrator!");
 
   // ---------------------------------------------------------------------------
   // build NOX interface
   // ---------------------------------------------------------------------------
   std::shared_ptr<Solid::TimeInt::NoxInterface> noxinterface_ptr =
       std::make_shared<Solid::TimeInt::NoxInterface>();
-  noxinterface_ptr->init(
-      data_global_state_ptr(), implint_ptr_, dbc_ptr(), Core::Utils::shared_ptr_from_ref(*this));
+  noxinterface_ptr->init(data_global_state_ptr(), Core::Utils::shared_ptr_from_ref(*implint_ptr_),
+      dbc_ptr(), Core::Utils::shared_ptr_from_ref(*this));
   noxinterface_ptr->setup();
 
   // ---------------------------------------------------------------------------
@@ -64,8 +66,8 @@ void Solid::TimeInt::Implicit::setup()
   // ---------------------------------------------------------------------------
   const Solid::PredictorType predtype = data_sdyn().get_predictor_type();
   predictor_ptr_ = Solid::Predict::build_predictor(predtype);
-  predictor_ptr_->init(predtype, implint_ptr_, dbc_ptr(), data_global_state_ptr(), data_io_ptr(),
-      data_sdyn().get_nox_params_ptr());
+  predictor_ptr_->init(predtype, Core::Utils::shared_ptr_from_ref(*implint_ptr_), dbc_ptr(),
+      data_global_state_ptr(), data_io_ptr(), data_sdyn().get_nox_params_ptr());
   predictor_ptr_->setup();
 
   // ---------------------------------------------------------------------------
@@ -78,7 +80,8 @@ void Solid::TimeInt::Implicit::setup()
                  "Please use NLNSOL as \"fullnewton\" for reliable result."
               << std::endl;
   nlnsolver_ptr_ = Solid::Nln::SOLVER::build_nln_solver(nlnSolverType, data_global_state_ptr(),
-      data_s_dyn_ptr(), noxinterface_ptr, implint_ptr_, Core::Utils::shared_ptr_from_ref(*this));
+      data_s_dyn_ptr(), noxinterface_ptr, Core::Utils::shared_ptr_from_ref(*implint_ptr_),
+      Core::Utils::shared_ptr_from_ref(*this));
 
   // set setup flag
   issetup_ = true;

@@ -11,7 +11,9 @@
 #include "4C_config.hpp"
 
 #include "4C_solver_nonlin_nox_constraint_interface_required.hpp"
+#include "4C_utils_exceptions.hpp"
 
+#include <memory>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -93,6 +95,7 @@ namespace CONTACT
     const CONTACT::AbstractStrategy& strategy() const
     {
       check_init();
+      FOUR_C_ASSERT(strategy_ptr_, "The contact strategy back-reference is not set!");
       return *strategy_ptr_;
     };
 
@@ -104,7 +107,8 @@ namespace CONTACT
     bool issetup_;
 
    private:
-    std::shared_ptr<CONTACT::AbstractStrategy> strategy_ptr_;
+    //! non-owning back-reference to the contact strategy
+    const CONTACT::AbstractStrategy* strategy_ptr_;
 
     std::vector<std::shared_ptr<Core::LinAlg::Map>> cycling_maps_;
   };

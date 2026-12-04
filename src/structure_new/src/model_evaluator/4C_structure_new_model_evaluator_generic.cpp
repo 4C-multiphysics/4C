@@ -25,6 +25,7 @@ Solid::ModelEvaluator::Generic::Generic()
       gstate_ptr_(nullptr),
       gio_ptr_(nullptr),
       discret_ptr_(nullptr),
+      int_ptr_(nullptr),
       timint_ptr_(nullptr),
       dof_offset_(0)
 {
@@ -47,8 +48,10 @@ void Solid::ModelEvaluator::Generic::init(
   gstate_ptr_ = gstate_ptr;
   gio_ptr_ = gio_ptr;
   discret_ptr_ = gstate_ptr->get_discret();
-  int_ptr_ = int_ptr;
-  timint_ptr_ = timint_ptr;
+  int_ptr_ = int_ptr.get();
+  timint_ptr_ = timint_ptr.get();
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator must not be null!");
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
   dof_offset_ = dof_offset;
 
   isinit_ = true;
@@ -170,6 +173,7 @@ const Core::FE::Discretization& Solid::ModelEvaluator::Generic::discret() const
 Solid::Integrator& Solid::ModelEvaluator::Generic::integrator()
 {
   check_init();
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
   return *int_ptr_;
 }
 
@@ -178,21 +182,20 @@ Solid::Integrator& Solid::ModelEvaluator::Generic::integrator()
 const Solid::Integrator& Solid::ModelEvaluator::Generic::integrator() const
 {
   check_init();
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
   return *int_ptr_;
 }
 
 /*----------------------------------------------------------------------------*
  *----------------------------------------------------------------------------*/
-std::shared_ptr<Solid::Integrator>& Solid::ModelEvaluator::Generic::integrator_ptr()
-{
-  return int_ptr_;
-}
+Solid::Integrator* Solid::ModelEvaluator::Generic::integrator_ptr() { return int_ptr_; }
 
 /*----------------------------------------------------------------------------*
  *----------------------------------------------------------------------------*/
 const Solid::TimeInt::Base& Solid::ModelEvaluator::Generic::tim_int() const
 {
   check_init();
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator back-reference is not set!");
   return *timint_ptr_;
 }
 
