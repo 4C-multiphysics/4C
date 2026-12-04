@@ -18,6 +18,7 @@
 #include "4C_material_base.hpp"
 #include "4C_material_parameter_base.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
+#include "4C_utils_numerical_evaluation_methods.hpp"
 #include "4C_utils_singleton_owner.hpp"
 
 namespace
@@ -254,39 +255,18 @@ namespace
     FOUR_C_EXPECT_NEAR(result_stress, ref_stress, 1.0e-12);
   };
 
-  //! helper: compute tangent via finite differences
-  Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> fd_tangent(Mat::PlasticDruckerPrager& mat,
-      const Core::LinAlg::SymmetricTensor<double, 3, 3>& strain_base,
+  //! helper: stress as a function of the strain, e.g., to compute the tangent via finite
+  //! differences
+  auto stress_of_strain_function(Mat::PlasticDruckerPrager& mat,
       const Teuchos::ParameterList& paras, const Mat::EvaluationContext<3>& context)
   {
-    const double delta = 1.0e-7;
-    Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> fd_cmat{};
-
-    // Base stress
-    Core::LinAlg::SymmetricTensor<double, 3, 3> stress_base{};
-    Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> cmat_dummy{};
-    mat.evaluate(nullptr, strain_base, paras, context, stress_base, cmat_dummy, 0, 0);
-
-    // Perturb each independent strain component
-    for (int k = 0; k < 3; ++k)
+    return [&](const Core::LinAlg::SymmetricTensor<double, 3, 3>& strain)
     {
-      for (int l = k; l < 3; ++l)
-      {
-        auto strain_pert = strain_base;
-        strain_pert(k, l) += delta;
-
-        // Need a fresh material state for each perturbation (same history as base)
-        Core::LinAlg::SymmetricTensor<double, 3, 3> stress_pert{};
-        Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> cmat_pert{};
-        mat.evaluate(nullptr, strain_pert, paras, context, stress_pert, cmat_pert, 0, 0);
-
-        const double effective_delta = (k == l) ? delta : 2.0 * delta;
-        for (int i = 0; i < 3; ++i)
-          for (int j = i; j < 3; ++j)
-            fd_cmat(i, j, k, l) = (stress_pert(i, j) - stress_base(i, j)) / effective_delta;
-      }
-    }
-    return fd_cmat;
+      Core::LinAlg::SymmetricTensor<double, 3, 3> stress{};
+      Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> cmat_dummy{};
+      mat.evaluate(nullptr, strain, paras, context, stress, cmat_dummy, 0, 0);
+      return stress;
+    };
   }
 
   //! test member function Evaluate for elastic tangent via FD
@@ -308,7 +288,8 @@ namespace
     Core::LinAlg::SymmetricTensor<double, 3, 3> result_stress{};
     druckprag_->evaluate(nullptr, input_strain, paras, context, result_stress, result_cmat, 0, 0);
 
-    auto ref_cmat = fd_tangent(*druckprag_, input_strain, paras, context);
+    const auto ref_cmat = Core::Utils::evaluate_derivative_central_differences(
+        stress_of_strain_function(*druckprag_, paras, context), input_strain, 1.0e-7);
     FOUR_C_EXPECT_NEAR(result_cmat, ref_cmat, 1.0e-5);
   };
 
@@ -335,7 +316,8 @@ namespace
     Core::LinAlg::SymmetricTensor<double, 3, 3> result_stress{};
     druckprag_->evaluate(nullptr, input_strain, paras, context, result_stress, result_cmat, 0, 0);
 
-    auto ref_cmat = fd_tangent(*druckprag_, input_strain, paras, context);
+    const auto ref_cmat = Core::Utils::evaluate_derivative_central_differences(
+        stress_of_strain_function(*druckprag_, paras, context), input_strain, 1.0e-7);
     FOUR_C_EXPECT_NEAR(result_cmat, ref_cmat, 1.0e-5);
   };
   TEST_F(DruckerPragerTest, TestEvaluateReturnToApexCmat)
@@ -355,7 +337,8 @@ namespace
     Core::LinAlg::SymmetricTensor<double, 3, 3> result_stress{};
     druckprag_->evaluate(nullptr, input_strain, paras, context, result_stress, result_cmat, 0, 0);
 
-    auto ref_cmat = fd_tangent(*druckprag_, input_strain, paras, context);
+    const auto ref_cmat = Core::Utils::evaluate_derivative_central_differences(
+        stress_of_strain_function(*druckprag_, paras, context), input_strain, 1.0e-7);
     FOUR_C_EXPECT_NEAR(result_cmat, ref_cmat, 1.0e-5);
   };
 
@@ -382,7 +365,8 @@ namespace
     Core::LinAlg::SymmetricTensor<double, 3, 3> result_stress{};
     druckprag_->evaluate(nullptr, input_strain, paras, context, result_stress, result_cmat, 0, 0);
 
-    auto ref_cmat = fd_tangent(*druckprag_, input_strain, paras, context);
+    const auto ref_cmat = Core::Utils::evaluate_derivative_central_differences(
+        stress_of_strain_function(*druckprag_, paras, context), input_strain, 1.0e-7);
     FOUR_C_EXPECT_NEAR(result_cmat, ref_cmat, 1.0e-5);
   };
 }  // namespace
