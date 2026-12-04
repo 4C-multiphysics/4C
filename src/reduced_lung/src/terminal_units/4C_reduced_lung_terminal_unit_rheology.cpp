@@ -12,7 +12,6 @@
 #include "4C_reduced_lung_output.hpp"
 
 #include <span>
-#include <utility>
 
 FOUR_C_NAMESPACE_OPEN
 

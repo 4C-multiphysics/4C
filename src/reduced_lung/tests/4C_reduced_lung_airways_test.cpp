@@ -11,14 +11,11 @@
 #include "4C_reduced_lung_airways.hpp"
 
 #include "4C_linalg_sparsematrix.hpp"
-#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 
 #include <array>
 #include <span>
-#include <unordered_map>
-
 
 namespace
 {

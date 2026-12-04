@@ -9,7 +9,10 @@
 
 #include "4C_reduced_lung_aaa_approx.hpp"
 
+#include <algorithm>
+#include <complex>
 #include <numbers>
+#include <vector>
 
 FOUR_C_NAMESPACE_OPEN
 

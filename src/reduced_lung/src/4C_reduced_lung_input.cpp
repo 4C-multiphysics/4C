@@ -7,16 +7,12 @@
 
 #include "4C_reduced_lung_input.hpp"
 
-#include "4C_fem_condition_definition.hpp"
 #include "4C_io_input_spec_builders.hpp"
 #include "4C_reduced_lung_input.hpp"
-#include "4C_reduced_lung_terminal_unit.hpp"
 
 #include <KokkosKernels_Utils.hpp>
 
-
 FOUR_C_NAMESPACE_OPEN
-
 
 Core::IO::InputSpec ReducedLung::valid_parameters()
 {
@@ -235,7 +231,6 @@ Core::IO::InputSpec ReducedLung::valid_parameters()
           .store = in_struct(&ReducedLungParameters::LungTree::TerminalUnits::rheological_model),
       });
 
-
   Core::IO::InputSpec elasticity_model_spec_terminal_units = group<
       ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel>("elasticity_model",
       {
@@ -289,7 +284,6 @@ Core::IO::InputSpec ReducedLung::valid_parameters()
           .description = "Elasticity model for the customizable spring of the rheological model.",
           .store = in_struct(&ReducedLungParameters::LungTree::TerminalUnits::elasticity_model),
       });
-
 
   Core::IO::InputSpec recruitment_model_spec_terminal_units = group<
       ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel>("recruitment_model",

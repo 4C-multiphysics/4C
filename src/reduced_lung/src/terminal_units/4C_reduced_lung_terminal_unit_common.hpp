@@ -10,8 +10,6 @@
 
 #include "4C_config.hpp"
 
-#include "4C_linalg_vector.hpp"
-#include "4C_reduced_lung_input.hpp"
 #include "4C_reduced_lung_linearization.hpp"
 
 #include <vector>

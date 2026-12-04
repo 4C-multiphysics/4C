@@ -12,9 +12,7 @@
 
 #include "4C_reduced_lung_input.hpp"
 #include "4C_reduced_lung_terminal_unit_common.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <utility>
 #include <variant>
 #include <vector>
 

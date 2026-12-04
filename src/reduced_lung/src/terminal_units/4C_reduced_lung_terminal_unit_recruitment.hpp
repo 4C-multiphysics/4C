@@ -10,10 +10,10 @@
 
 #include "4C_config.hpp"
 
+#include "4C_linalg_vector.hpp"
+#include "4C_reduced_lung_input.hpp"
 #include "4C_reduced_lung_terminal_unit_common.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <utility>
 #include <variant>
 #include <vector>
 

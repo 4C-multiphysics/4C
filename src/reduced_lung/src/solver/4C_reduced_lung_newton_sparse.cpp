@@ -9,7 +9,6 @@
 
 #include "4C_reduced_lung_newton_sparse.hpp"
 
-#include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_sparseoperator.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_linear_solver_method_linalg.hpp"

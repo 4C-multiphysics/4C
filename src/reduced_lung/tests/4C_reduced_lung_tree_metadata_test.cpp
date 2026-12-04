@@ -9,7 +9,6 @@
 
 #include "4C_reduced_lung_tree_metadata.hpp"
 
-#include "4C_io_input_field.hpp"
 #include "4C_linalg_map.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 #include "4C_utils_exceptions.hpp"
@@ -17,10 +16,8 @@
 #include <mpi.h>
 
 #include <array>
-#include <map>
 #include <memory>
 #include <numeric>
-#include <unordered_map>
 #include <vector>
 
 namespace

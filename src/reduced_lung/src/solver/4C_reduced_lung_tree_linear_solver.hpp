@@ -12,11 +12,7 @@
 
 #include "4C_reduced_lung_linearization.hpp"
 #include "4C_reduced_lung_tree_metadata.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <array>
-#include <cstddef>
-#include <span>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN

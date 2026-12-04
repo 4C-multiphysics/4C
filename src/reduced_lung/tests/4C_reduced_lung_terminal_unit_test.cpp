@@ -10,7 +10,6 @@
 #include "4C_reduced_lung_terminal_unit.hpp"
 
 #include "4C_reduced_lung_output.hpp"
-#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
 #include "4C_reduced_lung_terminal_unit_recruitment.hpp"
 #include "4C_reduced_lung_terminal_unit_rheology.hpp"
@@ -19,7 +18,6 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <numbers>
 #include <unordered_map>
 #include <vector>
 

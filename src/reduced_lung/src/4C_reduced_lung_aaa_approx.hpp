@@ -10,10 +10,10 @@
 
 #include "4C_config.hpp"
 
-#include "4C_linalg_serialdensematrix.hpp"
-
+#include <complex>
 #include <functional>
 #include <span>
+#include <vector>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -115,7 +115,6 @@ namespace ReducedLung
   AAAResult aaa(const std::vector<double>& Z, const EvaluationFunction& target_function,
       AAAOptions opts = {});
 }  // namespace ReducedLung
-
 
 FOUR_C_NAMESPACE_CLOSE
 

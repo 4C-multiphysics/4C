@@ -10,7 +10,6 @@
 #include "4C_reduced_lung_system.hpp"
 
 #include "4C_comm_mpi_utils.hpp"
-#include "4C_fem_discretization.hpp"
 #include "4C_io_input_field.hpp"
 #include "4C_linalg_map.hpp"
 #include "4C_rebalance.hpp"
@@ -18,7 +17,6 @@
 
 #include <mpi.h>
 
-#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>

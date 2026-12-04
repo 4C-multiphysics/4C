@@ -11,7 +11,6 @@
 
 #include "4C_fem_discretization.hpp"
 #include "4C_linalg_sparsematrix.hpp"
-#include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_linear_solver_method.hpp"
 #include "4C_rebalance.hpp"
@@ -22,7 +21,6 @@
 #include "4C_reduced_lung_newton_tree.hpp"
 #include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
-#include "4C_reduced_lung_test_utils_test.hpp"
 #include "4C_reduced_lung_tree_metadata.hpp"
 #include "4C_utils_function_manager.hpp"
 #include "4C_utils_function_of_time.hpp"
