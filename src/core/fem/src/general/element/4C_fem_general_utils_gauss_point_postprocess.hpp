@@ -12,6 +12,7 @@
 
 #include "4C_fem_general_element.hpp"
 #include "4C_linalg_serialdensematrix.hpp"
+#include "4C_linalg_serialdensevector.hpp"
 #include "4C_linalg_vector.hpp"
 
 FOUR_C_NAMESPACE_OPEN
@@ -70,6 +71,21 @@ namespace Core::FE
    */
   void evaluate_gauss_point_quantity_at_element_center(Core::Elements::Element& ele,
       const Core::LinAlg::SerialDenseMatrix& data, Core::LinAlg::MultiVector<double>& element_data);
+
+  /*!
+   * @brief Weighted average of the Gauss point quantities in @p gp_data within one element
+   *
+   * Each column of @p gp_data is averaged as sum(weight * value) / sum(weight) over the Gauss
+   * points. With the volume of each Gauss point as weight, this is the volume average of the
+   * quantity over the element.
+   *
+   * @param gp_data (in) : Gauss point data in a matrix (numgp x numdim of vector)
+   * @param gp_weights (in) : Weight of each Gauss point
+   * @return Weighted average of each column of @p gp_data
+   */
+  Core::LinAlg::SerialDenseVector evaluate_weighted_average_of_gauss_point_quantity(
+      const Core::LinAlg::SerialDenseMatrix& gp_data,
+      const Core::LinAlg::SerialDenseVector& gp_weights);
 
   /*!
    * \brief Assemble averaged data. The data at the Gauss points are averaged within the element.
