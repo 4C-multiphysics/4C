@@ -43,7 +43,6 @@ namespace Core::Materials
     m_cnst_art,           ///< 1D_Artery constant material properties
     m_constraintmixture,  ///< growth and remodeling of arteries
     m_crosslinkermat,     ///< material for crosslinker in biopolymer networks
-    m_crystplast,         ///< crystal plasticity
     m_elasthyper,         ///< collection of hyperelastic materials
     m_elchmat,            ///< material for porous separators
     m_elchphase,          ///< material for porous phase inside porous separator
