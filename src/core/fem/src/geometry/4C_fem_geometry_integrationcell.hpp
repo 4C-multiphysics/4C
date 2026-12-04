@@ -26,8 +26,8 @@ namespace Core::Geo
   {
    public:
     //! Standard Constructor
-    explicit IntCell(const Core::FE::CellType& distype  ///< distype of the integration cell
-    );
+    explicit IntCell(
+        const Core::FE::CellType& distype, const Core::LinAlg::SerialDenseMatrix& coords);
 
     //! Copy Constructor
     explicit IntCell(const IntCell& old);
@@ -40,6 +40,12 @@ namespace Core::Geo
     //! brief returns the shape of the integration cell
     Core::FE::CellType shape() const { return distype_; };
 
+    //! returns an array with the coordinates of the integration cell in physical coordinates
+    const Core::LinAlg::SerialDenseMatrix& cell_nodal_pos_xyz() const
+    {
+      return nodalpos_xyz_domain_;
+    }
+
     //! return boolean indicating plus domain
     bool get_domain_plus() const { return indomainplus_; }
 
@@ -50,6 +56,9 @@ namespace Core::Geo
    protected:
     //! shape
     Core::FE::CellType distype_;
+
+    //! coordinates of the nodes of the integration cell in physical coordinates
+    Core::LinAlg::SerialDenseMatrix nodalpos_xyz_domain_;
 
     // boolean indicating that cell belongs to "+"-part of the domain
     bool indomainplus_;
@@ -126,12 +135,6 @@ namespace Core::Geo
     };
 
     //! returns an array with the coordinates of the integration cell in physical coordinates
-    const Core::LinAlg::SerialDenseMatrix& cell_nodal_pos_xyz() const
-    {
-      return nodalpos_xyz_domain_;
-    }
-
-    //! returns an array with the coordinates of the integration cell in physical coordinates
     const Core::LinAlg::Matrix<3, 1>& get_physical_center_position() const { return phys_center_; }
 
     //! return "parent" cutter element id (global id)
@@ -140,7 +143,8 @@ namespace Core::Geo
    protected:
     //! constructor for derived class only.
     BoundaryIntCell(Core::FE::CellType distype,  ///< shape of the integration cell
-        const int& surface_ele_gid               ///< global id of the boundary element (cutter)
+        const Core::LinAlg::SerialDenseMatrix& physDomainCoordinates,
+        const int& surface_ele_gid  ///< global id of the boundary element (cutter)
     );
 
     //! the boundaryIntCell should know, to which cutterElement it belongs!?
@@ -152,9 +156,6 @@ namespace Core::Geo
     //! boundary coordinates of the nodes of the integration cell in boundary element coordinates
     //! eta
     Core::LinAlg::SerialDenseMatrix nodalpos_xi_boundary_;
-
-    //! coordinates of the nodes of the integration cell in physical coordinates
-    Core::LinAlg::SerialDenseMatrix nodalpos_xyz_domain_;
 
     //! get geometric center of the cell in physical coordinates
     Core::LinAlg::Matrix<3, 1> phys_center_;
