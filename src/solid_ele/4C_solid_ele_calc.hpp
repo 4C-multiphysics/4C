@@ -97,7 +97,7 @@ namespace Discret::Elements
     void calculate_stress(const Core::Elements::Element& ele, Mat::So3Material& solid_material,
         const StressIO& stressIO, const StrainIO& strainIO,
         const Core::FE::Discretization& discretization, const std::vector<int>& lm,
-        Teuchos::ParameterList& params);
+        Teuchos::ParameterList& params, const GaussPointVolumeIO& gauss_point_volume_io = {});
 
     double calculate_internal_energy(const Core::Elements::Element& ele,
         Mat::So3Material& solid_material, const Core::FE::Discretization& discretization,

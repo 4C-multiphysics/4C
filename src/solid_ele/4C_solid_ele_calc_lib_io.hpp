@@ -15,6 +15,7 @@
 #include "4C_fem_general_utils_gauss_point_extrapolation.hpp"
 #include "4C_linalg_fixedsizematrix.hpp"
 #include "4C_linalg_fixedsizematrix_voigt_notation.hpp"
+#include "4C_linalg_tensor_generators.hpp"
 #include "4C_solid_ele_calc_lib.hpp"
 #include "4C_solid_ele_utils.hpp"
 #include "4C_structure_new_gauss_point_data_output_manager.hpp"
@@ -22,6 +23,8 @@
 #include "4C_utils_parameter_list.fwd.hpp"
 
 #include <Teuchos_StandardParameterEntryValidators.hpp>
+
+#include <cmath>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -92,6 +95,26 @@ namespace Discret::Elements
     else
     {
       return *params.get<std::shared_ptr<std::vector<char>>>("strain");
+    }
+  }
+
+  /*!
+   * @brief Return the buffer that the element writes its Gauss point volumes to
+   *
+   * @return nullptr if there is no buffer, and the element then skips the volumes. This is the
+   * case if STRESS_STRAIN_GP_VOLUME_WEIGHTED is off or if the element is called by the old
+   * time integration.
+   */
+  template <typename T>
+  inline std::vector<char>* get_gauss_point_volume_data(const T& ele)
+  {
+    if (ele.is_solid_params_interface())
+    {
+      return ele.get_solid_params_interface().gauss_point_volume_data_ptr().get();
+    }
+    else
+    {
+      return nullptr;
     }
   }
 
@@ -293,6 +316,71 @@ namespace Discret::Elements
     Core::Communication::PackBuffer packBuffer;
     add_to_pack(packBuffer, matrix);
     std::copy(packBuffer().begin(), packBuffer().end(), std::back_inserter(serialized_matrix));
+  }
+
+  /*!
+   * @brief Append a matrix and the id of its element to a buffer
+   *
+   * Same as serialize() above, but with the element id in front of the matrix. The id tells
+   * the reader of the buffer which element the matrix belongs to.
+   *
+   * @param ele_gid (in) : Global id of the element
+   * @param matrix (in) : Matrix
+   * @param serialized_data (in/out) : Buffer that the data is appended to
+   */
+  inline void serialize(const int ele_gid, const Core::LinAlg::SerialDenseMatrix& matrix,
+      std::vector<char>& serialized_data)
+  {
+    Core::Communication::PackBuffer packBuffer;
+    add_to_pack(packBuffer, ele_gid);
+    add_to_pack(packBuffer, matrix);
+    std::copy(packBuffer().begin(), packBuffer().end(), std::back_inserter(serialized_data));
+  }
+
+  /*!
+   * @brief Evaluate the volume that a Gauss point represents in the current configuration
+   *
+   * The volume change is evaluated from the nodal displacements. It therefore does not depend on
+   * the element formulation, which may modify the deformation gradient that is passed to the
+   * material (e.g. F-bar or EAS). For plane stress, the change of the thickness is included.
+   *
+   * @note This must not be used for linear kinematics, where the reference and the current
+   * configuration are not distinguished.
+   *
+   * @tparam celltype : Cell type
+   * @param element_properties (in) : Properties of the element (plane assumption for 2D)
+   * @param jacobian_mapping (in) : Quantities of the Jacobian mapping at the Gauss point
+   * @param nodal_coordinates (in) : Reference and current coordinates of the nodes of the element
+   * @param stress (in) : Stress container; used for plane stress to access the out-of-plane strain
+   * @param reference_volume (in) : Volume that the Gauss point represents in the reference
+   * configuration, i.e., the integration factor
+   * @return double : Volume that the Gauss point represents in the current configuration
+   */
+  template <Core::FE::CellType celltype>
+  double evaluate_current_gauss_point_volume(const ElementProperties<celltype>& element_properties,
+      const JacobianMapping<celltype>& jacobian_mapping,
+      const ElementNodes<celltype>& nodal_coordinates, const Stress<celltype>& stress,
+      const double reference_volume)
+  {
+    double current_volume = reference_volume * Core::LinAlg::det(evaluate_deformation_gradient(
+                                                   jacobian_mapping, nodal_coordinates));
+
+    if constexpr (Core::FE::dim<celltype> == 2)
+    {
+      if (element_properties.plane_assumption == PlaneAssumption::plane_stress)
+      {
+        // The deformation gradient above is two-dimensional. The out-of-plane part of the volume
+        // change follows from the right Cauchy-Green tensor C as sqrt(det(C_3D) / det(C_2D)).
+        // Without out-of-plane shear, this is the thickness stretch.
+        const Core::LinAlg::SymmetricTensor<double, 3, 3> cauchy_green =
+            2 * stress.gl_strain_3d_ + Core::LinAlg::TensorGenerators::identity<double, 3, 3>;
+        const double det_cauchy_green_in_plane =
+            cauchy_green(0, 0) * cauchy_green(1, 1) - cauchy_green(0, 1) * cauchy_green(0, 1);
+        current_volume *= std::sqrt(Core::LinAlg::det(cauchy_green) / det_cauchy_green_in_plane);
+      }
+    }
+
+    return current_volume;
   }
 
   /*!

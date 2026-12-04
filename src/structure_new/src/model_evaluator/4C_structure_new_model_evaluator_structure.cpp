@@ -39,6 +39,10 @@
 
 #include <Teuchos_ParameterList.hpp>
 
+#include <map>
+#include <numeric>
+#include <vector>
+
 FOUR_C_NAMESPACE_OPEN
 
 /*----------------------------------------------------------------------------*
@@ -782,6 +786,14 @@ void Solid::ModelEvaluator::Structure::write_output_runtime_structure(
     vtu_writer_ptr_->append_result_data_vector_with_context(
         *eval_data().get_stress_data_element_postprocessed(), Core::IO::OutputEntity::element,
         context);
+
+    // Write element stress data weighted with the Gauss point volumes.
+    if (structure_output_params.output_stress_strain_gp_volume_weighted())
+    {
+      context.assign(6, name_element + "_gp_volume_weighted");
+      vtu_writer_ptr_->append_result_data_vector_with_context(
+          *stress_data_element_gp_volume_weighted_, Core::IO::OutputEntity::element, context);
+    }
   }
 
   // append strain if desired.
@@ -817,6 +829,24 @@ void Solid::ModelEvaluator::Structure::write_output_runtime_structure(
     vtu_writer_ptr_->append_result_data_vector_with_context(
         *eval_data().get_strain_data_element_postprocessed(), Core::IO::OutputEntity::element,
         context);
+
+    // Write element strain data weighted with the Gauss point volumes.
+    if (structure_output_params.output_stress_strain_gp_volume_weighted())
+    {
+      context.assign(6, name_element + "_gp_volume_weighted");
+      vtu_writer_ptr_->append_result_data_vector_with_context(
+          *strain_data_element_gp_volume_weighted_, Core::IO::OutputEntity::element, context);
+    }
+  }
+
+  // Write the element volumes that belong to the stress / strain data weighted with the Gauss
+  // point volumes.
+  if (structure_output_params.output_stress_strain_gp_volume_weighted())
+  {
+    vtu_writer_ptr_->append_result_data_vector_with_context(
+        *element_volume_reference_, Core::IO::OutputEntity::element, {"element_volume_reference"});
+    vtu_writer_ptr_->append_result_data_vector_with_context(
+        *element_volume_current_, Core::IO::OutputEntity::element, {"element_volume_current"});
   }
 
   // Add gauss point data if desired
@@ -1029,6 +1059,37 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     return dynamic_cast<const Discret::Elements::Beam3Base*>(&ele) == nullptr;
   };
 
+  // Volumes of the Gauss points of each element in the reference (column 0) and in the current
+  // (column 1) configuration. They are only available if the volume-weighted output is on.
+  constexpr int reference_configuration = 0;
+  constexpr int current_configuration = 1;
+  const bool output_gp_volume_weighted = eval_data().get_gauss_point_volume_data() != nullptr;
+  std::map<int, Core::LinAlg::SerialDenseMatrix> gp_volume_data{};
+  if (output_gp_volume_weighted)
+  {
+    Core::Communication::UnpackBuffer buffer(*eval_data().get_gauss_point_volume_data());
+    while (!buffer.at_end())
+    {
+      int ele_gid = -1;
+      extract_from_pack(buffer, ele_gid);
+      extract_from_pack(buffer, gp_volume_data[ele_gid]);
+    }
+  }
+
+  auto get_gauss_point_volumes = [&](const Core::Elements::Element& ele, const int configuration)
+  {
+    const auto volumes = gp_volume_data.find(ele.id());
+    FOUR_C_ASSERT_ALWAYS(volumes != gp_volume_data.end(),
+        "Element {} does not provide the volumes of its Gauss points. "
+        "STRESS_STRAIN_GP_VOLUME_WEIGHTED is only supported for SOLID elements.",
+        ele.id() + 1);
+
+    Core::LinAlg::SerialDenseVector gp_volumes(volumes->second.num_rows());
+    for (int gp = 0; gp < volumes->second.num_rows(); ++gp)
+      gp_volumes(gp) = volumes->second(gp, configuration);
+    return gp_volumes;
+  };
+
   auto evaluate_gauss_point_data = [&](const std::vector<char>& raw_data)
   {
     // Get the values at the Gauss-points.
@@ -1073,6 +1134,23 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
         });
   };
 
+  auto postprocess_gauss_point_data_to_volume_average =
+      [&](const std::map<int, std::shared_ptr<Core::LinAlg::SerialDenseMatrix>>& map_data,
+          const int configuration, Core::LinAlg::MultiVector<double>& element_data)
+  {
+    for (int lid = 0; lid < discret().element_row_map()->num_my_elements(); ++lid)
+    {
+      const Core::Elements::Element& ele = *discret().l_row_element(lid);
+      if (!do_postprocessing_on_element(ele)) continue;
+
+      const Core::LinAlg::SerialDenseVector volume_average =
+          Core::FE::evaluate_weighted_average_of_gauss_point_quantity(
+              *map_data.at(ele.id()), get_gauss_point_volumes(ele, configuration));
+      for (int i = 0; i < volume_average.length(); ++i)
+        element_data.get_vector(i).get_values()[lid] = volume_average(i);
+    }
+  };
+
   if (global_in_output().get_stress_output_type() != Solid::stress_none)
   {
     std::map<int, std::shared_ptr<Core::LinAlg::SerialDenseMatrix>> gp_stress_data =
@@ -1094,6 +1172,19 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
 
     postprocess_gauss_point_data_to_element_center(
         gp_stress_data, *eval_data().get_stress_data_element_postprocessed());
+
+    if (output_gp_volume_weighted)
+    {
+      // The Cauchy stress refers to the current configuration, the 2nd Piola-Kirchhoff stress to
+      // the reference configuration.
+      const int configuration = global_in_output().get_stress_output_type() == Solid::stress_cauchy
+                                    ? current_configuration
+                                    : reference_configuration;
+      stress_data_element_gp_volume_weighted_ = std::make_shared<Core::LinAlg::MultiVector<double>>(
+          *discret().element_row_map(), 6, true);
+      postprocess_gauss_point_data_to_volume_average(
+          gp_stress_data, configuration, *stress_data_element_gp_volume_weighted_);
+    }
   }
   if (global_in_output().get_strain_output_type() != Solid::strain_none)
   {
@@ -1115,6 +1206,43 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
 
     postprocess_gauss_point_data_to_element_center(
         gp_strain_data, *eval_data().get_strain_data_element_postprocessed());
+
+    if (output_gp_volume_weighted)
+    {
+      // The Euler-Almansi strain refers to the current configuration, the Green-Lagrange and the
+      // logarithmic strain to the reference configuration.
+      const int configuration = global_in_output().get_strain_output_type() == Solid::strain_ea
+                                    ? current_configuration
+                                    : reference_configuration;
+      strain_data_element_gp_volume_weighted_ = std::make_shared<Core::LinAlg::MultiVector<double>>(
+          *discret().element_row_map(), 6, true);
+      postprocess_gauss_point_data_to_volume_average(
+          gp_strain_data, configuration, *strain_data_element_gp_volume_weighted_);
+    }
+  }
+
+  if (output_gp_volume_weighted)
+  {
+    // The volume of an element is the sum of the volumes of its Gauss points.
+    element_volume_reference_ =
+        std::make_shared<Core::LinAlg::MultiVector<double>>(*discret().element_row_map(), 1, true);
+    element_volume_current_ =
+        std::make_shared<Core::LinAlg::MultiVector<double>>(*discret().element_row_map(), 1, true);
+    for (int lid = 0; lid < discret().element_row_map()->num_my_elements(); ++lid)
+    {
+      const Core::Elements::Element& ele = *discret().l_row_element(lid);
+      if (!do_postprocessing_on_element(ele)) continue;
+
+      const auto sum = [](const Core::LinAlg::SerialDenseVector& gp_volumes)
+      {
+        const std::span<const double> values = gp_volumes.as_span();
+        return std::accumulate(values.begin(), values.end(), 0.0);
+      };
+      element_volume_reference_->get_vector(0).get_values()[lid] =
+          sum(get_gauss_point_volumes(ele, reference_configuration));
+      element_volume_current_->get_vector(0).get_values()[lid] =
+          sum(get_gauss_point_volumes(ele, current_configuration));
+    }
   }
 }
 
@@ -1634,6 +1762,16 @@ void Solid::ModelEvaluator::Structure::determine_stress_strain()
   eval_data().set_stress_data(std::make_shared<std::vector<char>>());
   eval_data().set_strain_data(std::make_shared<std::vector<char>>());
   eval_data().set_plastic_strain_data(std::make_shared<std::vector<char>>());
+
+  // The elements get a buffer for their Gauss point volumes only if
+  // STRESS_STRAIN_GP_VOLUME_WEIGHTED is set.
+  const bool gauss_point_volumes_requested =
+      vtu_writer_ptr_ != nullptr and global_in_output()
+                                         .get_runtime_output_params()
+                                         ->get_structure_params()
+                                         ->output_stress_strain_gp_volume_weighted();
+  eval_data().set_gauss_point_volume_data(
+      gauss_point_volumes_requested ? std::make_shared<std::vector<char>>() : nullptr);
 
   // set vector values needed by elements
   discret().clear_state();

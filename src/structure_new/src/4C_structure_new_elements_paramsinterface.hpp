@@ -98,6 +98,10 @@ namespace Solid
 
       virtual std::shared_ptr<std::vector<char>>& plastic_strain_data_ptr() = 0;
 
+      //! Buffer that the elements write their Gauss point volumes to. A nullptr means that the
+      //! volumes are not written.
+      virtual std::shared_ptr<std::vector<char>> gauss_point_volume_data_ptr() = 0;
+
       virtual std::shared_ptr<std::vector<char>> opt_quantity_data_ptr() = 0;
 
       //! get the current stress type
