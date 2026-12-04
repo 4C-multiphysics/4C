@@ -10,7 +10,7 @@
 #include "4C_cut_levelsetside.hpp"
 #include "4C_cut_tetmeshintersection.hpp"
 #include "4C_cut_volumecell.hpp"
-#include "4C_fem_geometry_delaunay_triangulation.hpp"
+#include "4C_fem_geometry_triangulation.hpp"
 
 #include <cstdio>
 #include <stack>
