@@ -161,6 +161,9 @@ namespace Solid
       //! mutable access to the plastic strain data vector
       std::shared_ptr<std::vector<char>>& plastic_strain_data_ptr() override;
 
+      //! mutable access to the Gauss point volume data vector (nullptr if not requested)
+      std::shared_ptr<std::vector<char>> gauss_point_volume_data_ptr() override;
+
       //! mutable access to the optional quantity data vector
       std::shared_ptr<std::vector<char>> opt_quantity_data_ptr() override;
 
@@ -526,6 +529,19 @@ namespace Solid
         plastic_straindata_ptr_ = plastic_straindata;
       }
 
+      //! set Gauss point volume data vector (nullptr if the volumes are not requested)
+      inline void set_gauss_point_volume_data(
+          const std::shared_ptr<std::vector<char>>& gauss_point_volume_data)
+      {
+        gauss_point_volume_data_ptr_ = gauss_point_volume_data;
+      }
+
+      //! get Gauss point volume data vector (nullptr if the volumes are not requested)
+      inline const std::shared_ptr<std::vector<char>>& get_gauss_point_volume_data() const
+      {
+        return gauss_point_volume_data_ptr_;
+      }
+
       //! set optional quantity data vector
       inline void set_opt_quantity_data(std::shared_ptr<std::vector<char>> opt_quantity_data)
       {
@@ -813,6 +829,9 @@ namespace Solid
 
       //! strain data vector
       std::shared_ptr<std::vector<char>> plastic_straindata_ptr_;
+
+      //! Gauss point volume data vector (nullptr if the volumes are not requested)
+      std::shared_ptr<std::vector<char>> gauss_point_volume_data_ptr_;
 
       //! optional quantity data vector
       std::shared_ptr<std::vector<char>> opt_quantity_data_ptr_;

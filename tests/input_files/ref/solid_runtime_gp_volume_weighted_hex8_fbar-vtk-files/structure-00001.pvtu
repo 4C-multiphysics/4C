@@ -1,0 +1,26 @@
+<?xml version="1.0" ?> 
+<!-- 
+# vtk DataFile Version 3.0
+-->
+<VTKFile type="PUnstructuredGrid" version="0.1" byte_order="LittleEndian">
+  <PUnstructuredGrid GhostLevel="0">
+    <PPoints>
+      <PDataArray type="Float64" NumberOfComponents="3"/>
+    </PPoints>
+    <PPointData>
+      <PDataArray type="Float64" Name="displacement" NumberOfComponents="3" format="ascii"/>
+      <PDataArray type="Float64" Name="nodal_LOG_strains_xyz" NumberOfComponents="6" format="ascii"/>
+      <PDataArray type="Float64" Name="nodal_cauchy_stresses_xyz" NumberOfComponents="6" format="ascii"/>
+    </PPointData>
+    <PCellData>
+      <PDataArray type="Float64" Name="element_LOG_strains_xyz" NumberOfComponents="6" format="ascii"/>
+      <PDataArray type="Float64" Name="element_LOG_strains_xyz_gp_volume_weighted" NumberOfComponents="6" format="ascii"/>
+      <PDataArray type="Float64" Name="element_cauchy_stresses_xyz" NumberOfComponents="6" format="ascii"/>
+      <PDataArray type="Float64" Name="element_cauchy_stresses_xyz_gp_volume_weighted" NumberOfComponents="6" format="ascii"/>
+      <PDataArray type="Float64" Name="element_volume_current" format="ascii"/>
+      <PDataArray type="Float64" Name="element_volume_reference" format="ascii"/>
+    </PCellData>
+    <Piece Source="structure-00001-0.vtu"/>
+    <Piece Source="structure-00001-1.vtu"/>
+  </PUnstructuredGrid>
+</VTKFile>

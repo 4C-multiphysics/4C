@@ -11,7 +11,10 @@
 #include "4C_fem_general_utils_gauss_point_extrapolation.hpp"
 #include "4C_fem_general_utils_gausspoints.hpp"
 #include "4C_fem_general_utils_integration.hpp"
+#include "4C_linalg_utils_densematrix_multiply.hpp"
 
+#include <numeric>
+#include <span>
 #include <unordered_map>
 
 FOUR_C_NAMESPACE_OPEN
@@ -169,6 +172,25 @@ void Core::FE::evaluate_gauss_point_quantity_at_element_center(Core::Elements::E
     const Core::LinAlg::SerialDenseMatrix& data, Core::LinAlg::MultiVector<double>& element_data)
 {
   assemble_averaged_element_values(element_data, data, ele);
+}
+
+Core::LinAlg::SerialDenseVector Core::FE::evaluate_weighted_average_of_gauss_point_quantity(
+    const Core::LinAlg::SerialDenseMatrix& gp_data,
+    const Core::LinAlg::SerialDenseVector& gp_weights)
+{
+  FOUR_C_ASSERT(gp_data.num_rows() == gp_weights.length(),
+      "Got data at {} Gauss points, but {} weights.", gp_data.num_rows(), gp_weights.length());
+
+  const std::span<const double> weights = gp_weights.as_span();
+  const double sum_of_weights = std::accumulate(weights.begin(), weights.end(), 0.0);
+  FOUR_C_ASSERT_ALWAYS(sum_of_weights > 0.0,
+      "The sum of the Gauss point weights must be positive, but it is {}.", sum_of_weights);
+
+  // weighted_average = gp_data^T * gp_weights / sum_of_weights
+  Core::LinAlg::SerialDenseVector weighted_average(gp_data.num_cols());
+  Core::LinAlg::multiply_tn(0.0, weighted_average, 1.0 / sum_of_weights, gp_data, gp_weights);
+
+  return weighted_average;
 }
 
 FOUR_C_NAMESPACE_CLOSE

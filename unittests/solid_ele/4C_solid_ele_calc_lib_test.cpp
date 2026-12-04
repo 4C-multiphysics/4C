@@ -12,8 +12,10 @@
 #include "4C_fem_general_cell_type.hpp"
 #include "4C_linalg_tensor_generators.hpp"
 #include "4C_linalg_tensor_symmetric_einstein.hpp"
+#include "4C_solid_ele_calc_lib_io.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 
+#include <array>
 #include <type_traits>
 
 namespace
@@ -292,6 +294,43 @@ namespace
     template <Core::FE::CellType... celltypes>
     using make_celltyped_test =
         testing::Types<std::integral_constant<Core::FE::CellType, celltypes>...>;
+
+    /// Move the nodes of an element with the homogeneous deformation x = F X
+    template <Core::FE::CellType celltype>
+    void apply_homogeneous_deformation(Discret::Elements::ElementNodes<celltype>& nodes,
+        const std::array<std::array<double, Core::FE::dim<celltype>>, Core::FE::dim<celltype>>&
+            deformation_gradient)
+    {
+      for (int i = 0; i < Core::FE::num_nodes(celltype); ++i)
+      {
+        for (int d = 0; d < Core::FE::dim<celltype>; ++d)
+        {
+          nodes.current_coordinates(d, i) = 0.0;
+          for (int e = 0; e < Core::FE::dim<celltype>; ++e)
+            nodes.current_coordinates(d, i) +=
+                deformation_gradient[d][e] * nodes.reference_coordinates(e, i);
+
+          nodes.displacements(d, i) =
+              nodes.current_coordinates(d, i) - nodes.reference_coordinates(d, i);
+        }
+      }
+    }
+
+    template <Core::FE::CellType celltype>
+    Discret::Elements::JacobianMapping<celltype> get_jacobian_mapping_2d(
+        const Discret::Elements::ElementNodes<celltype>& nodes)
+    {
+      return Discret::Elements::evaluate_jacobian_mapping(
+          Discret::Elements::evaluate_shape_functions_and_derivs({{0.1, 0.2}}, nodes), nodes);
+    }
+
+    /// Homogeneous deformation in the plane with stretch and shear. F is upper triangular, so its
+    /// determinant is the product of the diagonal entries.
+    constexpr std::array<std::array<double, 2>, 2> deformation_gradient_2d = {{
+        {1.2, 0.1},
+        {0.0, 0.9},
+    }};
+    constexpr double determinant_2d = 1.2 * 0.9;
   }  // namespace
 
   using celltype_list = make_celltyped_test<Core::FE::CellType::hex8, Core::FE::CellType::hex18,
@@ -340,5 +379,97 @@ namespace
 
     // Compare both for equality
     FOUR_C_EXPECT_NEAR(stiffness_matrix_bop, stiffness_matrix_bfree, 1e-13);
+  }
+
+  TYPED_TEST(SolidEleCalcLibTest, CurrentGaussPointVolumeForHomogeneousDeformation)
+  {
+    constexpr Core::FE::CellType celltype = TypeParam();
+
+    // Homogeneous deformation x = F X with stretch and shear. F is upper triangular, so its
+    // determinant is the product of the diagonal entries.
+    constexpr std::array<std::array<double, 3>, 3> deformation_gradient = {{
+        {1.2, 0.1, 0.0},
+        {0.0, 0.9, 0.2},
+        {0.0, 0.0, 1.1},
+    }};
+    constexpr double determinant = 1.2 * 0.9 * 1.1;
+
+    Discret::Elements::ElementNodes<celltype> nodes = get_element_nodes<celltype>();
+    apply_homogeneous_deformation<celltype>(nodes, deformation_gradient);
+
+    const Discret::Elements::JacobianMapping<celltype> jacobian_mapping =
+        get_jacobian_mapping(nodes);
+
+    // The shape functions represent a homogeneous deformation exactly. The volume change is
+    // therefore det(F) at every point of the element.
+    const double reference_volume = 0.5;
+    const double current_volume = Discret::Elements::evaluate_current_gauss_point_volume(
+        Discret::Elements::ElementProperties<celltype>{}, jacobian_mapping, nodes,
+        Discret::Elements::Stress<celltype>{}, reference_volume);
+
+    EXPECT_NEAR(current_volume, reference_volume * determinant, 1e-13);
+  }
+
+  using celltype_list_2d = make_celltyped_test<Core::FE::CellType::quad4, Core::FE::CellType::quad8,
+      Core::FE::CellType::quad9, Core::FE::CellType::tri3, Core::FE::CellType::tri6>;
+
+  template <typename>
+  struct SolidEleCalcLib2DTest : public testing::Test
+  {
+  };
+  TYPED_TEST_SUITE(SolidEleCalcLib2DTest, celltype_list_2d);
+
+  TYPED_TEST(SolidEleCalcLib2DTest, CurrentGaussPointVolumeForPlaneStrain)
+  {
+    constexpr Core::FE::CellType celltype = TypeParam();
+
+    Discret::Elements::ElementNodes<celltype> nodes = get_element_nodes<celltype>();
+    apply_homogeneous_deformation<celltype>(nodes, deformation_gradient_2d);
+
+    const Discret::Elements::ElementProperties<celltype> element_properties{
+        .plane_assumption = Discret::Elements::PlaneAssumption::plane_strain};
+
+    // The thickness does not change, so the volume changes with det(F) in the plane only.
+    const double reference_volume = 0.5;
+    const double current_volume = Discret::Elements::evaluate_current_gauss_point_volume(
+        element_properties, get_jacobian_mapping_2d(nodes), nodes,
+        Discret::Elements::Stress<celltype>{}, reference_volume);
+
+    EXPECT_NEAR(current_volume, reference_volume * determinant_2d, 1e-13);
+  }
+
+  TYPED_TEST(SolidEleCalcLib2DTest, CurrentGaussPointVolumeForPlaneStress)
+  {
+    constexpr Core::FE::CellType celltype = TypeParam();
+
+    Discret::Elements::ElementNodes<celltype> nodes = get_element_nodes<celltype>();
+    apply_homogeneous_deformation<celltype>(nodes, deformation_gradient_2d);
+
+    const Discret::Elements::ElementProperties<celltype> element_properties{
+        .plane_assumption = Discret::Elements::PlaneAssumption::plane_stress};
+
+    // The element reads the change of the thickness from the 3D Green-Lagrange strain
+    // E = (C - I) / 2. In the plane, C = F^T F. Out of the plane, C_33 is the square of the
+    // thickness stretch.
+    constexpr double thickness_stretch = 0.95;
+    const auto& defgrd = deformation_gradient_2d;
+    const double cauchy_green_11 = defgrd[0][0] * defgrd[0][0] + defgrd[1][0] * defgrd[1][0];
+    const double cauchy_green_12 = defgrd[0][0] * defgrd[0][1] + defgrd[1][0] * defgrd[1][1];
+    const double cauchy_green_22 = defgrd[0][1] * defgrd[0][1] + defgrd[1][1] * defgrd[1][1];
+    const double cauchy_green_33 = thickness_stretch * thickness_stretch;
+
+    Discret::Elements::Stress<celltype> stress{};
+    stress.gl_strain_3d_ = Core::LinAlg::assume_symmetry(Core::LinAlg::Tensor<double, 3, 3>{{
+        {0.5 * (cauchy_green_11 - 1.0), 0.5 * cauchy_green_12, 0.0},
+        {0.5 * cauchy_green_12, 0.5 * (cauchy_green_22 - 1.0), 0.0},
+        {0.0, 0.0, 0.5 * (cauchy_green_33 - 1.0)},
+    }});
+
+    // The volume changes with det(F) in the plane times the thickness stretch.
+    const double reference_volume = 0.5;
+    const double current_volume = Discret::Elements::evaluate_current_gauss_point_volume(
+        element_properties, get_jacobian_mapping_2d(nodes), nodes, stress, reference_volume);
+
+    EXPECT_NEAR(current_volume, reference_volume * determinant_2d * thickness_stretch, 1e-13);
   }
 }  // namespace
