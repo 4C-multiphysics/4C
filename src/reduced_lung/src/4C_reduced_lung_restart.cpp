@@ -21,10 +21,10 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <ranges>
 #include <set>
 #include <string>
 #include <type_traits>
-#include <variant>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -37,61 +37,6 @@ namespace ReducedLung::Restart
     const std::string element_dofs_name = "element_dofs";
 
     /**
-     * Call @p visit(name, values) for every history vector of the airway block @p model. Writing
-     * and reading share this list, so they cannot get out of sync.
-     */
-    template <typename Visitor>
-    void visit_history(Airways::AirwayModel& model, Visitor&& visit)
-    {
-      visit("airway_p1_n", model.data.p1_n);
-      visit("airway_p2_n", model.data.p2_n);
-      visit("airway_q1_n", model.data.q1_n);
-      visit("airway_q2_n", model.data.q2_n);
-      std::visit(
-          [&](auto& wall_model)
-          {
-            using WallModelType = std::decay_t<decltype(wall_model)>;
-            if constexpr (std::is_same_v<WallModelType, Airways::KelvinVoigtWall>)
-            {
-              visit("airway_area_n", wall_model.area_n);
-              visit("airway_external_pressure_n", wall_model.external_pressure_n);
-            }
-          },
-          model.wall_model);
-    }
-
-    /**
-     * Call @p visit(name, values) for every history vector of the terminal unit block @p model.
-     */
-    template <typename Visitor>
-    void visit_history(TerminalUnits::TerminalUnitModel& model, Visitor&& visit)
-    {
-      visit("terminal_unit_volume", model.data.volume_v);
-      std::visit(
-          [&](auto& rheological_model)
-          {
-            using ModelType = std::decay_t<decltype(rheological_model)>;
-            if constexpr (std::is_same_v<ModelType, TerminalUnits::FourElementMaxwell>)
-            {
-              visit("terminal_unit_maxwell_pressure", rheological_model.maxwell_pressure_p_m);
-            }
-          },
-          model.rheological_model);
-      std::visit(
-          [&](auto& recruitment_model)
-          {
-            using ModelType = std::decay_t<decltype(recruitment_model)>;
-            if constexpr (std::is_same_v<ModelType, TerminalUnits::LinearPressureRecruitment>)
-            {
-              visit("terminal_unit_v0_n", recruitment_model.v0_n);
-              visit("terminal_unit_v0_target", recruitment_model.v0_target);
-              visit("terminal_unit_active_path_n", recruitment_model.pressure_law.active_path_n);
-            }
-          },
-          model.recruitment_model);
-    }
-
-    /**
      * Call @p visit(name, values, local_element_ids) for every history vector of all blocks.
      */
     template <typename Visitor>
@@ -99,12 +44,12 @@ namespace ReducedLung::Restart
     {
       for (auto& model : state.airways.models)
       {
-        visit_history(model, [&](const std::string& name, auto& values)
+        Airways::visit_history(model, [&](const std::string& name, auto& values)
             { visit(name, values, model.data.local_element_id); });
       }
       for (auto& model : state.terminal_units.models)
       {
-        visit_history(model, [&](const std::string& name, auto& values)
+        TerminalUnits::visit_history(model, [&](const std::string& name, auto& values)
             { visit(name, values, model.data.local_element_id); });
       }
     }
@@ -142,16 +87,16 @@ namespace ReducedLung::Restart
 
     /**
      * Largest number of dofs of any element, the number of columns of the element dof vector.
-     * The map is the same on all ranks.
+     * Collective.
      */
     int max_dofs_per_element(const State& state)
     {
       int max_dofs = 0;
-      for (const auto& [element_id, n_dofs] : state.global_dof_per_ele)
+      for (const auto& dofs : state.element_dofs | std::views::values)
       {
-        max_dofs = std::max(max_dofs, n_dofs);
+        max_dofs = std::max(max_dofs, dofs.count);
       }
-      return max_dofs;
+      return Core::Communication::max_all(max_dofs, state.discretization.get_comm());
     }
   }  // namespace
 
@@ -165,11 +110,11 @@ namespace ReducedLung::Restart
     for (int lid = 0; lid < element_row_map.num_my_elements(); ++lid)
     {
       const int element_id = element_row_map.gid(lid);
-      const int first_dof = state.first_global_dof_of_ele.at(element_id);
-      for (int k = 0; k < state.global_dof_per_ele.at(element_id); ++k)
+      const ElementDofs& dofs = state.element_dofs.at(element_id);
+      for (int k = 0; k < dofs.count; ++k)
       {
-        const int dof_lid = state.locally_relevant_dofs.get_map().lid(first_dof + k);
-        FOUR_C_ASSERT(dof_lid >= 0, "Dof {} of element {} is not locally relevant.", first_dof + k,
+        const int dof_lid = state.locally_relevant_dofs.get_map().lid(dofs.first + k);
+        FOUR_C_ASSERT(dof_lid >= 0, "Dof {} of element {} is not locally relevant.", dofs.first + k,
             element_id);
         element_dofs.replace_local_value(
             lid, k, state.locally_relevant_dofs.local_values_as_span()[dof_lid]);
@@ -212,11 +157,10 @@ namespace ReducedLung::Restart
     std::vector<double> dof_values;
     for (int lid = 0; lid < element_row_map.num_my_elements(); ++lid)
     {
-      const int element_id = element_row_map.gid(lid);
-      const int first_dof = state.first_global_dof_of_ele.at(element_id);
-      for (int k = 0; k < state.global_dof_per_ele.at(element_id); ++k)
+      const ElementDofs& dofs = state.element_dofs.at(element_row_map.gid(lid));
+      for (int k = 0; k < dofs.count; ++k)
       {
-        dof_gids.push_back(first_dof + k);
+        dof_gids.push_back(dofs.first + k);
         dof_values.push_back(element_dofs->get_vector(k).local_values_as_span()[lid]);
       }
     }

@@ -24,48 +24,38 @@ namespace ReducedLung
 {
   namespace
   {
-    std::optional<double> airway_result(const Airways::AirwayContainer& airways,
-        const Core::LinAlg::Vector<double>& dofs, int global_element_id,
-        const std::string& quantity)
+    /**
+     * The value of @p quantity of the element with the dofs @p element_dofs. Every element has
+     * the pressures p_in and p_out and the inflow q_in, all but terminal units the outflow q_out.
+     */
+    double element_result(const Core::LinAlg::Vector<double>& dofs,
+        const LocalElementDofs& element_dofs, const std::string& quantity)
     {
       const auto dof_values = dofs.local_values_as_span();
-      for (const auto& model : airways.models)
-      {
-        const auto& data = model.data;
-        for (std::size_t i = 0; i < data.number_of_elements(); ++i)
-        {
-          if (data.global_element_id[i] != global_element_id) continue;
-
-          if (quantity == "p_in") return dof_values[data.lid_p1[i]];
-          if (quantity == "q_in") return dof_values[data.lid_q1[i]];
-          if (quantity == "q_out")
-          {
-            // Airways with a single flow have the same flow at inlet and outlet.
-            return dof_values[data.n_state_equations == 2 ? data.lid_q2[i] : data.lid_q1[i]];
-          }
-          FOUR_C_THROW("Unsupported airway result quantity '{}'.", quantity);
-        }
-      }
-      return std::nullopt;
+      if (quantity == "p_in") return dof_values[element_dofs.p_in];
+      if (quantity == "p_out") return dof_values[element_dofs.p_out];
+      if (quantity == "q_in") return dof_values[element_dofs.q_in];
+      if (quantity == "q_out" && element_dofs.q_out >= 0) return dof_values[element_dofs.q_out];
+      FOUR_C_THROW("Unsupported reduced lung result quantity '{}' for this element.", quantity);
     }
 
-    std::optional<double> terminal_unit_result(const TerminalUnits::TerminalUnitContainer& units,
+    template <typename Container>
+    std::optional<double> result(const Container& container,
         const Core::LinAlg::Vector<double>& dofs, int global_element_id,
         const std::string& quantity)
     {
-      const auto dof_values = dofs.local_values_as_span();
-      for (const auto& model : units.models)
+      for (const auto& model : container.models)
       {
         const auto& data = model.data;
         for (std::size_t i = 0; i < data.number_of_elements(); ++i)
         {
           if (data.global_element_id[i] != global_element_id) continue;
 
-          if (quantity == "volume") return data.volume_v[i];
-          if (quantity == "q_in") return dof_values[data.lid_q[i]];
-          if (quantity == "p_1") return dof_values[data.lid_p1[i]];
-          if (quantity == "p_2") return dof_values[data.lid_p2[i]];
-          FOUR_C_THROW("Unsupported terminal-unit result quantity '{}'.", quantity);
+          if constexpr (requires { data.volume_v; })
+          {
+            if (quantity == "volume") return data.volume_v[i];
+          }
+          return element_result(dofs, local_element_dofs(model, i), quantity);
         }
       }
       return std::nullopt;
@@ -89,16 +79,13 @@ namespace ReducedLung
     FOUR_C_ASSERT_ALWAYS(global_element_id >= 0, "Reduced-lung result element ids are one-based.");
     const std::string quantity = container.get<std::string>("QUANTITY");
 
-    std::optional<double> result =
-        airway_result(airways_, locally_relevant_dofs_, global_element_id, quantity);
-    if (!result)
-    {
-      result = terminal_unit_result(
-          terminal_units_, locally_relevant_dofs_, global_element_id, quantity);
-    }
-    if (!result) return;
+    std::optional<double> value =
+        result(airways_, locally_relevant_dofs_, global_element_id, quantity);
+    if (!value)
+      value = result(terminal_units_, locally_relevant_dofs_, global_element_id, quantity);
+    if (!value) return;
 
-    nerr += compare_values(*result, "ELEMENT", container);
+    nerr += compare_values(*value, "ELEMENT", container);
     ++test_count;
   }
 }  // namespace ReducedLung

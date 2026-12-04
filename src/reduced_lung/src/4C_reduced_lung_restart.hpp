@@ -10,6 +10,8 @@
 
 #include "4C_config.hpp"
 
+#include "4C_reduced_lung_dof_layout.hpp"
+
 #include <map>
 
 FOUR_C_NAMESPACE_OPEN
@@ -46,7 +48,7 @@ namespace ReducedLung::Restart
   /**
    * @brief The parts of a reduced-lung model that carry state from one time step to the next.
    *
-   * Everything else, e.g. junctions, boundary conditions, and quantities the state updaters derive
+   * Everything else, e.g. junctions, boundary conditions, and quantities sync_state() derives
    * from the dofs, is rebuilt from the input or recomputed in the next solve.
    */
   struct State
@@ -54,9 +56,8 @@ namespace ReducedLung::Restart
     const Core::FE::Discretization& discretization;
     Airways::AirwayContainer& airways;
     TerminalUnits::TerminalUnitContainer& terminal_units;
-    //! First global dof id and number of dofs of every element, by global element id.
-    const std::map<int, int>& first_global_dof_of_ele;
-    const std::map<int, int>& global_dof_per_ele;
+    //! Dofs of every row element, by global element id.
+    const std::map<int, ElementDofs>& element_dofs;
     //! Dofs of the accepted state, including the ghosted ones.
     Core::LinAlg::Vector<double>& locally_relevant_dofs;
     //! Owned dofs, i.e. the solution vector the nonlinear solver starts from.

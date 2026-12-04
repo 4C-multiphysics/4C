@@ -19,7 +19,9 @@
 #include "4C_linalg_vector.hpp"
 #include "4C_rebalance.hpp"
 #include "4C_reduced_lung_airways.hpp"
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_dof_layout.hpp"
+#include "4C_reduced_lung_mesh.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
 
 #include <mpi.h>
@@ -83,10 +85,59 @@ namespace ReducedLung::TestUtils
     return make_line2_discretization(name, node_coordinates, element_nodes);
   }
 
+  /**
+   * The row map of a system made of only @p airways and @p terminal_units.
+   */
+  inline Core::LinAlg::Map make_row_map(const Airways::AirwayContainer& airways,
+      const TerminalUnits::TerminalUnitContainer& terminal_units)
+  {
+    EquationCounts counts;
+    for (const auto& model : airways.models)
+    {
+      counts.state +=
+          Airways::n_state_equations(model) * static_cast<int>(model.data.number_of_elements());
+    }
+    for (const auto& model : terminal_units.models)
+    {
+      counts.state += static_cast<int>(model.data.number_of_elements());
+    }
+    return create_row_map(MPI_COMM_WORLD, counts);
+  }
+
+  /**
+   * The column map of a system made of only @p airways and @p terminal_units.
+   */
+  inline Core::LinAlg::Map make_column_map(const Airways::AirwayContainer& airways,
+      const TerminalUnits::TerminalUnitContainer& terminal_units)
+  {
+    std::vector<int> dof_ids;
+    Airways::append_global_dof_ids(airways, dof_ids);
+    TerminalUnits::append_global_dof_ids(terminal_units, dof_ids);
+    return create_column_map(MPI_COMM_WORLD, std::move(dof_ids));
+  }
+
+  /**
+   * Assemble the rows of the block @p model into @p jac as NewtonSparse does: define the pattern,
+   * fill the matrix, and write the state-dependent entries at @p locally_relevant_dofs. The
+   * coefficient slots of the block are reset first, so a block can be assembled into several
+   * matrices one after the other.
+   */
+  template <typename Model>
+  void assemble_jacobian(Model& model, Core::LinAlg::SparseMatrix& jac,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+  {
+    model.scratch = {};
+    SparseMatrixTarget target(jac);
+    initialize_linearization(model, target);
+    target.complete_pattern();
+    evaluate_linearization(model, target, locally_relevant_dofs, dt);
+  }
+
   // Generalized helper to check a Jacobian column against a central finite-difference
-  // approximation of the residual. Works for both TerminalUnitModel and AirwayModel as long
-  // as the model exposes `data`, `residual_evaluator` and the data structure
-  // provides `number_of_elements()` and per-element lid vectors passed in `dof_lids`.
+  // approximation of the residual. Works for both TerminalUnitModel and AirwayModel, whose
+  // update_internal_state() and evaluate_residual() are found by argument-dependent lookup; the
+  // data structure provides `number_of_elements()` and per-element lid vectors passed in
+  // `dof_lids`.
   template <typename Model>
   void check_jacobian_column_against_fd(const std::vector<int>& dof_lids, int jac_col, Model& model,
       Core::LinAlg::SparseMatrix& jac, Core::LinAlg::Vector<double>& locally_relevant_dofs,
@@ -98,14 +149,14 @@ namespace ReducedLung::TestUtils
     // Perturb in +epsilon direction
     for (int lid : dof_lids) locally_relevant_dofs.get_values()[lid] += eps;
     Core::LinAlg::Vector<double> res_plus(row_map, true);
-    model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-    model.residual_evaluator(model.data, res_plus, locally_relevant_dofs, dt);
+    update_internal_state(model, locally_relevant_dofs, dt);
+    evaluate_residual(model, res_plus, locally_relevant_dofs, dt);
 
     // Perturb in -epsilon direction
     for (int lid : dof_lids) locally_relevant_dofs.get_values()[lid] -= 2 * eps;
     Core::LinAlg::Vector<double> res_minus(row_map, true);
-    model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-    model.residual_evaluator(model.data, res_minus, locally_relevant_dofs, dt);
+    update_internal_state(model, locally_relevant_dofs, dt);
+    evaluate_residual(model, res_minus, locally_relevant_dofs, dt);
 
     // Restore original state
     for (int lid : dof_lids) locally_relevant_dofs.get_values()[lid] += eps;

@@ -79,7 +79,7 @@ namespace ReducedLung
     /**
      * @brief Build the discretization, model blocks, maps, and the configured nonlinear solver.
      */
-    explicit Model(const ModelContext& context);
+    explicit Model(ModelContext context);
 
     ~Model();
 
@@ -121,7 +121,7 @@ namespace ReducedLung
      * control file of the context, so a driver that couples the model to another field writes it
      * together with the restart data of that field.
      */
-    void write_restart(int step) const;
+    void write_restart(int step);
 
     /**
      * @brief Restore the accepted state and time() from the restart data of @p step.

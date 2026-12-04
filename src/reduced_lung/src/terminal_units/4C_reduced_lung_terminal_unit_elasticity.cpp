@@ -9,7 +9,7 @@
 
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
 
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_output.hpp"
 
 #include <cmath>
 
@@ -22,8 +22,8 @@ namespace ReducedLung::TerminalUnits::Elasticity
     /**
      * Compute linear elastic pressure for all elements in one model block.
      */
-    std::vector<double>& evaluate_linear_elastic_pressure(LinearElasticity& linear_elastic_model,
-        TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+    const std::vector<double>& elastic_pressure(LinearElasticity& linear_elastic_model,
+        const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
         double dt)
     {
       for (size_t i = 0; i < data.number_of_elements(); i++)
@@ -41,9 +41,9 @@ namespace ReducedLung::TerminalUnits::Elasticity
     /**
      * Compute Ogden hyperelastic pressure for all elements in one model block.
      */
-    std::vector<double>& evaluate_ogden_hyperelastic_pressure(
-        OgdenHyperelasticity& ogden_hyperelastic_model, TerminalUnitData& data,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+    const std::vector<double>& elastic_pressure(OgdenHyperelasticity& ogden_hyperelastic_model,
+        const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+        double dt)
     {
       for (size_t i = 0; i < data.number_of_elements(); i++)
       {
@@ -62,9 +62,9 @@ namespace ReducedLung::TerminalUnits::Elasticity
     /**
      * Compute d(p_el)/dq and d(p_el)/dv0 for the linear elasticity model.
      */
-    ElasticPressurePartialsView linear_elastic_pressure_partials(
-        LinearElasticity& linear_elastic_model, TerminalUnitData& data,
-        const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
+    ElasticPressurePartialsView elastic_pressure_partials(LinearElasticity& linear_elastic_model,
+        const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+        double dt)
     {
       for (size_t i = 0; i < data.number_of_elements(); i++)
       {
@@ -83,8 +83,8 @@ namespace ReducedLung::TerminalUnits::Elasticity
     /**
      * Compute d(p_el)/dq and d(p_el)/dv0 for the Ogden elasticity model.
      */
-    ElasticPressurePartialsView ogden_hyperelastic_pressure_partials(
-        OgdenHyperelasticity& ogden_hyperelastic_model, TerminalUnitData& data,
+    ElasticPressurePartialsView elastic_pressure_partials(
+        OgdenHyperelasticity& ogden_hyperelastic_model, const TerminalUnitData& data,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt)
     {
       /* Fill model-owned gradient storage directly for structured tree coefficient assembly. */
@@ -114,8 +114,8 @@ namespace ReducedLung::TerminalUnits::Elasticity
     }
 
     template <typename Model>
-    void append_elastic_pressure_output(const Model& model, const TerminalUnitData& data,
-        RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)
+    void output(const Model& model, const TerminalUnitData& data, RuntimeOutputCollector& collector,
+        ReducedLungParameters::OutputVerbosity verbosity)
     {
       if (verbosity >= ReducedLungParameters::OutputVerbosity::high)
       {
@@ -127,121 +127,59 @@ namespace ReducedLung::TerminalUnits::Elasticity
         }
       }
     }
+
+    void initialize_model(LinearElasticity& model, const TerminalUnitData& data,
+        const ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel& parameters)
+    {
+      const auto& ids = data.global_element_id;
+      model.elasticity_E = gather(parameters.linear.elasticity_e, ids, "elasticity_e");
+      model.elastic_pressure_p_el.assign(ids.size(), 0.0);
+      model.dp_el_dq.assign(ids.size(), 0.0);
+      model.dp_el_dv0.assign(ids.size(), 0.0);
+    }
+
+    void initialize_model(OgdenHyperelasticity& model, const TerminalUnitData& data,
+        const ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel& parameters)
+    {
+      const auto& ids = data.global_element_id;
+      model.bulk_modulus_kappa =
+          gather(parameters.ogden.ogden_parameter_kappa, ids, "ogden_parameter_kappa");
+      model.nonlinear_stiffening_beta =
+          gather(parameters.ogden.ogden_parameter_beta, ids, "ogden_parameter_beta");
+      model.elastic_pressure_p_el.assign(ids.size(), 0.0);
+      model.dp_el_dq.assign(ids.size(), 0.0);
+      model.dp_el_dv0.assign(ids.size(), 0.0);
+    }
   }  // namespace
 
-  /**
-   * Resolve variant-based pressure evaluator.
-   */
-  ElasticPressureEvaluator make_elastic_pressure_evaluator(ElasticityModel& elasticity_model)
+  const std::vector<double>& evaluate_elastic_pressure(ElasticityModel& elasticity_model,
+      const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      double dt)
   {
-    return std::visit(
-        [&](auto& model) -> ElasticPressureEvaluator
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, LinearElasticity>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-                       double dt) -> std::vector<double>&
-            { return evaluate_linear_elastic_pressure(model, data, locally_relevant_dofs, dt); };
-          }
-          else if constexpr (std::is_same_v<ModelType, OgdenHyperelasticity>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-                       double dt) -> std::vector<double>&
-            {
-              return evaluate_ogden_hyperelastic_pressure(model, data, locally_relevant_dofs, dt);
-            };
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit elasticity model.");
-          }
-        },
+    return std::visit([&](auto& model) -> const std::vector<double>&
+        { return elastic_pressure(model, data, locally_relevant_dofs, dt); }, elasticity_model);
+  }
+
+  ElasticPressurePartialsView evaluate_elastic_pressure_partials(ElasticityModel& elasticity_model,
+      const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      double dt)
+  {
+    return std::visit([&](auto& model)
+        { return elastic_pressure_partials(model, data, locally_relevant_dofs, dt); },
         elasticity_model);
   }
 
-  ElasticPressurePartialsEvaluator make_elastic_pressure_partials_evaluator(
-      ElasticityModel& elasticity_model)
-  {
-    return std::visit(
-        [&](auto& model) -> ElasticPressurePartialsEvaluator
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, LinearElasticity>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-                       double dt) -> ElasticPressurePartialsView
-            { return linear_elastic_pressure_partials(model, data, locally_relevant_dofs, dt); };
-          }
-          else if constexpr (std::is_same_v<ModelType, OgdenHyperelasticity>)
-          {
-            return [&model](TerminalUnitData& data,
-                       const Core::LinAlg::Vector<double>& locally_relevant_dofs,
-                       double dt) -> ElasticPressurePartialsView
-            {
-              return ogden_hyperelastic_pressure_partials(model, data, locally_relevant_dofs, dt);
-            };
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit elasticity model.");
-          }
-        },
-        elasticity_model);
-  }
-
-  /**
-   * Resolve variant-based output evaluator.
-   */
-  OutputEvaluator make_output_evaluator(ElasticityModel& elasticity_model)
-  {
-    return std::visit(
-        [&](auto& model) -> OutputEvaluator
-        {
-          return [&model](const TerminalUnitData& data, RuntimeOutputCollector& collector,
-                     ReducedLungParameters::OutputVerbosity verbosity)
-          { append_elastic_pressure_output(model, data, collector, verbosity); };
-        },
-        elasticity_model);
-  }
-
-  /**
-   * Append input parameters and initialize internal elasticity state vectors.
-   */
-  void append_model_parameters(ElasticityModel& elasticity_model, const int global_element_id,
-      const ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel& parameters)
+  void append_output(const ElasticityModel& elasticity_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity)
   {
     std::visit(
-        [&](auto& model)
-        {
-          using ModelType = std::decay_t<decltype(model)>;
-          if constexpr (std::is_same_v<ModelType, LinearElasticity>)
-          {
-            model.elasticity_E.push_back(
-                parameters.linear.elasticity_e.at(global_element_id, "elasticity_e"));
-            model.elastic_pressure_p_el.push_back(0.0);
-            model.dp_el_dq.push_back(0.0);
-            model.dp_el_dv0.push_back(0.0);
-          }
-          else if constexpr (std::is_same_v<ModelType, OgdenHyperelasticity>)
-          {
-            model.bulk_modulus_kappa.push_back(parameters.ogden.ogden_parameter_kappa.at(
-                global_element_id, "ogden_parameter_kappa"));
-            model.nonlinear_stiffening_beta.push_back(parameters.ogden.ogden_parameter_beta.at(
-                global_element_id, "ogden_parameter_beta"));
-            model.elastic_pressure_p_el.push_back(0.0);
-            model.dp_el_dq.push_back(0.0);
-            model.dp_el_dv0.push_back(0.0);
-          }
-          else
-          {
-            FOUR_C_THROW("Unknown terminal-unit elasticity model.");
-          }
-        },
-        elasticity_model);
+        [&](const auto& model) { output(model, data, collector, verbosity); }, elasticity_model);
+  }
+
+  void initialize(ElasticityModel& elasticity_model, const TerminalUnitData& data,
+      const ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel& parameters)
+  {
+    std::visit([&](auto& model) { initialize_model(model, data, parameters); }, elasticity_model);
   }
 }  // namespace ReducedLung::TerminalUnits::Elasticity
 

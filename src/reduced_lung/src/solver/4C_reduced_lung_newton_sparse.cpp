@@ -9,12 +9,10 @@
 
 #include "4C_reduced_lung_newton_sparse.hpp"
 
-#include "4C_comm_mpi_utils.hpp"
-#include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_sparseoperator.hpp"
-#include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_linear_solver_method_linalg.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_utils_exceptions.hpp"
 
 #include <map>
@@ -24,26 +22,18 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung
 {
   NewtonSparse::NewtonSparse(const NewtonSparseContext& context)
-      : x_solution_(context.x),
-        locally_relevant_dofs_(context.locally_relevant_dofs),
+      : system_(context.system),
+        x_solution_(context.x),
         jacobian_(context.jacobian),
-        assembly_pipeline_(context.assembly_pipeline),
+        jacobian_target_(context.jacobian),
         linear_solver_(std::make_shared<Core::LinAlg::Solver>(context.linear_solver_parameters,
             context.comm, context.solver_params_callback, Core::IO::Verbositylevel::minimal))
   {
-    if (assembly_pipeline_.residual_assemblers.empty())
-    {
-      FOUR_C_THROW("ReducedLung::NewtonSparse requires at least one residual assembler callback.");
-    }
-    if (assembly_pipeline_.jacobian_assemblers.empty())
-    {
-      FOUR_C_THROW("ReducedLung::NewtonSparse requires at least one Jacobian assembler callback.");
-    }
+    initialize_linearization(system_, jacobian_target_);
+    jacobian_target_.complete_pattern();
 
-    // Create NOX parameter list
     Teuchos::ParameterList nox_params = create_nox_parameter_list(context.dynamics);
 
-    // Create callbacks that bind to this instance's methods
     NOX::Nln::Adapter::ResidualCallback residual_callback =
         [this](const Core::LinAlg::Vector<double>& x_vec, Core::LinAlg::Vector<double>& rhs,
             NOX::Nln::FillType fill_type) -> bool { return this->residual(x_vec, rhs, fill_type); };
@@ -52,7 +42,6 @@ namespace ReducedLung
         [this](const Core::LinAlg::Vector<double>& x_vec, Core::LinAlg::SparseOperator& jac) -> bool
     { return this->jacobian(x_vec, jac); };
 
-    // Setup solver map
     std::map<NOX::Nln::SolutionType, Teuchos::RCP<Core::LinAlg::Solver>> solver_map;
     solver_map[NOX::Nln::sol_generic] = Teuchos::rcpFromRef(*linear_solver_);
 
@@ -60,12 +49,11 @@ namespace ReducedLung
         std::move(residual_callback), std::move(jacobian_callback));
   }
 
-  unsigned int NewtonSparse::solve(double time, double dt)
+  unsigned int NewtonSparse::solve(double dt)
   {
-    current_time_ = time;
     dt_ = dt;
-    unsigned int iterations = adapter_->solve();
-    sync_state_from_x(x_solution_);
+    const unsigned int iterations = adapter_->solve();
+    sync_state(system_, x_solution_, dt_);
 
     return iterations;
   }
@@ -73,13 +61,8 @@ namespace ReducedLung
   bool NewtonSparse::residual(const Core::LinAlg::Vector<double>& x,
       Core::LinAlg::Vector<double>& residual, NOX::Nln::FillType /*fill_type*/)
   {
-    sync_state_from_x(x);
-
-    for (const auto& assemble_residual : assembly_pipeline_.residual_assemblers)
-    {
-      assemble_residual(residual, locally_relevant_dofs_, current_time_, dt_);
-    }
-
+    sync_state(system_, x, dt_);
+    evaluate_residual(system_, residual, dt_);
     return true;
   }
 
@@ -90,38 +73,9 @@ namespace ReducedLung
     FOUR_C_ASSERT_ALWAYS(&jac == &jacobian_,
         "ReducedLung::NewtonSparse expects NOX to assemble into the Jacobian given at "
         "construction.");
-    sync_state_from_x(x);
-
-    for (const auto& assemble_jacobian : assembly_pipeline_.jacobian_assemblers)
-    {
-      assemble_jacobian(jacobian_, locally_relevant_dofs_, current_time_, dt_);
-    }
-
-    if (!jacobian_.filled())
-    {
-      jacobian_.complete();
-    }
-
+    sync_state(system_, x, dt_);
+    evaluate_linearization(system_, jacobian_target_, dt_);
     return true;
-  }
-
-  void NewtonSparse::sync_state_from_x(const Core::LinAlg::Vector<double>& x)
-  {
-    // In serial, x and the locally relevant dof vector hold the same dofs in the same order, so a
-    // plain copy replaces the import. This runs at every residual and Jacobian evaluation.
-    if (Core::Communication::num_mpi_ranks(x.get_comm()) == 1)
-    {
-      locally_relevant_dofs_.update(1.0, x, 0.0);
-    }
-    else
-    {
-      Core::LinAlg::export_to(x, locally_relevant_dofs_);
-    }
-
-    for (const auto& update_state : assembly_pipeline_.state_updaters)
-    {
-      update_state(locally_relevant_dofs_, dt_);
-    }
   }
 
   Teuchos::ParameterList create_nox_parameter_list(const ReducedLungParameters::Dynamics& dynamics)
