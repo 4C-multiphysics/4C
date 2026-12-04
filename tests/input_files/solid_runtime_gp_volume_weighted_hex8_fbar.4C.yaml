@@ -1,0 +1,91 @@
+TITLE:
+  - "Element stress and strain weighted with the Gauss point volumes"
+  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for two distorted HEX8 elements with two materials, F-bar"
+  - "and nonlinear kinematics."
+  - "The Cauchy stress is weighted with the Gauss point volumes of the current configuration, the"
+  - "logarithmic strain with those of the reference configuration."
+PROBLEM TYPE:
+  PROBLEMTYPE: "Structure"
+IO:
+  STRUCT_STRESS: "Cauchy"
+  STRUCT_STRAIN: "LOG"
+IO/RUNTIME VTK OUTPUT:
+  INTERVAL_STEPS: 1
+  OUTPUT_DATA_FORMAT: ascii
+IO/RUNTIME VTK OUTPUT/STRUCTURE:
+  OUTPUT_STRUCTURE: true
+  DISPLACEMENT: true
+  STRESS_STRAIN: true
+  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+STRUCTURAL DYNAMIC:
+  DYNAMICTYPE: "Statics"
+  TIMESTEP: 1
+  NUMSTEP: 1
+  MAXTIME: 1
+  TOLDISP: 1e-10
+  TOLRES: 1e-10
+  LINEAR_SOLVER: 1
+SOLVER 1:
+  SOLVER: "UMFPACK"
+  NAME: "Structure_Solver"
+MATERIALS:
+  - MAT: 1
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 10
+      NUE: 0.3
+      DENS: 0
+  - MAT: 2
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 100
+      NUE: 0.2
+      DENS: 0
+DESIGN SURF DIRICH CONDITIONS:
+  - E: 1
+    NUMDOF: 3
+    ONOFF: [1, 1, 1]
+    VAL: [0, 0, 0]
+    FUNCT: [0, 0, 0]
+DESIGN SURF NEUMANN CONDITIONS:
+  - E: 2
+    NUMDOF: 3
+    ONOFF: [1, 0, 0]
+    VAL: [1, 0, 0]
+    FUNCT: [0, 0, 0]
+DSURF-NODE TOPOLOGY:
+  - "NODE 1 DSURFACE 1"
+  - "NODE 2 DSURFACE 1"
+  - "NODE 3 DSURFACE 1"
+  - "NODE 4 DSURFACE 1"
+  - "NODE 9 DSURFACE 2"
+  - "NODE 10 DSURFACE 2"
+  - "NODE 11 DSURFACE 2"
+  - "NODE 12 DSURFACE 2"
+NODE COORDS:
+  - "NODE 1 COORD 0.0 0.0 0.0"
+  - "NODE 2 COORD 0.0 1.0 0.0"
+  - "NODE 3 COORD 0.0 1.0 1.0"
+  - "NODE 4 COORD 0.0 0.0 1.0"
+  - "NODE 5 COORD 1.2 0.0 0.0"
+  - "NODE 6 COORD 0.9 1.0 0.0"
+  - "NODE 7 COORD 1.1 1.0 1.0"
+  - "NODE 8 COORD 0.8 0.0 1.0"
+  - "NODE 9 COORD 2.0 0.0 0.0"
+  - "NODE 10 COORD 2.0 1.0 0.0"
+  - "NODE 11 COORD 2.0 1.0 1.0"
+  - "NODE 12 COORD 2.0 0.0 1.0"
+STRUCTURE ELEMENTS:
+  - "1 SOLID HEX8 1 5 6 2 4 8 7 3 MAT 1 KINEM nonlinear TECH fbar"
+  - "2 SOLID HEX8 5 9 10 6 8 12 11 7 MAT 2 KINEM nonlinear TECH fbar"
+RESULT DESCRIPTION:
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 11
+      QUANTITY: "dispx"
+      VALUE: 7.82215846601850701e-02
+      TOLERANCE: 1e-10
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 11
+      QUANTITY: "dispy"
+      VALUE: 8.11011006648817609e-04
+      TOLERANCE: 1e-10
