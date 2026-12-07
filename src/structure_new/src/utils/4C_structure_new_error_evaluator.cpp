@@ -52,6 +52,8 @@ void Solid::ErrorEvaluator::write_error(
     csv_writer.register_data_vector("displacement_error_l2_norm", 1, csv_precision);
   if (results.integrated_squared_gradient_error_displacements)
     csv_writer.register_data_vector("displacement_error_h1_semi_norm", 1, csv_precision);
+  if (results.number_of_degrees_of_freedom_lagrange_multiplier)
+    csv_writer.register_data_vector("number_of_dofs_lagrange_multiplier", 1, csv_precision);
   if (results.integrated_squared_error_lagrange_multipliers)
     csv_writer.register_data_vector("lagrange_multiplier_error_l2_norm", 1, csv_precision);
 
@@ -70,6 +72,9 @@ void Solid::ErrorEvaluator::write_error(
   if (results.integrated_squared_gradient_error_displacements)
     csv_writer.append_data_vector("displacement_error_h1_semi_norm",
         {std::sqrt(*results.integrated_squared_gradient_error_displacements)});
+  if (results.number_of_degrees_of_freedom_lagrange_multiplier)
+    csv_writer.append_data_vector("number_of_dofs_lagrange_multiplier",
+        {*results.number_of_degrees_of_freedom_lagrange_multiplier});
   if (results.integrated_squared_error_lagrange_multipliers)
     csv_writer.append_data_vector("lagrange_multiplier_error_l2_norm",
         {std::sqrt(*results.integrated_squared_error_lagrange_multipliers)});

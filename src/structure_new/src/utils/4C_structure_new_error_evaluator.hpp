@@ -35,6 +35,7 @@ namespace Solid
       std::optional<double> integrated_squared_displacements;
       std::optional<double> integrated_volume;
 
+      std::optional<double> number_of_degrees_of_freedom_lagrange_multiplier;
       std::optional<double> integrated_squared_error_lagrange_multipliers;
     };
 
