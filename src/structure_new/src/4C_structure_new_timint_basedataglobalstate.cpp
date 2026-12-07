@@ -1218,10 +1218,13 @@ void NOX::Nln::GROUP::PrePostOp::TimeInt::RotVecUpdater::run_pre_compute_x(
 
   Core::LinAlg::Vector<double> xnew(xold.get_map(), true);
 
+  const auto gstate_ptr = gstate_ptr_.lock();
+  FOUR_C_ASSERT(gstate_ptr, "The global state back-reference has expired!");
+
   /* we do the multiplicative update only for those entries which belong to
    * rotation (pseudo-)vectors */
-  Core::LinAlg::Vector<double> x_rotvec = *gstate_ptr_->extract_rot_vec_entries(xold);
-  Core::LinAlg::Vector<double> dir_rotvec = *gstate_ptr_->extract_rot_vec_entries(dir);
+  Core::LinAlg::Vector<double> x_rotvec = *gstate_ptr->extract_rot_vec_entries(xold);
+  Core::LinAlg::Vector<double> dir_rotvec = *gstate_ptr->extract_rot_vec_entries(dir);
 
   Core::LinAlg::Matrix<4, 1> Qold;
   Core::LinAlg::Matrix<4, 1> deltaQ;

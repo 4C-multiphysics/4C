@@ -26,11 +26,12 @@ Solid::Nln::SOLVER::Generic::Generic(
     : gstate_ptr_(gstate),
       sdyn_ptr_(sdyn),
       noxinterface_ptr_(noxinterface),
-      int_ptr_(integr),
-      timint_ptr_(timint),
+      int_ptr_(integr.get()),
+      timint_ptr_(timint.get()),
       group_ptr_(nullptr)
 {
-  // empty constructor
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator must not be null!");
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
 }
 
 /*----------------------------------------------------------------------------*

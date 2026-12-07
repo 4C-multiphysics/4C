@@ -61,7 +61,8 @@ void Solid::Integrator::init(const std::shared_ptr<Solid::TimeInt::BaseDataSDyn>
   gstate_ptr_ = gstate_ptr;
   io_ptr_ = io_ptr;
   dbc_ptr_ = dbc_ptr;
-  timint_ptr_ = timint_ptr;
+  timint_ptr_ = timint_ptr.get();
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
 
   isinit_ = true;
 }
@@ -80,7 +81,7 @@ void Solid::Integrator::setup()
   // build model evaluator data container
   // ---------------------------------------------------------------------------
   eval_data_ptr_ = std::make_shared<Solid::ModelEvaluator::Data>();
-  eval_data_ptr_->init(timint_ptr_);
+  eval_data_ptr_->init(Core::Utils::shared_ptr_from_ref(*timint_ptr_));
   eval_data_ptr_->setup();
 
   // ---------------------------------------------------------------------------
@@ -88,7 +89,7 @@ void Solid::Integrator::setup()
   // ---------------------------------------------------------------------------
   modelevaluator_ptr_ = std::make_shared<Solid::ModelEvaluatorManager>();
   modelevaluator_ptr_->init(eval_data_ptr_, sdyn_ptr_, gstate_ptr_, io_ptr_,
-      Core::Utils::shared_ptr_from_ref(*this), timint_ptr_);
+      Core::Utils::shared_ptr_from_ref(*this), Core::Utils::shared_ptr_from_ref(*timint_ptr_));
   modelevaluator_ptr_->setup();
 
   // ---------------------------------------------------------------------------
@@ -234,7 +235,7 @@ void Solid::Integrator::compute_mass_matrix_and_init_acc()
   /* However, if we need to restart the initial state, e.g. when starting dynamics
    * analysis from the static one, we should re-calculate the initial state
    * for a warm start-up */
-  if (timint_ptr_->is_restarting() && !timint_ptr_->is_restarting_initial_state())
+  if (tim_int().is_restarting() && !tim_int().is_restarting_initial_state())
   {
     return;
   }
@@ -664,6 +665,7 @@ const Solid::Dbc& Solid::Integrator::get_dbc() const
 const Solid::TimeInt::Base& Solid::Integrator::tim_int() const
 {
   check_init();
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator back-reference is not set!");
   return *timint_ptr_;
 }
 

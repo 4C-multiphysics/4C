@@ -312,7 +312,7 @@ namespace Solid
     const std::shared_ptr<Solid::TimeInt::BaseDataGlobalState>& global_state_ptr();
 
     //! return pointer to the underlying time integrator (read-only)
-    const std::shared_ptr<const Solid::TimeInt::Base>& get_tim_int_ptr() const;
+    const Solid::TimeInt::Base* get_tim_int_ptr() const;
 
     /*! \brief Access one specific model evaluator
      *
@@ -481,10 +481,11 @@ namespace Solid
     //! Pointer to the input/output data container
     std::shared_ptr<Solid::TimeInt::BaseDataIO> gio_ptr_;
 
-    std::shared_ptr<Solid::Integrator> int_ptr_;
+    //! Non-owning back-reference to the structural integrator
+    Solid::Integrator* int_ptr_;
 
-    //! Pointer to the underlying time integrator (read-only)
-    std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+    //! Non-owning back-reference to the underlying time integrator
+    const Solid::TimeInt::Base* timint_ptr_;
 
   };  // class ModelEvaluatorManager
 }  // namespace Solid

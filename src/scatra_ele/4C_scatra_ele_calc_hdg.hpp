@@ -45,8 +45,8 @@ namespace Discret
        */
 
       //! Singleton access method
-      static ScaTraEleCalcHDG<distype, probdim>* instance(const int numdofpernode,
-          const int numscal, const std::string& disname, bool create = true);
+      static ScaTraEleCalcHDG<distype, probdim>* instance(
+          const int numdofpernode, const int numscal, const std::string& disname);
 
       //! evaluate service routine
       int evaluate_service(Core::Elements::Element* ele, Teuchos::ParameterList& params,

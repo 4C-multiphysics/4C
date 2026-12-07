@@ -26,7 +26,12 @@ FOUR_C_NAMESPACE_OPEN
 /*----------------------------------------------------------------------------*
  *----------------------------------------------------------------------------*/
 Solid::TimeInt::NoxInterface::NoxInterface()
-    : isinit_(false), issetup_(false), gstate_ptr_(nullptr), int_ptr_(nullptr), dbc_ptr_(nullptr)
+    : isinit_(false),
+      issetup_(false),
+      gstate_ptr_(nullptr),
+      timint_ptr_(nullptr),
+      int_ptr_(nullptr),
+      dbc_ptr_(nullptr)
 {
   // empty constructor
 }
@@ -42,9 +47,11 @@ void Solid::TimeInt::NoxInterface::init(
   issetup_ = false;
 
   gstate_ptr_ = gstate_ptr;
-  timint_ptr_ = timint_ptr;
-  int_ptr_ = int_ptr;
+  timint_ptr_ = timint_ptr.get();
+  int_ptr_ = int_ptr.get();
   dbc_ptr_ = dbc_ptr;
+  FOUR_C_ASSERT(timint_ptr_, "The time integrator must not be null!");
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator must not be null!");
 
   // set the initialization flag
   isinit_ = true;
@@ -77,6 +84,16 @@ void Solid::TimeInt::NoxInterface::check_init_setup() const
 Solid::Integrator& Solid::TimeInt::NoxInterface::impl_int()
 {
   check_init_setup();
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
+  return *int_ptr_;
+}
+
+/*----------------------------------------------------------------------------*
+ *----------------------------------------------------------------------------*/
+Solid::Integrator& Solid::TimeInt::NoxInterface::impl_int() const
+{
+  check_init_setup();
+  FOUR_C_ASSERT(int_ptr_, "The structural integrator back-reference is not set!");
   return *int_ptr_;
 }
 
@@ -87,7 +104,7 @@ bool Solid::TimeInt::NoxInterface::compute_f(const Core::LinAlg::Vector<double>&
 {
   check_init_setup();
 
-  int_ptr_->apply_force(x, f);
+  impl_int().apply_force(x, f);
 
   /* Apply the DBC on the right hand side, since we need the Dirichlet free
    * right hand side inside NOX for the convergence check, etc.               */
@@ -103,7 +120,7 @@ bool Solid::TimeInt::NoxInterface::compute_jacobian(
 {
   check_init_setup();
 
-  int_ptr_->apply_stiff(x, jac);
+  impl_int().apply_stiff(x, jac);
 
   /* We do not consider the jacobian DBC at this point. The Dirichlet conditions
    * are applied inside the NOX::Nln::LinearSystem::apply_jacobian_inverse()
@@ -120,7 +137,7 @@ bool Solid::TimeInt::NoxInterface::compute_f_and_jacobian(const Core::LinAlg::Ve
 {
   check_init_setup();
 
-  int_ptr_->apply_force_stiff(x, rhs, jac);
+  impl_int().apply_force_stiff(x, rhs, jac);
 
   /* Apply the DBC on the right hand side, since we need the Dirichlet free
    * right hand side inside NOX for the convergence check, etc.               */
@@ -155,7 +172,7 @@ double Solid::TimeInt::NoxInterface::get_primary_rhs_norms(const Core::LinAlg::V
       // export the model specific solution if necessary
       auto rhs_ptr = gstate_ptr_->extract_model_entries(mt, F);
 
-      int_ptr_->remove_condensed_contributions_from_rhs(*rhs_ptr);
+      impl_int().remove_condensed_contributions_from_rhs(*rhs_ptr);
 
       rhsnorm = NOX::Nln::Aux::calc_vector_norm(*rhs_ptr, type, isscaled);
 
@@ -213,7 +230,7 @@ double Solid::TimeInt::NoxInterface::get_primary_solution_update_rms(
     }
     case NOX::Nln::StatusTest::quantity_eas:
     {
-      rms = int_ptr_->get_condensed_solution_update_rms(checkquantity);
+      rms = impl_int().get_condensed_solution_update_rms(checkquantity);
       break;
     }
     default:
@@ -259,11 +276,11 @@ double Solid::TimeInt::NoxInterface::get_primary_solution_update_norms(
     case NOX::Nln::StatusTest::quantity_eas:
     {
       // get the update norm of the condensed quantities
-      updatenorm = int_ptr_->get_condensed_update_norm(checkquantity);
+      updatenorm = impl_int().get_condensed_update_norm(checkquantity);
       // do the scaling if desired
       if (isscaled)
       {
-        int gdofnumber = int_ptr_->get_condensed_dof_number(checkquantity);
+        int gdofnumber = impl_int().get_condensed_dof_number(checkquantity);
         updatenorm /= static_cast<double>(gdofnumber);
       }
       break;
@@ -309,10 +326,10 @@ double Solid::TimeInt::NoxInterface::get_previous_primary_solution_norms(
     case NOX::Nln::StatusTest::quantity_eas:
     {
       // get the update norm of the condensed quantities
-      xoldnorm = int_ptr_->get_condensed_previous_sol_norm(checkquantity);
+      xoldnorm = impl_int().get_condensed_previous_sol_norm(checkquantity);
       if (isscaled)
       {
-        int gdofnumber = int_ptr_->get_condensed_dof_number(checkquantity);
+        int gdofnumber = impl_int().get_condensed_dof_number(checkquantity);
         xoldnorm /= static_cast<double>(gdofnumber);
       }
       break;
@@ -359,7 +376,7 @@ double Solid::TimeInt::NoxInterface::calc_ref_norm_force()
 {
   check_init_setup();
   const auto& nox_normtype = timint_ptr_->get_data_sdyn().get_nox_norm_type();
-  return int_ptr_->calc_ref_norm_force(nox_normtype);
+  return impl_int().calc_ref_norm_force(nox_normtype);
 }
 
 /*----------------------------------------------------------------------------*
@@ -372,7 +389,7 @@ Solid::TimeInt::NoxInterface::calc_jacobian_contributions_from_element_level_for
       Teuchos::make_rcp<Core::LinAlg::SparseMatrix>(*gstate_ptr_->dof_row_map(), 81, true, true);
 
   auto scalingMatrixOp = Core::Utils::shared_ptr_from_ref(*scalingMatrixOpPtr);
-  int_ptr_->compute_jacobian_contributions_from_element_level_for_ptc(scalingMatrixOp);
+  impl_int().compute_jacobian_contributions_from_element_level_for_ptc(scalingMatrixOp);
 
   return scalingMatrixOpPtr;
 }
@@ -382,7 +399,7 @@ Solid::TimeInt::NoxInterface::calc_jacobian_contributions_from_element_level_for
 void Solid::TimeInt::NoxInterface::create_backup_state(const Core::LinAlg::Vector<double>& dir)
 {
   check_init_setup();
-  int_ptr_->create_backup_state(dir);
+  impl_int().create_backup_state(dir);
 }
 
 /*----------------------------------------------------------------------------*
@@ -390,7 +407,7 @@ void Solid::TimeInt::NoxInterface::create_backup_state(const Core::LinAlg::Vecto
 void Solid::TimeInt::NoxInterface::recover_from_backup_state()
 {
   check_init_setup();
-  int_ptr_->recover_from_backup_state();
+  impl_int().recover_from_backup_state();
 }
 
 /*----------------------------------------------------------------------------*

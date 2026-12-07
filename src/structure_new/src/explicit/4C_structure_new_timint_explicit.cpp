@@ -34,14 +34,16 @@ void Solid::TimeInt::Explicit::setup()
   // ---------------------------------------------------------------------------
   // cast the base class integrator
   // ---------------------------------------------------------------------------
-  explint_ptr_ = std::dynamic_pointer_cast<Solid::EXPLICIT::Generic>(integrator_ptr());
+  explint_ptr_ = dynamic_cast<Solid::EXPLICIT::Generic*>(integrator_ptr().get());
+  FOUR_C_ASSERT(
+      explint_ptr_, "Failed to cast the structural integrator to the explicit integrator!");
   // ---------------------------------------------------------------------------
   // build NOX interface
   // ---------------------------------------------------------------------------
   std::shared_ptr<Solid::TimeInt::NoxInterface> noxinterface_ptr =
       std::make_shared<Solid::TimeInt::NoxInterface>();
-  noxinterface_ptr->init(
-      data_global_state_ptr(), explint_ptr_, dbc_ptr(), Core::Utils::shared_ptr_from_ref(*this));
+  noxinterface_ptr->init(data_global_state_ptr(), Core::Utils::shared_ptr_from_ref(*explint_ptr_),
+      dbc_ptr(), Core::Utils::shared_ptr_from_ref(*this));
   noxinterface_ptr->setup();
   // ---------------------------------------------------------------------------
   // build non-linear solver
@@ -55,7 +57,8 @@ void Solid::TimeInt::Explicit::setup()
     nlnSolverType = Solid::soltech_singlestep;
   }
   nlnsolver_ptr_ = Solid::Nln::SOLVER::build_nln_solver(nlnSolverType, data_global_state_ptr(),
-      data_s_dyn_ptr(), noxinterface_ptr, explint_ptr_, Core::Utils::shared_ptr_from_ref(*this));
+      data_s_dyn_ptr(), noxinterface_ptr, Core::Utils::shared_ptr_from_ref(*explint_ptr_),
+      Core::Utils::shared_ptr_from_ref(*this));
 
   // set setup flag
   issetup_ = true;

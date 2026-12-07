@@ -21,6 +21,7 @@
 #include "4C_structure_new_integrator.hpp"
 #include "4C_structure_new_model_evaluator_data.hpp"
 #include "4C_structure_new_timint_base.hpp"
+#include "4C_utils_shared_ptr_from_ref.hpp"
 
 #include <Teuchos_ParameterList.hpp>
 
@@ -347,7 +348,8 @@ void Solid::ModelEvaluator::BrownianDyn::evaluate_brownian(
 
   // todo: just give params_interface to elements (not a parameter list)
   Teuchos::ParameterList p;
-  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>("interface", eval_data_ptr());
+  p.set<std::shared_ptr<Core::Elements::ParamsInterface>>(
+      "interface", Core::Utils::shared_ptr_from_ref<Core::Elements::ParamsInterface>(eval_data()));
   // -------------------------------------------------------------------------
   // Evaluate brownian (stochastic and damping) forces on element level
   // -------------------------------------------------------------------------

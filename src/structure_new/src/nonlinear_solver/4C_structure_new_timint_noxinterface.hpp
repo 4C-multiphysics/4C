@@ -125,6 +125,7 @@ namespace Solid
 
       //! Access the implicit integrator
       Solid::Integrator& impl_int();
+      Solid::Integrator& impl_int() const;
 
      protected:
       //! Returns the init state
@@ -153,9 +154,11 @@ namespace Solid
       //! global state data container
       std::shared_ptr<Solid::TimeInt::BaseDataGlobalState> gstate_ptr_;
 
-      std::shared_ptr<const Solid::TimeInt::Base> timint_ptr_;
+      //! non-owning back-reference to the time integration strategy
+      const Solid::TimeInt::Base* timint_ptr_;
 
-      std::shared_ptr<Solid::Integrator> int_ptr_;
+      //! non-owning back-reference to the structural integrator
+      Solid::Integrator* int_ptr_;
 
       std::shared_ptr<Solid::Dbc> dbc_ptr_;
     };  // class nox_interface

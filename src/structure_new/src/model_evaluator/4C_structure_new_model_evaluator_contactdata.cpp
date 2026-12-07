@@ -31,7 +31,8 @@ void Solid::ModelEvaluator::ContactData::init(
     const std::shared_ptr<const Solid::ModelEvaluator::Data>& str_data_ptr)
 {
   issetup_ = false;
-  str_data_ptr_ = str_data_ptr;
+  str_data_ptr_ = str_data_ptr.get();
+  FOUR_C_ASSERT(str_data_ptr_, "The model evaluator data must not be null!");
   isinit_ = true;
 }
 

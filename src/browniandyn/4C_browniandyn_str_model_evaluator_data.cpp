@@ -40,7 +40,8 @@ void Solid::ModelEvaluator::BrownianDynData::init(
 {
   issetup_ = false;
 
-  str_data_ptr_ = str_data_ptr;
+  str_data_ptr_ = str_data_ptr.get();
+  FOUR_C_ASSERT(str_data_ptr_, "The model evaluator data must not be null!");
 
   const Teuchos::ParameterList& browndyn_params_list =
       Global::Problem::instance()->brownian_dynamics_params();
