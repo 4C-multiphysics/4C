@@ -477,6 +477,9 @@ void Solid::ModelEvaluator::Meshtying::determine_analytical_error(
     results.integrated_squared_error_lagrange_multipliers =
         strategy().evaluate_lagrange_multiplier_error_squared(
             function_id, global_state().get_time_np());
+
+    results.number_of_degrees_of_freedom_lagrange_multiplier =
+        strategy().lagrange_multiplier()->get_map().num_global_elements();
   }
 }
 

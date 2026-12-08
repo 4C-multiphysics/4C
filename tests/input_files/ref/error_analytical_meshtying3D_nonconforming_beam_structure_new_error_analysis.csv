@@ -1,2 +1,2 @@
-step,time,displacement_error_h1_semi_norm,displacement_error_l2_norm,displacement_integral,lagrange_multiplier_error_l2_norm,number_of_dofs,reference_volume
-0,0,1.0031218671484793e-02,4.6541012359321133e-04,1.0380843294842965e-01,1.1230558624132728e+01,3.2862000000000000e+04,7.9999995955448142e+00
+step,time,displacement_error_h1_semi_norm,displacement_error_l2_norm,displacement_integral,lagrange_multiplier_error_l2_norm,number_of_dofs,number_of_dofs_lagrange_multiplier,reference_volume
+0,0,1.0031218671484795e-02,4.6541012359320840e-04,1.0380843294842959e-01,1.1230558624132740e+01,3.2862000000000000e+04,1.9110000000000000e+03,7.9999995955448142e+00
