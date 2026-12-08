@@ -136,8 +136,6 @@ namespace Mortar
         std::vector<Core::Gen::Pairedvector<int, double>>& linv3,
         std::vector<Core::Gen::Pairedvector<int, double>>& linauxn);
 
-    ~IntCell() = default;
-
     IntCell operator=(const IntCell& old) = delete;
     IntCell(const IntCell& old) = delete;
 
@@ -170,10 +168,10 @@ namespace Mortar
     //! returns an array with the coordinates of the integration cell in physical coordinates
     [[nodiscard]] Core::LinAlg::Matrix<3, 3> coords() const
     {
-      FOUR_C_ASSERT(nodalpos_xyz_domain_.numRows() == 3 && nodalpos_xyz_domain_.numCols() == 3,
+      FOUR_C_ASSERT(coords_xyz_domain_.numRows() == 3 && coords_xyz_domain_.numCols() == 3,
           "Expected a 3x3 coordinate matrix.");
 
-      return Core::LinAlg::Matrix<3, 3>(nodalpos_xyz_domain_);
+      return Core::LinAlg::Matrix<3, 3>(coords_xyz_domain_);
     }
 
     //! \brief Return normal of auxiliary plane of this intcell
