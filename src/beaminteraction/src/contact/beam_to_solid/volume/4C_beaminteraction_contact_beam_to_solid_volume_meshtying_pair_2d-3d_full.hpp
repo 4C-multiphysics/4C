@@ -26,7 +26,7 @@ namespace BeamInteraction
    */
   template <typename Beam, typename Solid>
   class BeamToSolidVolumeMeshtyingPair2D3DFull
-      : public BeamToSolidVolumeMeshtyingPair2D3DBase<double, Beam, Solid>
+      : public virtual BeamToSolidVolumeMeshtyingPair2D3DBase<double, Beam, Solid>
   {
    private:
     //! Rotation representation. Each node has a rotation vector with 3 components.

@@ -80,7 +80,9 @@ namespace BeamToSolid
     //!  Augmented system adding penalty-regularized contributions to the saddlepoint system.
     augmented,
     //!  Perturbed saddlepoint approach assembling a penalty-regularization into the zero block.
-    regularized
+    regularized,
+    //! Integrate the squared displacement gap on the beam surface.
+    continuous_augmented
   };
 
   /**
