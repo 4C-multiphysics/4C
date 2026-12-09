@@ -18,6 +18,12 @@
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
+
+namespace Core::Utils
+{
+  class FunctionManager;
+}  // namespace Core::Utils
+
 namespace ReducedLung::PipeFlow1D
 {
   namespace OutletModels
@@ -61,7 +67,7 @@ namespace ReducedLung::PipeFlow1D
     /**
      * Initializes the structured tree model for each outlet.
      * @param st_model struct with information from input file
-     * @param function_of_anything_by_id callback for functions of anything
+     * @param function_manager provides the stiffness function of the tree
      * @param root_radius of the outlet node
      * @param density_rho fluid parameter
      * @param viscosity_mu fluid parameter
@@ -73,10 +79,8 @@ namespace ReducedLung::PipeFlow1D
      */
     StructuredTreeOutlet create_structured_tree_model(
         const Parameters::BoundaryConditions::Outlet::StructuredTree& st_model,
-        const std::function<const Core::Utils::FunctionOfAnything&(int)>&
-            function_of_anything_by_id,
-        int outlet_element_id, double root_radius, double density_rho, double viscosity_mu,
-        double dt, double period);
+        const Core::Utils::FunctionManager& function_manager, int outlet_element_id,
+        double root_radius, double density_rho, double viscosity_mu, double dt, double period);
 
     /**
      * Compute the root impedance spectrum Z[k] = Z(k*domega) of a structured tree.

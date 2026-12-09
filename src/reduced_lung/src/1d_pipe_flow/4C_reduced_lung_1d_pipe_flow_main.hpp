@@ -15,11 +15,7 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung::PipeFlow1D
 {
   /**
-   * Calculate flow velocity and vessel area as primary variables in a pipe over time. Pressure
-   * and flux can be determined from these two variables. For calculation, the governing
-   * equations are solved on each element and then assembled for the whole geometry. (I) : (par
-   * A / par t) + (par (A * u) / par x) = 0 (II) : (par u / par t) + 1/rho (par p / par x) +
-   * viscosity * u / A = 0
+   * @brief Run the 1D pipe flow simulation for the global 4C problem instance.
    */
   void pipe_flow_1d_main();
 }  // namespace ReducedLung::PipeFlow1D

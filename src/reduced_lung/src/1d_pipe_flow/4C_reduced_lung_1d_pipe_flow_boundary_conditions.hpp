@@ -14,17 +14,20 @@
 #include "4C_reduced_lung_1d_pipe_flow_input.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_outlet.hpp"
 #include "4C_reduced_lung_mesh.hpp"
-#include "4C_utils_function.hpp"
 #include "4C_utils_function_of_time.hpp"
 
 #include <cstddef>
-#include <functional>
 #include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
+
+namespace Core::Utils
+{
+  class FunctionManager;
+}  // namespace Core::Utils
 
 namespace ReducedLung::PipeFlow1D
 {
@@ -57,7 +60,7 @@ namespace ReducedLung::PipeFlow1D
   using OutletConditionMap = std::unordered_map<int, OutletCondition>;
 
   /**
-   * State at a boundary node of the network that is needed to close it with a boundary condition
+   * State at a boundary node of the network that is needed to apply its boundary condition
    * or an outlet model.
    */
   struct BoundaryConditionData
@@ -79,13 +82,24 @@ namespace ReducedLung::PipeFlow1D
   using BoundaryNodes = decltype(ReducedLung::LungMesh::bc_nodes);
 
   /**
+   * Converged state at an outlet with an outlet model, needed to update the history of the model
+   * once the time step is accepted.
+   */
+  struct OutletTrialState
+  {
+    double flow_Q;
+    double area_A;
+    double beta;
+    double characteristic_W_outgoing;
+  };
+
+  /**
    * Assign the flow and pressure conditions of the input to the mesh nodes with the matching
    * `bc_id` and check that every definition and every `bc_id` of the mesh is used.
    */
   std::unordered_map<int, NodeCondition> make_node_conditions(
       const Parameters::BoundaryConditions& boundary_conditions,
-      const std::function<const Core::Utils::FunctionOfTime&(int)>& function_of_time_by_id,
-      const BoundaryNodes& bc_nodes);
+      const Core::Utils::FunctionManager& function_manager, const BoundaryNodes& bc_nodes);
 
   /**
    * Create the condition of every outlet node in @p outlet_boundary_nodes: a prescribed flow or
@@ -93,7 +107,7 @@ namespace ReducedLung::PipeFlow1D
    * outlet models are appended to @p all_outlets.
    */
   OutletConditionMap make_outlet_conditions(const Parameters& parameters,
-      const std::function<const Core::Utils::FunctionOfAnything&(int)>& function_of_anything_by_id,
+      const Core::Utils::FunctionManager& function_manager,
       const std::unordered_map<int, NodeCondition>& node_conditions,
       const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
       const Core::LinAlg::Vector<double>& reference_area_0_evaluation,
@@ -101,7 +115,7 @@ namespace ReducedLung::PipeFlow1D
       std::unordered_map<int, std::size_t>& outlet_model_index_by_global_nid);
 
   /**
-   * Closes a boundary node with a prescribed pressure or flow. Used for inlets and for outlets
+   * Applies a boundary node with a prescribed pressure or flow. Used for inlets and for outlets
    * without an outlet model. Returns the boundary state (A, u).
    */
   std::pair<double, double> apply_node_condition(
@@ -122,12 +136,14 @@ namespace ReducedLung::PipeFlow1D
       double& A_condition, double& u_condition);
 
   /**
-   * Closes an outlet node with its outlet condition. Every alternative of OutletCondition needs
+   * Applies an outlet node with its outlet condition. Every alternative of OutletCondition needs
    * its own overload, so a new alternative does not compile until it is handled here. Returns
-   * the boundary state (A, u).
+   * the boundary state (A, u). The history of the outlet models is not updated here, the data for
+   * the update is stored in @p trial_outlet_states instead.
    */
   std::pair<double, double> apply_outlet_condition(const OutletCondition& outlet_condition,
-      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets);
+      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets,
+      std::vector<OutletTrialState>& trial_outlet_states);
 }  // namespace ReducedLung::PipeFlow1D
 
 FOUR_C_NAMESPACE_CLOSE

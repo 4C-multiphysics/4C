@@ -8,6 +8,7 @@
 #include "4C_reduced_lung_1d_pipe_flow_boundary_conditions.hpp"
 
 #include "4C_utils_exceptions.hpp"
+#include "4C_utils_function_manager.hpp"
 #include "4C_utils_local_newton.hpp"
 
 #include <cmath>
@@ -32,8 +33,7 @@ namespace ReducedLung::PipeFlow1D
 
   std::unordered_map<int, NodeCondition> make_node_conditions(
       const Parameters::BoundaryConditions& boundary_conditions,
-      const std::function<const Core::Utils::FunctionOfTime&(int)>& function_of_time_by_id,
-      const BoundaryNodes& bc_nodes)
+      const Core::Utils::FunctionManager& function_manager, const BoundaryNodes& bc_nodes)
   {
     std::unordered_map<int, NodeCondition> node_conditions;
     std::set<int> definition_ids;
@@ -58,12 +58,14 @@ namespace ReducedLung::PipeFlow1D
     for (const auto& [id, function_id] : boundary_conditions.flow)
     {
       assign(id, {.bc_type = BoundaryConditionType::Flow,
-                     .function = &function_of_time_by_id(function_id)});
+                     .function = &function_manager.function_by_id<Core::Utils::FunctionOfTime>(
+                         function_id)});
     }
     for (const auto& [id, function_id] : boundary_conditions.pressure)
     {
       assign(id, {.bc_type = BoundaryConditionType::Pressure,
-                     .function = &function_of_time_by_id(function_id)});
+                     .function = &function_manager.function_by_id<Core::Utils::FunctionOfTime>(
+                         function_id)});
     }
 
     for (const int bc_id : bc_nodes | std::views::keys)
@@ -77,7 +79,7 @@ namespace ReducedLung::PipeFlow1D
   }
 
   OutletConditionMap make_outlet_conditions(const Parameters& parameters,
-      const std::function<const Core::Utils::FunctionOfAnything&(int)>& function_of_anything_by_id,
+      const Core::Utils::FunctionManager& function_manager,
       const std::unordered_map<int, NodeCondition>& node_conditions,
       const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
       const Core::LinAlg::Vector<double>& reference_area_0_evaluation,
@@ -124,8 +126,8 @@ namespace ReducedLung::PipeFlow1D
       const double root_radius = std::sqrt(
           reference_area_0_evaluation.get_values()[reference_area_lid] / std::numbers::pi);
 
-      OutletModels::Outlet outlet = OutletModels::create_outlet_model(function_of_anything_by_id,
-          parameters, outlet_definition, node_id, outlet_element_id, root_radius);
+      OutletModels::Outlet outlet = OutletModels::create_outlet_model(
+          function_manager, parameters, outlet_definition, node_id, outlet_element_id, root_radius);
 
       const std::size_t outlet_model_index = all_outlets.size();
       outlet_model_index_by_global_nid[node_id] = outlet_model_index;
@@ -195,7 +197,8 @@ namespace ReducedLung::PipeFlow1D
   }
 
   std::pair<double, double> apply_outlet_condition(const OutletCondition& outlet_condition,
-      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets)
+      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets,
+      std::vector<OutletTrialState>& trial_outlet_states)
   {
     const double characteristic_W_outgoing = data.characteristic_W_outgoing;
 
@@ -233,8 +236,10 @@ namespace ReducedLung::PipeFlow1D
                                          4 * std::pow(A_condition, 0.25) *
                                              std::sqrt(0.5 * data.beta_element / data.density_rho);
               const double Q_condition = A_condition * u_condition;
-              outlet.update_outlet_data(Q_condition, data.dt, A_condition, data.beta_element,
-                  data.density_rho, characteristic_W_outgoing);
+              trial_outlet_states[outlet_model_index.index] = {.flow_Q = Q_condition,
+                  .area_A = A_condition,
+                  .beta = data.beta_element,
+                  .characteristic_W_outgoing = characteristic_W_outgoing};
               return {A_condition, u_condition};
             },
         },
