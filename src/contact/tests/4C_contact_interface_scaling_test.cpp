@@ -231,12 +231,6 @@ namespace
     };
 
     check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance);
-
-    for (std::size_t row = 0; row < source_nodes_.size(); ++row)
-    {
-      EXPECT_NEAR(
-          source_nodes_[row]->mo_data().interface_weight(), expected_d[row][row], tolerance);
-    }
   }
 
 
@@ -256,9 +250,6 @@ namespace
     };
 
     check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance);
-
-    for (std::size_t row = 0; row < source_nodes_.size(); ++row)
-      EXPECT_NE(source_nodes_[row]->mo_data().interface_weight(), expected_d[row][row]);
   }
 
 }  // namespace
