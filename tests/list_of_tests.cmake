@@ -1336,6 +1336,8 @@ four_c_test(TEST_FILE pasi_twoway_disprelaxaitken_particle_dem_1d_normalcontact_
 __four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 25)
 four_c_test(TEST_FILE pasi_twoway_norelax_particle_dem_1d_normalcontact_linspring_walldiscretcond.4C.yaml NP 2 RETURN_AS current)
 __four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 25)
+four_c_test(TEST_FILE pasi_twoway_disprelax_particle_sph_3d_piston_virtualwall_densitysummation.4C.yaml NP 2 RETURN_AS current)
+__four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 80)
 four_c_test(TEST_FILE pasi_twoway_norelax_particle_sph_3d_piston_virtualwall_densitysummation.4C.yaml NP 2 RETURN_AS current)
 __four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 80)
 __four_c_test_vtk(BASED_ON ${current} PVD_RESULT_FILE xxx-particle-wall-momentum.pvd PVD_REFERENCE_FILE ref/pasi_twoway_norelax_sph_3d_piston_virtualwall_densitysummation-particle-wall-momentum.pvd TOLERANCE 1e-08)
