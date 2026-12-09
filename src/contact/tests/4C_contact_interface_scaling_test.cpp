@@ -34,19 +34,24 @@ namespace
     using CONTACT::Integrator::Integrator;
   };
 
-  Teuchos::ParameterList create_integrator_parameters(const Mortar::ShapeFcn multiplier_shape)
+  Teuchos::ParameterList create_integrator_parameters(
+      const Mortar::ShapeFcn multiplier_shape, const Mortar::LagMultQuad multiplier_interpolation)
   {
     Teuchos::ParameterList params;
 
     params.set("DIMENSION", 3);
 
     Core::Utils::add_enum_class_to_parameter_list("LM_SHAPEFCN", multiplier_shape, params);
-    Core::Utils::add_enum_class_to_parameter_list("LM_QUAD", Mortar::lagmult_quad, params);
+    Core::Utils::add_enum_class_to_parameter_list("LM_QUAD", multiplier_interpolation, params);
+    Core::Utils::add_enum_class_to_parameter_list(
+        "LM_DUAL_CONSISTENT", Mortar::consistent_none, params);
     Core::Utils::add_enum_class_to_parameter_list("ALGORITHM", Mortar::algorithm_mortar, params);
     Core::Utils::add_enum_class_to_parameter_list(
         "STRATEGY", CONTACT::SolvingStrategy::lagmult, params);
     Core::Utils::add_enum_class_to_parameter_list("WEARLAW", Wear::wear_none, params);
     Core::Utils::add_enum_class_to_parameter_list("INTTYPE", Mortar::inttype_segments, params);
+    Core::Utils::add_enum_class_to_parameter_list(
+        "TRIANGULATION", Mortar::triangulation_center, params);
 
     params.set("GP_SLIP_INCR", false);
     params.set("CPP_NORMALS", false);
@@ -59,10 +64,11 @@ namespace
     return params;
   }
 
-  void integrate_interface(const Mortar::ShapeFcn multiplier_shape,
+  void integrate_linear_interface(const Mortar::ShapeFcn multiplier_shape,
       CONTACT::Element& source_element, CONTACT::Element& target_element)
   {
-    Teuchos::ParameterList params = create_integrator_parameters(multiplier_shape);
+    Teuchos::ParameterList params =
+        create_integrator_parameters(multiplier_shape, Mortar::lagmult_quad);
     TestableContactIntegrator integrator(params, Core::FE::CellType::quad4, MPI_COMM_WORLD);
 
     constexpr int number_of_nodes = 4;
@@ -98,54 +104,53 @@ namespace
   class InterfaceScalingTest : public testing::Test
   {
    protected:
-    static constexpr int number_of_nodes_per_element = 4;
-
     std::shared_ptr<Core::FE::Discretization> discretization_;
 
-    std::array<std::shared_ptr<CONTACT::Node>, number_of_nodes_per_element> source_nodes_;
-    std::array<std::shared_ptr<CONTACT::Node>, number_of_nodes_per_element> target_nodes_;
+    std::vector<std::shared_ptr<CONTACT::Node>> source_nodes_;
+    std::vector<std::shared_ptr<CONTACT::Node>> target_nodes_;
 
     std::shared_ptr<CONTACT::Element> source_element_;
     std::shared_ptr<CONTACT::Element> target_element_;
 
-    void SetUp() override
+    void set_up_interface(const Core::FE::CellType cell_type,
+        const std::vector<std::array<double, 3>>& source_coordinates,
+        const std::vector<std::array<double, 3>>& target_coordinates)
     {
       discretization_ =
           std::make_shared<Core::FE::Discretization>("interface_scaling_test", MPI_COMM_WORLD, 3);
 
-      // Counter-clockwise quad4 ordering.
-      const std::array<std::array<double, 3>, number_of_nodes_per_element> coordinates = {
-          std::array<double, 3>{0.0, 0.0, 0.0}, std::array<double, 3>{1.0, 0.0, 0.0},
-          std::array<double, 3>{1.0, 1.0, 0.0}, std::array<double, 3>{0.0, 1.0, 0.0}};
-
+      const int number_of_nodes_per_element = static_cast<int>(source_coordinates.size());
       const int owner = 0;
+
+      std::vector<int> source_node_ids(number_of_nodes_per_element);
+      std::vector<int> target_node_ids(number_of_nodes_per_element);
 
       for (int i = 0; i < number_of_nodes_per_element; ++i)
       {
         const int source_node_id = i;
         const int target_node_id = number_of_nodes_per_element + i;
 
+        source_node_ids[i] = source_node_id;
+        target_node_ids[i] = target_node_id;
+
         const std::vector<int> source_dofs = {
             3 * source_node_id, 3 * source_node_id + 1, 3 * source_node_id + 2};
         const std::vector<int> target_dofs = {
             3 * target_node_id, 3 * target_node_id + 1, 3 * target_node_id + 2};
 
-        source_nodes_[i] = std::make_shared<CONTACT::Node>(
-            source_node_id, coordinates[i], owner, source_dofs, true, false);
-        target_nodes_[i] = std::make_shared<CONTACT::Node>(
-            target_node_id, coordinates[i], owner, target_dofs, false, false);
+        source_nodes_.push_back(std::make_shared<CONTACT::Node>(
+            source_node_id, source_coordinates[i], owner, source_dofs, true, false));
+        target_nodes_.push_back(std::make_shared<CONTACT::Node>(
+            target_node_id, target_coordinates[i], owner, target_dofs, false, false));
 
-        discretization_->add_node(coordinates[i], source_node_id, source_nodes_[i]);
-        discretization_->add_node(coordinates[i], target_node_id, target_nodes_[i]);
+        discretization_->add_node(source_coordinates[i], source_node_id, source_nodes_[i]);
+        discretization_->add_node(target_coordinates[i], target_node_id, target_nodes_[i]);
       }
 
-      const std::array<int, number_of_nodes_per_element> source_node_ids = {0, 1, 2, 3};
-      const std::array<int, number_of_nodes_per_element> target_node_ids = {4, 5, 6, 7};
-
-      source_element_ = std::make_shared<CONTACT::Element>(0, owner, Core::FE::CellType::quad4,
-          number_of_nodes_per_element, source_node_ids.data(), true, false);
-      target_element_ = std::make_shared<CONTACT::Element>(1, owner, Core::FE::CellType::quad4,
-          number_of_nodes_per_element, target_node_ids.data(), false, false);
+      source_element_ = std::make_shared<CONTACT::Element>(
+          0, owner, cell_type, number_of_nodes_per_element, source_node_ids.data(), true, false);
+      target_element_ = std::make_shared<CONTACT::Element>(
+          1, owner, cell_type, number_of_nodes_per_element, target_node_ids.data(), false, false);
 
       discretization_->add_element(source_element_);
       discretization_->add_element(target_element_);
@@ -157,12 +162,23 @@ namespace
       source_element_->initialize_data_container();
       target_element_->initialize_data_container();
     }
+
+    void set_up_quad4_interface()
+    {
+      // Counter-clockwise quad4 ordering.
+      const std::vector<std::array<double, 3>> coordinates = {std::array<double, 3>{0.0, 0.0, 0.0},
+          std::array<double, 3>{1.0, 0.0, 0.0}, std::array<double, 3>{1.0, 1.0, 0.0},
+          std::array<double, 3>{0.0, 1.0, 0.0}};
+
+      set_up_interface(Core::FE::CellType::quad4, coordinates, coordinates);
+    }
   };
 
 
   TEST_F(InterfaceScalingTest, IntegratesUnitQuadWithDualMultipliers)
   {
-    integrate_interface(Mortar::shape_dual, *source_element_, *target_element_);
+    set_up_quad4_interface();
+    integrate_linear_interface(Mortar::shape_dual, *source_element_, *target_element_);
 
     constexpr double tolerance = 1.0e-12;
     constexpr double expected_nodal_weight = 1.0 / 4.0;
@@ -211,7 +227,8 @@ namespace
 
   TEST_F(InterfaceScalingTest, IntegratesUnitQuadWithStandardMultipliers)
   {
-    integrate_interface(Mortar::shape_standard, *source_element_, *target_element_);
+    set_up_quad4_interface();
+    integrate_linear_interface(Mortar::shape_standard, *source_element_, *target_element_);
 
     constexpr double tolerance = 1.0e-12;
     constexpr double expected_nodal_weight = 1.0 / 4.0;
