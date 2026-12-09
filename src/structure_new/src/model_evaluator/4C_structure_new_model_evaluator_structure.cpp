@@ -41,6 +41,7 @@
 
 #include <map>
 #include <numeric>
+#include <optional>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -1121,34 +1122,28 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
         });
   };
 
-  auto postprocess_gauss_point_data_to_element_center =
+  auto postprocess_gauss_point_data_to_element_average =
       [&](const std::map<int, std::shared_ptr<Core::LinAlg::SerialDenseMatrix>>& map_data,
-          Core::LinAlg::MultiVector<double>& assembled_data)
+          Core::LinAlg::MultiVector<double>& assembled_data,
+          const std::optional<int> configuration = std::nullopt)
   {
     discret_ptr()->evaluate(
         [&](Core::Elements::Element& ele)
         {
-          if (do_postprocessing_on_element(ele))
-            Core::FE::evaluate_gauss_point_quantity_at_element_center(
-                ele, *map_data.at(ele.id()), assembled_data);
+          // Skip ghost elements: each processor only writes the data of the elements it owns.
+          const int lid = assembled_data.get_map().lid(ele.id());
+          if (!do_postprocessing_on_element(ele) or lid == -1) return;
+
+          if (configuration)  // Volume-weighted average
+          {
+            Core::FE::assemble_averaged_element_values(assembled_data, *map_data.at(ele.id()), ele,
+                get_gauss_point_volumes(ele, *configuration));
+          }
+          else  // Arithmetic average
+          {
+            Core::FE::assemble_averaged_element_values(assembled_data, *map_data.at(ele.id()), ele);
+          }
         });
-  };
-
-  auto postprocess_gauss_point_data_to_volume_average =
-      [&](const std::map<int, std::shared_ptr<Core::LinAlg::SerialDenseMatrix>>& map_data,
-          const int configuration, Core::LinAlg::MultiVector<double>& element_data)
-  {
-    for (int lid = 0; lid < discret().element_row_map()->num_my_elements(); ++lid)
-    {
-      const Core::Elements::Element& ele = *discret().l_row_element(lid);
-      if (!do_postprocessing_on_element(ele)) continue;
-
-      const Core::LinAlg::SerialDenseVector volume_average =
-          Core::FE::evaluate_weighted_average_of_gauss_point_quantity(
-              *map_data.at(ele.id()), get_gauss_point_volumes(ele, configuration));
-      for (int i = 0; i < volume_average.length(); ++i)
-        element_data.get_vector(i).get_values()[lid] = volume_average(i);
-    }
   };
 
   if (global_in_output().get_stress_output_type() != Solid::stress_none)
@@ -1170,7 +1165,7 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     postprocess_gauss_point_data_to_nodes(gp_stress_data, row_nodal_data);
     Core::LinAlg::export_to(row_nodal_data, *eval_data().get_stress_data_node_postprocessed());
 
-    postprocess_gauss_point_data_to_element_center(
+    postprocess_gauss_point_data_to_element_average(
         gp_stress_data, *eval_data().get_stress_data_element_postprocessed());
 
     if (output_gp_volume_weighted)
@@ -1182,8 +1177,8 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
                                     : reference_configuration;
       stress_data_element_gp_volume_weighted_ = std::make_shared<Core::LinAlg::MultiVector<double>>(
           *discret().element_row_map(), 6, true);
-      postprocess_gauss_point_data_to_volume_average(
-          gp_stress_data, configuration, *stress_data_element_gp_volume_weighted_);
+      postprocess_gauss_point_data_to_element_average(
+          gp_stress_data, *stress_data_element_gp_volume_weighted_, configuration);
     }
   }
   if (global_in_output().get_strain_output_type() != Solid::strain_none)
@@ -1204,7 +1199,7 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     postprocess_gauss_point_data_to_nodes(gp_strain_data, row_nodal_data);
     Core::LinAlg::export_to(row_nodal_data, *eval_data().get_strain_data_node_postprocessed());
 
-    postprocess_gauss_point_data_to_element_center(
+    postprocess_gauss_point_data_to_element_average(
         gp_strain_data, *eval_data().get_strain_data_element_postprocessed());
 
     if (output_gp_volume_weighted)
@@ -1216,8 +1211,8 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
                                     : reference_configuration;
       strain_data_element_gp_volume_weighted_ = std::make_shared<Core::LinAlg::MultiVector<double>>(
           *discret().element_row_map(), 6, true);
-      postprocess_gauss_point_data_to_volume_average(
-          gp_strain_data, configuration, *strain_data_element_gp_volume_weighted_);
+      postprocess_gauss_point_data_to_element_average(
+          gp_strain_data, *strain_data_element_gp_volume_weighted_, configuration);
     }
   }
 

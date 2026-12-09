@@ -15,6 +15,8 @@
 #include "4C_linalg_serialdensevector.hpp"
 #include "4C_linalg_vector.hpp"
 
+#include <optional>
+
 FOUR_C_NAMESPACE_OPEN
 
 namespace Core::Elements
@@ -94,32 +96,45 @@ namespace Core::FE
    * \param global_data Global cell data
    * \param gp_data (numgp x size) matrix of the Gauss point data
    * \param ele element
+   * \param gp_weights Weight of each Gauss point. Without weights, all Gauss points count equally.
    */
   template <class T>
   void assemble_averaged_element_values(Core::LinAlg::MultiVector<double>& global_data,
-      const T& gp_data, const Core::Elements::Element& ele);
+      const T& gp_data, const Core::Elements::Element& ele,
+      const std::optional<Core::LinAlg::SerialDenseVector>& gp_weights = std::nullopt);
 
 
   // --- template and inline functions --- //
   template <class T>
   void assemble_averaged_element_values(Core::LinAlg::MultiVector<double>& global_data,
-      const T& gp_data, const Core::Elements::Element& ele)
+      const T& gp_data, const Core::Elements::Element& ele,
+      const std::optional<Core::LinAlg::SerialDenseVector>& gp_weights)
   {
     const Core::LinAlg::Map& elemap = global_data.get_map();
 
     int lid = elemap.lid(ele.id());
     if (lid != -1)
     {
-      for (decltype(gp_data.numCols()) i = 0; i < gp_data.numCols(); ++i)
+      if (gp_weights)
       {
-        double& s =
-            (global_data.get_vector(i)).get_values()[lid];  // resolve pointer for faster access
-        s = 0.;
-        for (decltype(gp_data.numRows()) j = 0; j < gp_data.numRows(); ++j)
+        const Core::LinAlg::SerialDenseVector weighted_average =
+            evaluate_weighted_average_of_gauss_point_quantity(gp_data, *gp_weights);
+        for (int i = 0; i < weighted_average.length(); ++i)
+          global_data.get_vector(i).get_values()[lid] = weighted_average(i);
+      }
+      else
+      {
+        for (decltype(gp_data.numCols()) i = 0; i < gp_data.numCols(); ++i)
         {
-          s += gp_data(j, i);
+          double& s =
+              (global_data.get_vector(i)).get_values()[lid];  // resolve pointer for faster access
+          s = 0.;
+          for (decltype(gp_data.numRows()) j = 0; j < gp_data.numRows(); ++j)
+          {
+            s += gp_data(j, i);
+          }
+          s *= 1.0 / gp_data.numRows();
         }
-        s *= 1.0 / gp_data.numRows();
       }
     }
   }
