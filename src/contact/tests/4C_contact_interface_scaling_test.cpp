@@ -172,6 +172,46 @@ namespace
 
       set_up_interface(Core::FE::CellType::quad4, coordinates, coordinates);
     }
+
+    void check_interface_scaling(const std::vector<std::vector<double>>& expected_d,
+        const std::vector<double>& expected_nodal_weights, const bool weights_equal_d_row_sums,
+        const double tolerance) const
+    {
+      const auto get_d_entry = [](CONTACT::Node& row_node, const int column_node_id)
+      {
+        double entry = 0.0;
+        for (const auto& [stored_column_id, value] : row_node.mo_data().get_d())
+          if (stored_column_id == column_node_id) entry += value;
+
+        return entry;
+      };
+
+      double total_interface_weight = 0.0;
+      for (std::size_t row = 0; row < source_nodes_.size(); ++row)
+      {
+        CONTACT::Node& source_node = *source_nodes_[row];
+        const double interface_weight = source_node.mo_data().interface_weight();
+
+        double d_row_sum = 0.0;
+        for (std::size_t column = 0; column < source_nodes_.size(); ++column)
+        {
+          const double actual_d_entry = get_d_entry(source_node, source_nodes_[column]->id());
+          EXPECT_NEAR(actual_d_entry, expected_d[row][column], tolerance)
+              << "Unexpected D entry in row " << row << ", column " << column;
+          d_row_sum += actual_d_entry;
+        }
+
+        EXPECT_NEAR(interface_weight, expected_nodal_weights[row], tolerance);
+        if (weights_equal_d_row_sums)
+        {
+          EXPECT_NEAR(interface_weight, d_row_sum, tolerance);
+        }
+
+        total_interface_weight += interface_weight;
+      }
+
+      EXPECT_NEAR(total_interface_weight, 1.0, tolerance);
+    }
   };
 
 
@@ -181,47 +221,22 @@ namespace
     integrate_linear_interface(Mortar::shape_dual, *source_element_, *target_element_);
 
     constexpr double tolerance = 1.0e-12;
-    constexpr double expected_nodal_weight = 1.0 / 4.0;
+    const std::vector<double> expected_nodal_weights(4, 1.0 / 4.0);
 
-    const std::array<std::array<double, 4>, 4> expected_d = {{
-        {{0.25, 0.00, 0.00, 0.00}},
-        {{0.00, 0.25, 0.00, 0.00}},
-        {{0.00, 0.00, 0.25, 0.00}},
-        {{0.00, 0.00, 0.00, 0.25}},
-    }};
-
-    const auto get_d_entry = [](CONTACT::Node& row_node, const int column_node_id)
-    {
-      double entry = 0.0;
-      for (const auto& [stored_column_id, value] : row_node.mo_data().get_d())
-        if (stored_column_id == column_node_id) entry += value;
-
-      return entry;
+    const std::vector<std::vector<double>> expected_d = {
+        {0.25, 0.00, 0.00, 0.00},
+        {0.00, 0.25, 0.00, 0.00},
+        {0.00, 0.00, 0.25, 0.00},
+        {0.00, 0.00, 0.00, 0.25},
     };
 
-    double total_interface_weight = 0.0;
+    check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance);
+
     for (std::size_t row = 0; row < source_nodes_.size(); ++row)
     {
-      CONTACT::Node& source_node = *source_nodes_[row];
-      const double interface_weight = source_node.mo_data().interface_weight();
-
-      double d_row_sum = 0.0;
-      for (std::size_t column = 0; column < source_nodes_.size(); ++column)
-      {
-        const double actual_d_entry = get_d_entry(source_node, source_nodes_[column]->id());
-        EXPECT_NEAR(actual_d_entry, expected_d[row][column], tolerance)
-            << "Unexpected D entry in row " << row << ", column " << column;
-        d_row_sum += actual_d_entry;
-      }
-
-      EXPECT_NEAR(interface_weight, expected_nodal_weight, tolerance);
-      EXPECT_NEAR(interface_weight, d_row_sum, tolerance);
-      EXPECT_NEAR(interface_weight, expected_d[row][row], tolerance);
-
-      total_interface_weight += interface_weight;
+      EXPECT_NEAR(
+          source_nodes_[row]->mo_data().interface_weight(), expected_d[row][row], tolerance);
     }
-
-    EXPECT_NEAR(total_interface_weight, 1.0, tolerance);
   }
 
 
@@ -231,48 +246,19 @@ namespace
     integrate_linear_interface(Mortar::shape_standard, *source_element_, *target_element_);
 
     constexpr double tolerance = 1.0e-12;
-    constexpr double expected_nodal_weight = 1.0 / 4.0;
+    const std::vector<double> expected_nodal_weights(4, 1.0 / 4.0);
 
-    const std::array<std::array<double, 4>, 4> expected_d = {{
-        {{4.0 / 36.0, 2.0 / 36.0, 1.0 / 36.0, 2.0 / 36.0}},
-        {{2.0 / 36.0, 4.0 / 36.0, 2.0 / 36.0, 1.0 / 36.0}},
-        {{1.0 / 36.0, 2.0 / 36.0, 4.0 / 36.0, 2.0 / 36.0}},
-        {{2.0 / 36.0, 1.0 / 36.0, 2.0 / 36.0, 4.0 / 36.0}},
-    }};
-
-    const auto get_d_entry = [](CONTACT::Node& row_node, const int column_node_id)
-    {
-      double entry = 0.0;
-
-      for (const auto& [stored_column_id, value] : row_node.mo_data().get_d())
-        if (stored_column_id == column_node_id) entry += value;
-
-      return entry;
+    const std::vector<std::vector<double>> expected_d = {
+        {4.0 / 36.0, 2.0 / 36.0, 1.0 / 36.0, 2.0 / 36.0},
+        {2.0 / 36.0, 4.0 / 36.0, 2.0 / 36.0, 1.0 / 36.0},
+        {1.0 / 36.0, 2.0 / 36.0, 4.0 / 36.0, 2.0 / 36.0},
+        {2.0 / 36.0, 1.0 / 36.0, 2.0 / 36.0, 4.0 / 36.0},
     };
 
-    double total_interface_weight = 0.0;
+    check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance);
+
     for (std::size_t row = 0; row < source_nodes_.size(); ++row)
-    {
-      CONTACT::Node& source_node = *source_nodes_[row];
-      const double interface_weight = source_node.mo_data().interface_weight();
-
-      double d_row_sum = 0.0;
-      for (std::size_t column = 0; column < source_nodes_.size(); ++column)
-      {
-        const double actual_d_entry = get_d_entry(source_node, source_nodes_[column]->id());
-        EXPECT_NEAR(actual_d_entry, expected_d[row][column], tolerance)
-            << "Unexpected D entry in row " << row << ", column " << column;
-        d_row_sum += actual_d_entry;
-      }
-
-      EXPECT_NEAR(interface_weight, expected_nodal_weight, tolerance);
-      EXPECT_NEAR(interface_weight, d_row_sum, tolerance);
-      EXPECT_NE(interface_weight, expected_d[row][row]);
-
-      total_interface_weight += interface_weight;
-    }
-
-    EXPECT_NEAR(total_interface_weight, 1.0, tolerance);
+      EXPECT_NE(source_nodes_[row]->mo_data().interface_weight(), expected_d[row][row]);
   }
 
 }  // namespace
