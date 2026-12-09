@@ -62,6 +62,35 @@ namespace
   }
 
 
+  void integrate_quadratic_interface(const Mortar::ShapeFcn multiplier_shape,
+      const Mortar::LagMultQuad multiplier_interpolation, Core::FE::Discretization& discretization,
+      Mortar::Element& source_element, Mortar::Element& target_element)
+  {
+    // linear interpolation: as in Mortar::Interface::initialize_lag_mult_lin, only the vertex
+    // nodes carry Lagrange multipliers and the middle nodes are treated as target nodes
+    if (multiplier_interpolation == Mortar::lagmult_lin)
+    {
+      for (int i = 4; i < source_element.num_node(); ++i)
+      {
+        auto* node = dynamic_cast<Mortar::Node*>(source_element.nodes()[i]);
+        node->set_bound() = true;
+        node->set_source() = false;
+      }
+    }
+
+    Teuchos::ParameterList params =
+        create_integrator_parameters(multiplier_shape, multiplier_interpolation);
+
+    // Mortar::Integrator::impl creates the integrator only once per element pair and keeps the
+    // parameters of the first call, so reset it to use the parameters of the current test
+    Mortar::IntegratorCalc<Core::FE::CellType::quad9, Core::FE::CellType::quad9>::instance(
+        Core::Utils::SingletonAction::destruct, params);
+
+    Mortar::Coupling3dQuadManager(
+        discretization, 3, true, params, &source_element, {&target_element})
+        .evaluate_coupling(nullptr);
+  }
+
   class InterfaceScalingTest : public testing::Test
   {
    protected:
@@ -143,6 +172,21 @@ namespace
       set_up_interface(Core::FE::CellType::quad4, source_coordinates, target_coordinates);
     }
 
+    void set_up_quad9_interface()
+    {
+      // Counter-clockwise quad9 ordering: corners, edge midpoints, center.
+      const std::vector<std::array<double, 3>> source_coordinates = {{0.0, 0.0, 0.0},
+          {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}, {0.0, 1.0, 0.0}, {0.5, 0.0, 0.0}, {1.0, 0.5, 0.0},
+          {0.5, 1.0, 0.0}, {0.0, 0.5, 0.0}, {0.5, 0.5, 0.0}};
+
+      // The coupling requires opposite orientations, so the target element is clockwise.
+      const std::vector<std::array<double, 3>> target_coordinates = {{0.0, 0.0, 0.0},
+          {0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 0.5, 0.0}, {0.5, 1.0, 0.0},
+          {1.0, 0.5, 0.0}, {0.5, 0.0, 0.0}, {0.5, 0.5, 0.0}};
+
+      set_up_interface(Core::FE::CellType::quad9, source_coordinates, target_coordinates);
+    }
+
     void check_interface_scaling(const std::vector<std::vector<double>>& expected_d,
         const std::vector<double>& expected_nodal_weights, const bool weights_equal_d_row_sums,
         const double tolerance) const
@@ -222,6 +266,158 @@ namespace
     };
 
     check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance);
+  }
+
+
+  constexpr double tolerance_segments = 1.0e-10;
+
+  // products of two biquadratic shape functions are not integrated exactly on the integration cells
+  constexpr double tolerance_biquadratic_products = 1.0e-5;
+
+
+  TEST_F(InterfaceScalingTest, IntegratesUnitQuad9WithDualQuadraticMultipliers)
+  {
+    set_up_quad9_interface();
+    integrate_quadratic_interface(Mortar::shape_dual, Mortar::lagmult_quad, *discretization_,
+        *source_element_, *target_element_);
+
+    const std::vector<double> expected_nodal_weights = {1.0 / 36.0, 1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 4.0 / 36.0, 4.0 / 36.0, 4.0 / 36.0, 4.0 / 36.0, 16.0 / 36.0};
+
+    const std::vector<std::vector<double>> expected_d = {
+        {1.0 / 36.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 1.0 / 36.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 1.0 / 36.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 1.0 / 36.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 4.0 / 36.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 4.0 / 36.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0 / 36.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0 / 36.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 16.0 / 36.0},
+    };
+
+    check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance_segments);
+  }
+
+
+  TEST_F(InterfaceScalingTest, IntegratesUnitQuad9WithStandardQuadraticMultipliers)
+  {
+    set_up_quad9_interface();
+    integrate_quadratic_interface(Mortar::shape_standard, Mortar::lagmult_quad, *discretization_,
+        *source_element_, *target_element_);
+
+    const std::vector<double> expected_nodal_weights = {1.0 / 36.0, 1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 4.0 / 36.0, 4.0 / 36.0, 4.0 / 36.0, 4.0 / 36.0, 16.0 / 36.0};
+
+    const std::vector<std::vector<double>> expected_d = {
+        {16.0 / 900.0, -4.0 / 900.0, 1.0 / 900.0, -4.0 / 900.0, 8.0 / 900.0, -2.0 / 900.0,
+            -2.0 / 900.0, 8.0 / 900.0, 4.0 / 900.0},
+        {-4.0 / 900.0, 16.0 / 900.0, -4.0 / 900.0, 1.0 / 900.0, 8.0 / 900.0, 8.0 / 900.0,
+            -2.0 / 900.0, -2.0 / 900.0, 4.0 / 900.0},
+        {1.0 / 900.0, -4.0 / 900.0, 16.0 / 900.0, -4.0 / 900.0, -2.0 / 900.0, 8.0 / 900.0,
+            8.0 / 900.0, -2.0 / 900.0, 4.0 / 900.0},
+        {-4.0 / 900.0, 1.0 / 900.0, -4.0 / 900.0, 16.0 / 900.0, -2.0 / 900.0, -2.0 / 900.0,
+            8.0 / 900.0, 8.0 / 900.0, 4.0 / 900.0},
+        {8.0 / 900.0, 8.0 / 900.0, -2.0 / 900.0, -2.0 / 900.0, 64.0 / 900.0, 4.0 / 900.0,
+            -16.0 / 900.0, 4.0 / 900.0, 32.0 / 900.0},
+        {-2.0 / 900.0, 8.0 / 900.0, 8.0 / 900.0, -2.0 / 900.0, 4.0 / 900.0, 64.0 / 900.0,
+            4.0 / 900.0, -16.0 / 900.0, 32.0 / 900.0},
+        {-2.0 / 900.0, -2.0 / 900.0, 8.0 / 900.0, 8.0 / 900.0, -16.0 / 900.0, 4.0 / 900.0,
+            64.0 / 900.0, 4.0 / 900.0, 32.0 / 900.0},
+        {8.0 / 900.0, -2.0 / 900.0, -2.0 / 900.0, 8.0 / 900.0, 4.0 / 900.0, -16.0 / 900.0,
+            4.0 / 900.0, 64.0 / 900.0, 32.0 / 900.0},
+        {4.0 / 900.0, 4.0 / 900.0, 4.0 / 900.0, 4.0 / 900.0, 32.0 / 900.0, 32.0 / 900.0,
+            32.0 / 900.0, 32.0 / 900.0, 256.0 / 900.0},
+    };
+
+    check_interface_scaling(
+        expected_d, expected_nodal_weights, true, tolerance_biquadratic_products);
+  }
+
+
+  TEST_F(InterfaceScalingTest, IntegratesUnitQuad9WithDualLinearMultipliers)
+  {
+    set_up_quad9_interface();
+    integrate_quadratic_interface(Mortar::shape_dual, Mortar::lagmult_lin, *discretization_,
+        *source_element_, *target_element_);
+
+    const std::vector<double> expected_nodal_weights = {
+        1.0 / 4.0, 1.0 / 4.0, 1.0 / 4.0, 1.0 / 4.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+
+    const std::vector<std::vector<double>> expected_d = {
+        {1.0 / 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 1.0 / 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 1.0 / 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 1.0 / 4.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+    };
+
+    check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance_segments);
+  }
+
+
+  TEST_F(InterfaceScalingTest, IntegratesUnitQuad9WithStandardLinearMultipliers)
+  {
+    set_up_quad9_interface();
+    integrate_quadratic_interface(Mortar::shape_standard, Mortar::lagmult_lin, *discretization_,
+        *source_element_, *target_element_);
+
+    const std::vector<double> expected_nodal_weights = {
+        1.0 / 4.0, 1.0 / 4.0, 1.0 / 4.0, 1.0 / 4.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+
+    // the D entries of the middle nodes are moved to M, so the D row sums differ from the weights
+    const std::vector<std::vector<double>> expected_d = {
+        {4.0 / 180.0, 0.0, 1.0 / 180.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 4.0 / 180.0, 0.0, 1.0 / 180.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {1.0 / 180.0, 0.0, 4.0 / 180.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 1.0 / 180.0, 0.0, 4.0 / 180.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+    };
+
+    check_interface_scaling(
+        expected_d, expected_nodal_weights, false, tolerance_biquadratic_products);
+  }
+
+
+  TEST_F(InterfaceScalingTest, IntegratesUnitQuad9WithStandardPiecewiseLinearMultipliers)
+  {
+    set_up_quad9_interface();
+    integrate_quadratic_interface(Mortar::shape_standard, Mortar::lagmult_pwlin, *discretization_,
+        *source_element_, *target_element_);
+
+    const std::vector<double> expected_nodal_weights = {1.0 / 16.0, 1.0 / 16.0, 1.0 / 16.0,
+        1.0 / 16.0, 2.0 / 16.0, 2.0 / 16.0, 2.0 / 16.0, 2.0 / 16.0, 4.0 / 16.0};
+
+    const std::vector<std::vector<double>> expected_d = {
+        {49.0 / 2304.0, -7.0 / 2304.0, 1.0 / 2304.0, -7.0 / 2304.0, 42.0 / 2304.0, -6.0 / 2304.0,
+            -6.0 / 2304.0, 42.0 / 2304.0, 36.0 / 2304.0},
+        {-7.0 / 2304.0, 49.0 / 2304.0, -7.0 / 2304.0, 1.0 / 2304.0, 42.0 / 2304.0, 42.0 / 2304.0,
+            -6.0 / 2304.0, -6.0 / 2304.0, 36.0 / 2304.0},
+        {1.0 / 2304.0, -7.0 / 2304.0, 49.0 / 2304.0, -7.0 / 2304.0, -6.0 / 2304.0, 42.0 / 2304.0,
+            42.0 / 2304.0, -6.0 / 2304.0, 36.0 / 2304.0},
+        {-7.0 / 2304.0, 1.0 / 2304.0, -7.0 / 2304.0, 49.0 / 2304.0, -6.0 / 2304.0, -6.0 / 2304.0,
+            42.0 / 2304.0, 42.0 / 2304.0, 36.0 / 2304.0},
+        {14.0 / 2304.0, 14.0 / 2304.0, -2.0 / 2304.0, -2.0 / 2304.0, 140.0 / 2304.0, 12.0 / 2304.0,
+            -20.0 / 2304.0, 12.0 / 2304.0, 120.0 / 2304.0},
+        {-2.0 / 2304.0, 14.0 / 2304.0, 14.0 / 2304.0, -2.0 / 2304.0, 12.0 / 2304.0, 140.0 / 2304.0,
+            12.0 / 2304.0, -20.0 / 2304.0, 120.0 / 2304.0},
+        {-2.0 / 2304.0, -2.0 / 2304.0, 14.0 / 2304.0, 14.0 / 2304.0, -20.0 / 2304.0, 12.0 / 2304.0,
+            140.0 / 2304.0, 12.0 / 2304.0, 120.0 / 2304.0},
+        {14.0 / 2304.0, -2.0 / 2304.0, -2.0 / 2304.0, 14.0 / 2304.0, 12.0 / 2304.0, -20.0 / 2304.0,
+            12.0 / 2304.0, 140.0 / 2304.0, 120.0 / 2304.0},
+        {4.0 / 2304.0, 4.0 / 2304.0, 4.0 / 2304.0, 4.0 / 2304.0, 40.0 / 2304.0, 40.0 / 2304.0,
+            40.0 / 2304.0, 40.0 / 2304.0, 400.0 / 2304.0},
+    };
+
+    check_interface_scaling(expected_d, expected_nodal_weights, true, tolerance_segments);
   }
 
 }  // namespace
