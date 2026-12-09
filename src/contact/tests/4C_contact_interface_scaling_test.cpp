@@ -40,7 +40,7 @@ namespace
 
     params.set("DIMENSION", 3);
 
-    Core::Utils::add_enum_class_to_parameter_list("LM_SHAPEFCN", Mortar::shape_standard, params);
+    Core::Utils::add_enum_class_to_parameter_list("LM_SHAPEFCN", multiplier_shape, params);
     Core::Utils::add_enum_class_to_parameter_list("LM_QUAD", Mortar::lagmult_quad, params);
     Core::Utils::add_enum_class_to_parameter_list("ALGORITHM", Mortar::algorithm_mortar, params);
     Core::Utils::add_enum_class_to_parameter_list(
