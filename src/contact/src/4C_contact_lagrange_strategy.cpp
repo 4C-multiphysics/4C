@@ -29,8 +29,118 @@
 
 #include <Teuchos_TimeMonitor.hpp>
 
+#include <set>
+
 FOUR_C_NAMESPACE_OPEN
 
+namespace
+{
+  enum class DerivativeMatrix
+  {
+    gap,
+    frictionless_tangent,
+    stick,
+    slip
+  };
+
+  std::shared_ptr<Core::LinAlg::SparseMatrix> allocate_derivative_matrix(
+      const std::vector<std::shared_ptr<CONTACT::Interface>>& interfaces,
+      const Core::LinAlg::Map& row_map, CONTACT::ConstraintDirection direction,
+      DerivativeMatrix matrix_type)
+  {
+    using SparseMatrix = Core::LinAlg::SparseMatrix;
+    // Keep the existing inexpensive allocation when rows can grow dynamically.
+    if (SparseMatrix::default_crs_storage_profile() ==
+        SparseMatrix::StorageProfile::dynamic_profile)
+      return std::make_shared<SparseMatrix>(row_map, 3);
+
+    std::vector<std::set<int>> columns_per_row(row_map.num_my_elements());
+    for (const auto& interface : interfaces)
+    {
+      const auto active_nodes = interface->active_nodes();
+      if (!active_nodes) continue;
+      std::shared_ptr<const Core::LinAlg::Map> contributing_nodes_map;
+      std::shared_ptr<const Core::LinAlg::Map> tangent_dof_map;
+      // Stick and slip matrices only contain their respective active-set rows.
+      switch (matrix_type)
+      {
+        case DerivativeMatrix::gap:
+        case DerivativeMatrix::frictionless_tangent:
+          contributing_nodes_map = active_nodes;
+          tangent_dof_map = interface->active_t_dofs();
+          break;
+        case DerivativeMatrix::stick:
+          contributing_nodes_map = Core::LinAlg::split_map(*active_nodes, *interface->slip_nodes());
+          tangent_dof_map =
+              Core::LinAlg::split_map(*interface->active_t_dofs(), *interface->slip_t_dofs());
+          break;
+        case DerivativeMatrix::slip:
+          contributing_nodes_map = interface->slip_nodes();
+          tangent_dof_map = interface->slip_t_dofs();
+          break;
+      }
+      for (int i = 0; i < contributing_nodes_map->num_my_elements(); ++i)
+      {
+        const int node_gid = contributing_nodes_map->gid(i);
+        auto* node = dynamic_cast<CONTACT::Node*>(interface->discret().g_node(node_gid));
+        FOUR_C_ASSERT(node, "Cannot find active contact node {}", node_gid);
+
+        std::set<int> columns;
+        const auto add_columns = [&columns](const auto& derivatives)
+        {
+          for (const auto& [column, value] : derivatives) columns.insert(column);
+        };
+        // Gap rows need gap derivatives; tangential rows need the normal and
+        // tangent derivatives, plus the frictional terms for stick/slip.
+        if (matrix_type == DerivativeMatrix::gap)
+          add_columns(node->data().get_deriv_g());
+        else
+        {
+          for (const auto& derivatives : node->data().get_deriv_n()) add_columns(derivatives);
+          for (const auto& derivatives : node->data().get_deriv_txi()) add_columns(derivatives);
+          for (const auto& derivatives : node->data().get_deriv_teta()) add_columns(derivatives);
+          if (matrix_type != DerivativeMatrix::frictionless_tangent)
+          {
+            auto* friction_node = dynamic_cast<CONTACT::FriNode*>(node);
+            if (!friction_node) FOUR_C_THROW("Cannot find frictional contact node {}", node_gid);
+            for (const auto& derivatives : friction_node->fri_data().get_deriv_jump())
+              add_columns(derivatives);
+            for (const auto& derivatives : friction_node->fri_data().get_deriv_var_jump())
+              add_columns(derivatives);
+            add_columns(node->data().get_deriv_g());
+            add_columns(node->data().get_deriv_w());
+          }
+        }
+        const auto add_row = [&](int row_gid)
+        {
+          const int row = row_map.lid(row_gid);
+          FOUR_C_ASSERT(row >= 0, "Contact derivative row {} is not owned locally", row_gid);
+          // Several nodes or interfaces can contribute columns to the same row.
+          columns_per_row[row].insert(columns.begin(), columns.end());
+        };
+        // Cartesian constraints use displacement DOFs; normal constraints use
+        // one gap row or one/two tangential rows per node.
+        if (direction == CONTACT::ConstraintDirection::xyz)
+        {
+          for (int j = 0; j < node->num_dof(); ++j) add_row(node->dofs()[j]);
+        }
+        else if (matrix_type == DerivativeMatrix::gap)
+          add_row(interface->active_n_dofs()->gid(i));
+        else
+          for (int j = 0; j < interface->n_dim() - 1; ++j)
+            add_row(tangent_dof_map->gid((interface->n_dim() - 1) * i + j));
+      }
+    }
+
+    std::vector<int> capacities;
+    capacities.reserve(columns_per_row.size());
+    // Retain three slots for rows without derivatives, as in the dynamic case.
+    for (const auto& columns : columns_per_row)
+      capacities.push_back(std::max(3, static_cast<int>(columns.size())));
+    return std::make_shared<SparseMatrix>(
+        row_map, capacities, SparseMatrix::StorageProfile::static_profile);
+  }
+}  // namespace
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
@@ -66,77 +176,38 @@ void CONTACT::LagrangeStrategy::initialize()
   linmmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(
       *gtdofrowmap_, 100, true, false, Core::LinAlg::SparseMatrix::FE_MATRIX);
 
-  if (constr_direction_ == CONTACT::ConstraintDirection::xyz)
+  const bool cartesian = constr_direction_ == CONTACT::ConstraintDirection::xyz;
+  const Core::LinAlg::Map& gap_row_map = cartesian ? *gactivedofs_ : *gactiven_;
+  const Core::LinAlg::Map& tangent_row_map = cartesian ? *gactivedofs_ : *gactivet_;
+
+  if (!friction_) tmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(tangent_row_map, 3);
+  smatrix_ =
+      allocate_derivative_matrix(interface_, gap_row_map, constr_direction_, DerivativeMatrix::gap);
+
+  // inactive rhs for the saddle point problem
+  std::shared_ptr<Core::LinAlg::Map> gidofs = Core::LinAlg::split_map(*gsdofrowmap_, *gactivedofs_);
+  inactiverhs_ = std::make_shared<Core::LinAlg::Vector<double>>(*gidofs, true);
+
+  if (!friction_)
   {
-    // (re)setup global tangent matrix
-    if (!friction_) tmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gactivedofs_, 3);
-
-    // (re)setup global matrix containing gap derivatives
-    smatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gactivedofs_, 3);
-
-    // inactive rhs for the saddle point problem
-    std::shared_ptr<Core::LinAlg::Map> gidofs =
-        Core::LinAlg::split_map(*gsdofrowmap_, *gactivedofs_);
-    inactiverhs_ = std::make_shared<Core::LinAlg::Vector<double>>(*gidofs, true);
-
-    // further terms depend on friction case
-    // (re)setup global matrix containing "no-friction"-derivatives
-    if (!friction_)
-    {
-      // tangential rhs
-      tangrhs_ = std::make_shared<Core::LinAlg::Vector<double>>(*gactivedofs_, true);
-      tderivmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gactivedofs_, 3);
-    }
-    // (re)setup of global friction
-    else
-    {
-      // here the calculation of gstickt is necessary
-      std::shared_ptr<Core::LinAlg::Map> gstickdofs =
-          Core::LinAlg::split_map(*gactivedofs_, *gslipdofs_);
-      linstickLM_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gstickdofs, 3);
-      linstickDIS_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gstickdofs, 3);
-      linstickRHS_ = std::make_shared<Core::LinAlg::Vector<double>>(*gstickdofs, true);
-
-      linslipLM_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gslipdofs_, 3);
-      linslipDIS_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gslipdofs_, 3);
-      linslipRHS_ = std::make_shared<Core::LinAlg::Vector<double>>(*gslipdofs_, true);
-    }
+    tangrhs_ = std::make_shared<Core::LinAlg::Vector<double>>(tangent_row_map, true);
+    tderivmatrix_ = allocate_derivative_matrix(
+        interface_, tangent_row_map, constr_direction_, DerivativeMatrix::frictionless_tangent);
   }
-
   else
   {
-    // (re)setup global tangent matrix
-    if (!friction_) tmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gactivet_, 3);
+    const Core::LinAlg::Map& slip_row_map = cartesian ? *gslipdofs_ : *gslipt_;
+    std::shared_ptr<Core::LinAlg::Map> stick_row_map =
+        Core::LinAlg::split_map(tangent_row_map, slip_row_map);
+    linstickLM_ = std::make_shared<Core::LinAlg::SparseMatrix>(*stick_row_map, 3);
+    linstickDIS_ = allocate_derivative_matrix(
+        interface_, *stick_row_map, constr_direction_, DerivativeMatrix::stick);
+    linstickRHS_ = std::make_shared<Core::LinAlg::Vector<double>>(*stick_row_map, true);
 
-    // (re)setup global matrix containing gap derivatives
-    smatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gactiven_, 3);
-
-    // inactive rhs for the saddle point problem
-    std::shared_ptr<Core::LinAlg::Map> gidofs =
-        Core::LinAlg::split_map(*gsdofrowmap_, *gactivedofs_);
-    inactiverhs_ = std::make_shared<Core::LinAlg::Vector<double>>(*gidofs, true);
-
-    // further terms depend on friction case
-    // (re)setup global matrix containing "no-friction"-derivatives
-    if (!friction_)
-    {
-      // tangential rhs
-      tangrhs_ = std::make_shared<Core::LinAlg::Vector<double>>(*gactivet_, true);
-      tderivmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gactivet_, 3);
-    }
-    // (re)setup of global friction
-    else
-    {
-      // here the calculation of gstickt is necessary
-      std::shared_ptr<Core::LinAlg::Map> gstickt = Core::LinAlg::split_map(*gactivet_, *gslipt_);
-      linstickLM_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gstickt, 3);
-      linstickDIS_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gstickt, 3);
-      linstickRHS_ = std::make_shared<Core::LinAlg::Vector<double>>(*gstickt, true);
-
-      linslipLM_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gslipt_, 3);
-      linslipDIS_ = std::make_shared<Core::LinAlg::SparseMatrix>(*gslipt_, 3);
-      linslipRHS_ = std::make_shared<Core::LinAlg::Vector<double>>(*gslipt_, true);
-    }
+    linslipLM_ = std::make_shared<Core::LinAlg::SparseMatrix>(slip_row_map, 3);
+    linslipDIS_ = allocate_derivative_matrix(
+        interface_, slip_row_map, constr_direction_, DerivativeMatrix::slip);
+    linslipRHS_ = std::make_shared<Core::LinAlg::Vector<double>>(slip_row_map, true);
   }
 }
 
