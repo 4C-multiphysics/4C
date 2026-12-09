@@ -57,7 +57,7 @@ namespace ReducedLung::PipeFlow1D
   using OutletConditionMap = std::unordered_map<int, OutletCondition>;
 
   /**
-   * State at a boundary node of the network that is needed to close it with a boundary condition
+   * State at a boundary node of the network that is needed to apply its boundary condition
    * or an outlet model.
    */
   struct BoundaryConditionData
@@ -77,6 +77,18 @@ namespace ReducedLung::PipeFlow1D
   };
 
   using BoundaryNodes = decltype(ReducedLung::LungMesh::bc_nodes);
+
+  /**
+   * Converged state at an outlet with an outlet model, needed to update the history of the model
+   * once the time step is accepted.
+   */
+  struct OutletTrialState
+  {
+    double flow_Q;
+    double area_A;
+    double beta;
+    double characteristic_W_outgoing;
+  };
 
   /**
    * Assign the flow and pressure conditions of the input to the mesh nodes with the matching
@@ -101,7 +113,7 @@ namespace ReducedLung::PipeFlow1D
       std::unordered_map<int, std::size_t>& outlet_model_index_by_global_nid);
 
   /**
-   * Closes a boundary node with a prescribed pressure or flow. Used for inlets and for outlets
+   * Applies a boundary node with a prescribed pressure or flow. Used for inlets and for outlets
    * without an outlet model. Returns the boundary state (A, u).
    */
   std::pair<double, double> apply_node_condition(
@@ -122,12 +134,14 @@ namespace ReducedLung::PipeFlow1D
       double& A_condition, double& u_condition);
 
   /**
-   * Closes an outlet node with its outlet condition. Every alternative of OutletCondition needs
+   * Applies an outlet node with its outlet condition. Every alternative of OutletCondition needs
    * its own overload, so a new alternative does not compile until it is handled here. Returns
-   * the boundary state (A, u).
+   * the boundary state (A, u). The history of the outlet models is not updated here, the data for
+   * the update is stored in @p trial_outlet_states instead.
    */
   std::pair<double, double> apply_outlet_condition(const OutletCondition& outlet_condition,
-      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets);
+      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets,
+      std::vector<OutletTrialState>& trial_outlet_states);
 }  // namespace ReducedLung::PipeFlow1D
 
 FOUR_C_NAMESPACE_CLOSE

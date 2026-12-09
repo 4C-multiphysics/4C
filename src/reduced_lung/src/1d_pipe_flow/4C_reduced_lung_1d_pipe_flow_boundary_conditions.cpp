@@ -195,7 +195,8 @@ namespace ReducedLung::PipeFlow1D
   }
 
   std::pair<double, double> apply_outlet_condition(const OutletCondition& outlet_condition,
-      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets)
+      const BoundaryConditionData& data, std::vector<OutletModels::Outlet>& all_outlets,
+      std::vector<OutletTrialState>& trial_outlet_states)
   {
     const double characteristic_W_outgoing = data.characteristic_W_outgoing;
 
@@ -233,8 +234,10 @@ namespace ReducedLung::PipeFlow1D
                                          4 * std::pow(A_condition, 0.25) *
                                              std::sqrt(0.5 * data.beta_element / data.density_rho);
               const double Q_condition = A_condition * u_condition;
-              outlet.update_outlet_data(Q_condition, data.dt, A_condition, data.beta_element,
-                  data.density_rho, characteristic_W_outgoing);
+              trial_outlet_states[outlet_model_index.index] = {.flow_Q = Q_condition,
+                  .area_A = A_condition,
+                  .beta = data.beta_element,
+                  .characteristic_W_outgoing = characteristic_W_outgoing};
               return {A_condition, u_condition};
             },
         },

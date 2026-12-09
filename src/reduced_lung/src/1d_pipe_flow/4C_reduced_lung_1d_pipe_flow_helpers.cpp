@@ -24,8 +24,7 @@ namespace ReducedLung::PipeFlow1D
       const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
       Core::LinAlg::Vector<double>& solution, Core::LinAlg::Vector<double>& reference_area,
       Core::LinAlg::Vector<double>& thickness, Core::LinAlg::Vector<double>& Young,
-      Core::LinAlg::Vector<double>& beta, Core::LinAlg::Vector<double>& radius,
-      const Core::FE::Discretization& discretization)
+      Core::LinAlg::Vector<double>& beta, const Core::FE::Discretization& discretization)
   {
     const auto& pipe = parameters.vessels;
     const double poisson_ratio_nu = pipe.wall_poisson_ratio;
@@ -48,7 +47,6 @@ namespace ReducedLung::PipeFlow1D
 
       Young.replace_global_value(node_gid, Young_value);
       reference_area.replace_global_value(node_gid, A0_value);
-      radius.replace_global_value(node_gid, r0_value);
       thickness.replace_global_value(node_gid, th_value);
       beta.replace_global_value(node_gid, beta_value);
 

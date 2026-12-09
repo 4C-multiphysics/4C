@@ -27,7 +27,7 @@ namespace ReducedLung::PipeFlow1D
    * the passed vectors.
    * The following vectors are filled with properties for each node, using the elementwise input
    * fields through @param adjacent_pipe_element_of_node:
-   * @param reference_area @param thickness @param Young @param beta @param radius
+   * @param reference_area @param thickness @param Young @param beta
    * e.g. X = [X_0 X_1 ...]^T The solution
    * vector is set to the initial state with the two DOF/ node:
    *    @param solution = [A_0 u_0 A_1 u_1 ...]^T
@@ -38,8 +38,7 @@ namespace ReducedLung::PipeFlow1D
       const std::unordered_map<int, int>& adjacent_pipe_element_of_node,
       Core::LinAlg::Vector<double>& solution, Core::LinAlg::Vector<double>& reference_area,
       Core::LinAlg::Vector<double>& thickness, Core::LinAlg::Vector<double>& Young,
-      Core::LinAlg::Vector<double>& beta, Core::LinAlg::Vector<double>& radius,
-      const Core::FE::Discretization& discretization);
+      Core::LinAlg::Vector<double>& beta, const Core::FE::Discretization& discretization);
 
   /**
    * Computes and returns element length.
