@@ -22,6 +22,7 @@
 #include "4C_beaminteraction_contact_beam_to_solid_surface_pair.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_surface_pair_mortar.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_surface_params.hpp"
+#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_continuous_augmented.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_full.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_mortar.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_plane.hpp"
@@ -490,6 +491,18 @@ BeamInteraction::BeamToSolidConditionVolumeMeshtying::create_contact_pair_intern
   else if (contact_discretization ==
            BeamToSolid::BeamToSolidContactDiscretization::mortar_cross_section)
   {
+    if (beam_to_volume_params->get_lagrange_formulation() ==
+        BeamToSolid::BeamToSolidLagrangeFormulation::continuous_augmented)
+    {
+      if (beam_to_volume_params->get_mortar_shape_function_type() !=
+          BeamToSolid::BeamToSolidMortarShapefunctions::line2)
+        FOUR_C_THROW("Continuous cross-section augmentation requires a line2 multiplier.");
+
+      return create_beam_to_solid_volume_pair_augmented_cross_section(shape_solid,
+          beam_to_volume_params->get_mortar_shape_function_type(),
+          beam_to_volume_params->get_number_of_fourier_modes());
+    }
+
     return create_beam_to_solid_volume_pair_mortar_cross_section(shape_solid,
         beam_to_volume_params->get_mortar_shape_function_type(),
         beam_to_volume_params->get_number_of_fourier_modes());

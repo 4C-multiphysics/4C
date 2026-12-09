@@ -36,8 +36,9 @@ void BeamInteraction::SubmodelEvaluator::BeamContactAssemblyManagerInDirect::eva
   {
     mortar_manager_->evaluate_coupling_terms_lagrange(data_state, fe_sysmat, fe_sysvec);
 
-    if (mortar_manager_->get_lagrange_formulation() ==
-        BeamToSolid::BeamToSolidLagrangeFormulation::augmented)
+    const auto formulation = mortar_manager_->get_lagrange_formulation();
+    if (formulation == BeamToSolid::BeamToSolidLagrangeFormulation::augmented ||
+        formulation == BeamToSolid::BeamToSolidLagrangeFormulation::continuous_augmented)
     {
       const auto* dof_row_map = discret->dof_row_map();
       const auto* solid_map = &mortar_manager_->get_solid_dof_row_map();
@@ -57,8 +58,18 @@ void BeamInteraction::SubmodelEvaluator::BeamContactAssemblyManagerInDirect::eva
       }
 
       // Evaluate the penalty coupling contributions.
-      mortar_manager_->evaluate_force_stiff_penalty_regularization(
-          data_state, sysmat_penalty, sysvec_penalty);
+      if (formulation == BeamToSolid::BeamToSolidLagrangeFormulation::continuous_augmented)
+      {
+        // The mortar pass has already evaluated the projections and the multiplier terms.
+        const auto displacement = data_state->get_dis_col_np();
+        for (const auto& pair : mortar_manager_->get_contact_pairs())
+          pair->evaluate_and_assemble(discret, sysvec_penalty, sysmat_penalty, displacement);
+      }
+      else
+      {
+        mortar_manager_->evaluate_force_stiff_penalty_regularization(
+            data_state, sysmat_penalty, sysvec_penalty);
+      }
       if (sysmat_penalty != nullptr) sysmat_penalty->complete();
       if (sysvec_penalty != nullptr) sysvec_penalty->complete();
 
