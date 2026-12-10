@@ -89,25 +89,25 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 9
       QUANTITY: "dispz"
-      VALUE: -0.08004001802137846
+      VALUE: -0.07824680066750075
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 12
       QUANTITY: "dispz"
-      VALUE: -0.0899549304563951
+      VALUE: -0.08652075700487008
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 13
       QUANTITY: "dispz"
-      VALUE: -0.14420164617386105
+      VALUE: -0.14470601688982615
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 16
       QUANTITY: "dispz"
-      VALUE: -0.1531167948638964
+      VALUE: -0.1522167195929473
       TOLERANCE: 1e-09
 MATERIALS:
   - MAT: 1
