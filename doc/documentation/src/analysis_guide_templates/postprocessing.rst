@@ -28,6 +28,20 @@ For the different discretizations (Fluids, Solids, Beams), specific subsections 
 - :ref:`IO/RUNTIME VTK OUTPUT/BEAMS <SECio_runtimevtkoutput_beams>`.
 - :ref:`IO/RUNTIME VTK OUTPUT/FLUID <SECio_runtimevtkoutput_fluid>`.
 
+For solid elements, ``STRESS_STRAIN`` writes the stress and strain at the nodes and one value per element.
+The element value is the plain average of the Gauss point values.
+With ``STRESS_STRAIN_GP_VOLUME_WEIGHTED``, the output additionally contains the element stress and strain
+averaged with the volumes :math:`V_g` of the Gauss points (field names with the suffix ``_gp_volume_weighted``),
+
+.. math::
+
+   \bar{\sigma}_e = \frac{\sum_g \sigma_g V_g}{\sum_g V_g},
+
+and the element volume :math:`V_e = \sum_g V_g` in the reference and in the current configuration
+(``element_volume_reference`` and ``element_volume_current``).
+Quantities of the current configuration (Cauchy stress, Euler-Almansi strain) are averaged with the Gauss point
+volumes of the current configuration, all others with those of the reference configuration.
+
 
 .. _conversiontoreadableformats:
 

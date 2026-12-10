@@ -81,6 +81,16 @@ namespace Inpar
                             "strain has to be selected in the --IO input section",
                         .default_value = false}),
 
+                // whether to additionally write volume-weighted element stress / strain data
+                parameter<bool>("STRESS_STRAIN_GP_VOLUME_WEIGHTED",
+                    {.description =
+                            "Additionally write the element stress and / or strain as the average "
+                            "of the Gauss point values weighted with the volume of each Gauss "
+                            "point, together with the element volume in the reference and in the "
+                            "current configuration. Requires STRESS_STRAIN and is only supported "
+                            "for SOLID elements.",
+                        .default_value = false}),
+
                 // mode to write gauss point data
                 parameter<Solid::GaussPointDataOutputType>("GAUSS_POINT_DATA_OUTPUT_TYPE",
                     {.description = "Where to write gauss point data. (none, projected to nodes, "

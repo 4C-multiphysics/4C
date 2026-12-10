@@ -177,6 +177,7 @@ Solid::ModelEvaluator::Data::Data()
       straindata_postprocessed_nodal_ptr_(nullptr),
       straindata_postprocessed_element_ptr_(nullptr),
       plastic_straindata_ptr_(nullptr),
+      gauss_point_volume_data_ptr_(nullptr),
       gauss_point_data_manager_ptr_(nullptr),
       sdyn_ptr_(nullptr),
       io_ptr_(nullptr),
@@ -524,6 +525,14 @@ std::shared_ptr<std::vector<char>>& Solid::ModelEvaluator::Data::plastic_strain_
 {
   check_init_setup();
   return plastic_straindata_ptr_;
+}
+
+/*----------------------------------------------------------------------------*
+ *----------------------------------------------------------------------------*/
+std::shared_ptr<std::vector<char>> Solid::ModelEvaluator::Data::gauss_point_volume_data_ptr()
+{
+  check_init_setup();
+  return gauss_point_volume_data_ptr_;
 }
 
 /*----------------------------------------------------------------------------*
