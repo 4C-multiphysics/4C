@@ -1060,10 +1060,6 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     return dynamic_cast<const Discret::Elements::Beam3Base*>(&ele) == nullptr;
   };
 
-  // Volumes of the Gauss points of each element in the reference (column 0) and in the current
-  // (column 1) configuration. They are only available if the volume-weighted output is on.
-  constexpr int reference_configuration = 0;
-  constexpr int current_configuration = 1;
   const bool output_gp_volume_weighted = eval_data().get_gauss_point_volume_data() != nullptr;
   std::map<int, Core::LinAlg::SerialDenseMatrix> gp_volume_data{};
   if (output_gp_volume_weighted)
@@ -1077,7 +1073,8 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     }
   }
 
-  auto get_gauss_point_volumes = [&](const Core::Elements::Element& ele, const int configuration)
+  auto get_gauss_point_volumes =
+      [&](const Core::Elements::Element& ele, const bool is_current_configuration)
   {
     const auto volumes = gp_volume_data.find(ele.id());
     FOUR_C_ASSERT_ALWAYS(volumes != gp_volume_data.end(),
@@ -1085,9 +1082,11 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
         "STRESS_STRAIN_GP_VOLUME_WEIGHTED is only supported for SOLID elements.",
         ele.id() + 1);
 
+    // Column 0 holds the volumes in the reference, column 1 in the current configuration.
+    const int column = is_current_configuration ? 1 : 0;
     Core::LinAlg::SerialDenseVector gp_volumes(volumes->second.num_rows());
     for (int gp = 0; gp < volumes->second.num_rows(); ++gp)
-      gp_volumes(gp) = volumes->second(gp, configuration);
+      gp_volumes(gp) = volumes->second(gp, column);
     return gp_volumes;
   };
 
@@ -1125,7 +1124,7 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
   auto postprocess_gauss_point_data_to_element_average =
       [&](const std::map<int, std::shared_ptr<Core::LinAlg::SerialDenseMatrix>>& map_data,
           Core::LinAlg::MultiVector<double>& assembled_data,
-          const std::optional<int> configuration = std::nullopt)
+          const std::optional<bool> is_current_configuration = std::nullopt)
   {
     discret_ptr()->evaluate(
         [&](Core::Elements::Element& ele)
@@ -1134,10 +1133,10 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
           const int lid = assembled_data.get_map().lid(ele.id());
           if (!do_postprocessing_on_element(ele) or lid == -1) return;
 
-          if (configuration)  // Volume-weighted average
+          if (is_current_configuration.has_value())  // Volume-weighted average
           {
             Core::FE::assemble_averaged_element_values(assembled_data, *map_data.at(ele.id()), ele,
-                get_gauss_point_volumes(ele, *configuration));
+                get_gauss_point_volumes(ele, *is_current_configuration));
           }
           else  // Arithmetic average
           {
@@ -1172,13 +1171,12 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     {
       // The Cauchy stress refers to the current configuration, the 2nd Piola-Kirchhoff stress to
       // the reference configuration.
-      const int configuration = global_in_output().get_stress_output_type() == Solid::stress_cauchy
-                                    ? current_configuration
-                                    : reference_configuration;
+      const bool is_current_configuration =
+          global_in_output().get_stress_output_type() == Solid::stress_cauchy;
       stress_data_element_gp_volume_weighted_ = std::make_shared<Core::LinAlg::MultiVector<double>>(
           *discret().element_row_map(), 6, true);
       postprocess_gauss_point_data_to_element_average(
-          gp_stress_data, *stress_data_element_gp_volume_weighted_, configuration);
+          gp_stress_data, *stress_data_element_gp_volume_weighted_, is_current_configuration);
     }
   }
   if (global_in_output().get_strain_output_type() != Solid::strain_none)
@@ -1206,13 +1204,12 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     {
       // The Euler-Almansi strain refers to the current configuration, the Green-Lagrange and the
       // logarithmic strain to the reference configuration.
-      const int configuration = global_in_output().get_strain_output_type() == Solid::strain_ea
-                                    ? current_configuration
-                                    : reference_configuration;
+      const bool is_current_configuration =
+          global_in_output().get_strain_output_type() == Solid::strain_ea;
       strain_data_element_gp_volume_weighted_ = std::make_shared<Core::LinAlg::MultiVector<double>>(
           *discret().element_row_map(), 6, true);
       postprocess_gauss_point_data_to_element_average(
-          gp_strain_data, *strain_data_element_gp_volume_weighted_, configuration);
+          gp_strain_data, *strain_data_element_gp_volume_weighted_, is_current_configuration);
     }
   }
 
@@ -1234,9 +1231,9 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
         return std::accumulate(values.begin(), values.end(), 0.0);
       };
       element_volume_reference_->get_vector(0).get_values()[lid] =
-          sum(get_gauss_point_volumes(ele, reference_configuration));
+          sum(get_gauss_point_volumes(ele, false));
       element_volume_current_->get_vector(0).get_values()[lid] =
-          sum(get_gauss_point_volumes(ele, current_configuration));
+          sum(get_gauss_point_volumes(ele, true));
     }
   }
 }
