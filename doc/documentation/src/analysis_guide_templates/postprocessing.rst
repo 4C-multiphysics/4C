@@ -41,11 +41,6 @@ and the element volume :math:`V_e = \sum_g V_g` in the reference and in the curr
 (``element_volume_reference`` and ``element_volume_current``).
 Quantities of the current configuration (Cauchy stress, Euler-Almansi strain) are averaged with the Gauss point
 volumes of the current configuration, all others with those of the reference configuration.
-The volume average over a part of the body, for example a whole RVE, then follows as
-
-.. math::
-
-   \bar{\sigma} = \frac{\sum_e \bar{\sigma}_e V_e}{\sum_e V_e}.
 
 
 .. _conversiontoreadableformats:
