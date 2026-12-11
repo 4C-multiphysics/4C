@@ -16,7 +16,6 @@ The script must be run from the repository root, because all paths are relative 
 current working directory.
 """
 
-import functools
 import subprocess
 import os
 import sys
@@ -46,12 +45,8 @@ FLOATING_TAGS = {"develop", "latest", "main", "stable"}
 WORKFLOW_PATH = ".github/workflows"
 
 
-@functools.cache
 def compute_dependencies_hash(compute_hash_script: str) -> str:
     """Run a hash script and return the dependencies hash it prints.
-
-    The result is cached per script path, so each script is executed at most once per
-    process.
 
     Args:
         compute_hash_script: Path to the executable script, relative to the current
