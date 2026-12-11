@@ -29,6 +29,7 @@
 
 #include <Teuchos_TimeMonitor.hpp>
 
+#include <initializer_list>
 #include <set>
 
 FOUR_C_NAMESPACE_OPEN
@@ -140,6 +141,45 @@ namespace
     return std::make_shared<SparseMatrix>(
         row_map, capacities, SparseMatrix::StorageProfile::static_profile);
   }
+
+  // Sum input row widths as a safe upper bound, allowing one extra column for a diagonal.
+  // Shared columns may overreserve space but cannot exceed this bound.
+  std::vector<int> sum_matrix_capacities(const Core::LinAlg::Map& row_map, int minimum,
+      std::initializer_list<const Core::LinAlg::SparseMatrix*> terms)
+  {
+    std::vector<int> capacities(row_map.num_my_elements(), 1);
+    for (const auto* term : terms)
+    {
+      if (!term) continue;
+      for (int i = 0; i < term->row_map().num_my_elements(); ++i)
+      {
+        const int row = term->row_map().gid(i);
+        const int local_row = row_map.lid(row);
+        FOUR_C_ASSERT(local_row >= 0, "Contact matrix row {} is not owned locally", row);
+        capacities[local_row] += term->num_my_entries(i);
+      }
+    }
+    for (int& capacity : capacities) capacity = std::max(minimum, capacity);
+    return capacities;
+  }
+
+  // Preserve the old allocation for dynamic or FE matrices; size static CRS rows per input.
+  std::shared_ptr<Core::LinAlg::SparseMatrix> allocate_sum_matrix(const Core::LinAlg::Map& row_map,
+      int minimum, std::initializer_list<const Core::LinAlg::SparseMatrix*> terms,
+      bool explicit_dirichlet = true, bool save_graph = false,
+      Core::LinAlg::SparseMatrix::MatrixType type = Core::LinAlg::SparseMatrix::CRS_MATRIX)
+  {
+    using SparseMatrix = Core::LinAlg::SparseMatrix;
+    if (SparseMatrix::default_crs_storage_profile() ==
+            SparseMatrix::StorageProfile::dynamic_profile ||
+        type == SparseMatrix::FE_MATRIX)
+      return std::make_shared<SparseMatrix>(row_map, minimum, explicit_dirichlet, save_graph, type);
+
+    auto capacities = sum_matrix_capacities(row_map, minimum, terms);
+    return std::make_shared<SparseMatrix>(row_map, capacities,
+        SparseMatrix::StorageProfile::static_profile, explicit_dirichlet, save_graph, type);
+  }
+
 }  // namespace
 
 /*----------------------------------------------------------------------*
@@ -740,11 +780,11 @@ void CONTACT::LagrangeStrategy::evaluate_friction(
 
     //-------------------------------------------------------- SECOND LINE
     // kmn: add T(mhataam)*kan
-    std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
-        std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmnadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kan, false, false, false, true);
+    std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
+        allocate_sum_matrix(*gtdofrowmap_, 100, {kmn.get(), kmnadd.get()});
+    Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
     Core::LinAlg::matrix_add(*kmnadd, false, 1.0, *kmnmod, 1.0);
     kmnmod->complete(kmn->domain_map(), kmn->row_map());
 
@@ -2457,20 +2497,20 @@ void CONTACT::LagrangeStrategy::evaluate_contact(
 
     //---------------------------------------------------------- SECOND LINE
     // kmn: add T(mhataam)*kan
-    std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
-        std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmnadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kan, false, false, false, true);
+    std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
+        allocate_sum_matrix(*gtdofrowmap_, 100, {kmn.get(), kmnadd.get()});
+    Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
     Core::LinAlg::matrix_add(*kmnadd, false, 1.0, *kmnmod, 1.0);
     kmnmod->complete(kmn->domain_map(), kmn->row_map());
 
     // kmm: add T(mhataam)*kam
-    std::shared_ptr<Core::LinAlg::SparseMatrix> kmmmod =
-        std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kmm, false, 1.0, *kmmmod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmmadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kam, false, false, false, true);
+    std::shared_ptr<Core::LinAlg::SparseMatrix> kmmmod =
+        allocate_sum_matrix(*gtdofrowmap_, 100, {kmm.get(), kmmadd.get()});
+    Core::LinAlg::matrix_add(*kmm, false, 1.0, *kmmmod, 1.0);
     Core::LinAlg::matrix_add(*kmmadd, false, 1.0, *kmmmod, 1.0);
     kmmmod->complete(kmm->domain_map(), kmm->row_map());
 
@@ -2478,10 +2518,10 @@ void CONTACT::LagrangeStrategy::evaluate_contact(
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmimod;
     if (iset)
     {
-      kmimod = std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-      Core::LinAlg::matrix_add(*kmi, false, 1.0, *kmimod, 1.0);
       std::shared_ptr<Core::LinAlg::SparseMatrix> kmiadd =
           Core::LinAlg::matrix_multiply(*mhataam, true, *kai, false, false, false, true);
+      kmimod = allocate_sum_matrix(*gtdofrowmap_, 100, {kmi.get(), kmiadd.get()});
+      Core::LinAlg::matrix_add(*kmi, false, 1.0, *kmimod, 1.0);
       Core::LinAlg::matrix_add(*kmiadd, false, 1.0, *kmimod, 1.0);
       kmimod->complete(kmi->domain_map(), kmi->row_map());
     }
@@ -2490,10 +2530,10 @@ void CONTACT::LagrangeStrategy::evaluate_contact(
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmamod;
     if (aset)
     {
-      kmamod = std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-      Core::LinAlg::matrix_add(*kma, false, 1.0, *kmamod, 1.0);
       std::shared_ptr<Core::LinAlg::SparseMatrix> kmaadd =
           Core::LinAlg::matrix_multiply(*mhataam, true, *kaa, false, false, false, true);
+      kmamod = allocate_sum_matrix(*gtdofrowmap_, 100, {kma.get(), kmaadd.get()});
+      Core::LinAlg::matrix_add(*kma, false, 1.0, *kmamod, 1.0);
       Core::LinAlg::matrix_add(*kmaadd, false, 1.0, *kmamod, 1.0);
       kmamod->complete(kma->domain_map(), kma->row_map());
     }
@@ -2728,9 +2768,15 @@ void CONTACT::LagrangeStrategy::evaluate_contact(
     /* (10) Global setup of kteffnew (including contact)                  */
     /**********************************************************************/
 
-    std::shared_ptr<Core::LinAlg::SparseMatrix> kteffnew =
-        std::make_shared<Core::LinAlg::SparseMatrix>(
-            *problem_dofs(), 81, true, false, kteffmatrix->get_matrixtype());
+    std::shared_ptr<Core::LinAlg::SparseMatrix> kteffnew = allocate_sum_matrix(*problem_dofs(), 81,
+        {knn.get(), knm.get(), source_set ? kns.get() : nullptr, kmnmod.get(), kmmmod.get(),
+            iset ? kmimod.get() : nullptr, aset ? kmamod.get() : nullptr,
+            iset ? kinmod.get() : nullptr, iset ? kimmod.get() : nullptr,
+            iset ? kiimod.get() : nullptr, iset && aset ? kiamod.get() : nullptr,
+            aset ? smatrix_.get() : nullptr, aset ? kanmod.get() : nullptr,
+            aset ? kammod.get() : nullptr, aset && iset ? kaimod.get() : nullptr,
+            aset ? kaamod.get() : nullptr, aset ? tderivmatrix_.get() : nullptr},
+        true, false, kteffmatrix->get_matrixtype());
     std::shared_ptr<Core::LinAlg::Vector<double>> feffnew =
         std::make_shared<Core::LinAlg::Vector<double>>(*problem_dofs());
 
@@ -4144,8 +4190,10 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> CONTACT::LagrangeStrategy::get_matri
   {
     case CONTACT::MatBlockType::displ_displ:
     {
-      mat_ptr = std::make_shared<Core::LinAlg::SparseMatrix>(
-          source_target_dof_row_map(true), 100, false, true);
+      mat_ptr = allocate_sum_matrix(source_target_dof_row_map(true), 100,
+          {lindmatrix_.get(), linmmatrix_.get(),
+              nonSmoothContact_ ? nonsmooth_Penalty_stiff_.get() : nullptr},
+          false, true);
 
       // build matrix kdd
       Core::LinAlg::matrix_add(*lindmatrix_, false, 1.0, *mat_ptr, 1.0);
@@ -4161,7 +4209,7 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> CONTACT::LagrangeStrategy::get_matri
             *mat_ptr, *source_target_dof_row_map_ptr(false), *source_target_dof_row_map_ptr(false));
 
       std::shared_ptr<Core::LinAlg::SparseMatrix> full_mat_ptr =
-          std::make_shared<Core::LinAlg::SparseMatrix>(*problem_dofs(), 100, false, true);
+          allocate_sum_matrix(*problem_dofs(), 100, {mat_ptr.get()}, false, true);
       Core::LinAlg::matrix_add(*mat_ptr, false, 1., *full_mat_ptr, 1.);
       full_mat_ptr->complete();
       if (is_dual_quad_source_trafo() && lagmultquad == Mortar::lagmult_lin)
@@ -4195,27 +4243,31 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> CONTACT::LagrangeStrategy::get_matri
     case CONTACT::MatBlockType::lm_displ:
     {
       // build constraint matrix kzd
-      Core::LinAlg::SparseMatrix kzd_ptr(source_dof_row_map(true), 100, false, true);
+      auto kzd_ptr = allocate_sum_matrix(source_dof_row_map(true), 100,
+          {smatrix_.get(), is_friction() ? nullptr : tderivmatrix_.get(),
+              is_friction() ? linslipDIS_.get() : nullptr,
+              is_friction() ? linstickDIS_.get() : nullptr},
+          false, true, Core::LinAlg::SparseMatrix::CRS_MATRIX);
 
       // build constraint matrix kzd
       if (gactiven_->num_global_elements())
       {
-        Core::LinAlg::matrix_add(*smatrix_, false, 1.0, kzd_ptr, 1.0);
+        Core::LinAlg::matrix_add(*smatrix_, false, 1.0, *kzd_ptr, 1.0);
 
         // frictionless contact
-        if (!is_friction()) Core::LinAlg::matrix_add(*tderivmatrix_, false, 1.0, kzd_ptr, 1.0);
+        if (!is_friction()) Core::LinAlg::matrix_add(*tderivmatrix_, false, 1.0, *kzd_ptr, 1.0);
 
         // frictional contact
         else
         {
-          Core::LinAlg::matrix_add(*linslipDIS_, false, 1.0, kzd_ptr, 1.0);
-          Core::LinAlg::matrix_add(*linstickDIS_, false, 1.0, kzd_ptr, 1.0);
+          Core::LinAlg::matrix_add(*linslipDIS_, false, 1.0, *kzd_ptr, 1.0);
+          Core::LinAlg::matrix_add(*linstickDIS_, false, 1.0, *kzd_ptr, 1.0);
         }
       }
-      kzd_ptr.complete(*gdisprowmap_, *gsdofrowmap_);
+      kzd_ptr->complete(*gdisprowmap_, *gsdofrowmap_);
 
       // transform constraint matrix kzd to lmdofmap (MatrixRowTransform)
-      mat_ptr = Core::LinAlg::matrix_row_transform_gids(kzd_ptr, *lm_dof_row_map_ptr(true));
+      mat_ptr = Core::LinAlg::matrix_row_transform_gids(*kzd_ptr, *lm_dof_row_map_ptr(true));
 
       // transform parallel row/column distribution of matrix kzd
       // (only necessary in the parallel redistribution case)
@@ -5396,20 +5448,20 @@ void CONTACT::LagrangeStrategy::condense_friction(
 
   //-------------------------------------------------------- SECOND LINE
   // kmn: add T(mhataam)*kan
-  std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-  Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmnadd =
       Core::LinAlg::matrix_multiply(*mhataam, true, *kan, false, false, false, true);
+  std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
+      allocate_sum_matrix(*gtdofrowmap_, 100, {kmn.get(), kmnadd.get()});
+  Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
   Core::LinAlg::matrix_add(*kmnadd, false, 1.0, *kmnmod, 1.0);
   kmnmod->complete(kmn->domain_map(), kmn->row_map());
 
   // kmm: add T(mhataam)*kam
-  std::shared_ptr<Core::LinAlg::SparseMatrix> kmmmod =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-  Core::LinAlg::matrix_add(*kmm, false, 1.0, *kmmmod, 1.0);
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmmadd =
       Core::LinAlg::matrix_multiply(*mhataam, true, *kam, false, false, false, true);
+  std::shared_ptr<Core::LinAlg::SparseMatrix> kmmmod =
+      allocate_sum_matrix(*gtdofrowmap_, 100, {kmm.get(), kmmadd.get()});
+  Core::LinAlg::matrix_add(*kmm, false, 1.0, *kmmmod, 1.0);
   Core::LinAlg::matrix_add(*kmmadd, false, 1.0, *kmmmod, 1.0);
   kmmmod->complete(kmm->domain_map(), kmm->row_map());
 
@@ -5417,10 +5469,10 @@ void CONTACT::LagrangeStrategy::condense_friction(
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmimod;
   if (iset)
   {
-    kmimod = std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kmi, false, 1.0, *kmimod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmiadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kai, false, false, false, true);
+    kmimod = allocate_sum_matrix(*gtdofrowmap_, 100, {kmi.get(), kmiadd.get()});
+    Core::LinAlg::matrix_add(*kmi, false, 1.0, *kmimod, 1.0);
     Core::LinAlg::matrix_add(*kmiadd, false, 1.0, *kmimod, 1.0);
     kmimod->complete(kmi->domain_map(), kmi->row_map());
   }
@@ -5429,10 +5481,10 @@ void CONTACT::LagrangeStrategy::condense_friction(
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmamod;
   if (aset)
   {
-    kmamod = std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kma, false, 1.0, *kmamod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmaadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kaa, false, false, false, true);
+    kmamod = allocate_sum_matrix(*gtdofrowmap_, 100, {kma.get(), kmaadd.get()});
+    Core::LinAlg::matrix_add(*kma, false, 1.0, *kmamod, 1.0);
     Core::LinAlg::matrix_add(*kmaadd, false, 1.0, *kmamod, 1.0);
     kmamod->complete(kma->domain_map(), kma->row_map());
   }
@@ -5728,65 +5780,76 @@ void CONTACT::LagrangeStrategy::condense_friction(
   /* (10) Global setup of kteffnew (including contact)                */
   /********************************************************************/
 
-  Core::LinAlg::SparseMatrix kteffnew(
-      *problem_dofs(), 81, true, false, kteffmatrix->get_matrixtype());
+  auto kteffnew = allocate_sum_matrix(*problem_dofs(), 81,
+      {knn.get(), knm.get(), source_set ? kns.get() : nullptr, kmnmod.get(), kmmmod.get(),
+          iset ? kmimod.get() : nullptr, aset ? kmamod.get() : nullptr,
+          iset ? kinmod.get() : nullptr, iset ? kimmod.get() : nullptr,
+          iset ? kiimod.get() : nullptr, iset && aset ? kiamod.get() : nullptr,
+          aset ? smatrix_.get() : nullptr, stickset ? kstnmod.get() : nullptr,
+          stickset ? kstmmod.get() : nullptr, stickset && iset ? kstimod.get() : nullptr,
+          stickset && slipset ? kstslmod.get() : nullptr, stickset ? kststmod.get() : nullptr,
+          stickset ? linstickDIS_.get() : nullptr, slipset ? kslnmod.get() : nullptr,
+          slipset ? kslmmod.get() : nullptr, slipset && iset ? kslimod.get() : nullptr,
+          slipset ? kslslmod.get() : nullptr, slipset && stickset ? kslstmod.get() : nullptr,
+          slipset ? linslipDIS_.get() : nullptr},
+      true, false, kteffmatrix->get_matrixtype());
   std::shared_ptr<Core::LinAlg::Vector<double>> feffnew =
       std::make_shared<Core::LinAlg::Vector<double>>(*problem_dofs());
 
   //--------------------------------------------------------- FIRST LINE
   // add n submatrices to kteffnew
-  Core::LinAlg::matrix_add(*knn, false, 1.0, kteffnew, 1.0);
-  Core::LinAlg::matrix_add(*knm, false, 1.0, kteffnew, 1.0);
-  if (source_set) Core::LinAlg::matrix_add(*kns, false, 1.0, kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*knn, false, 1.0, *kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*knm, false, 1.0, *kteffnew, 1.0);
+  if (source_set) Core::LinAlg::matrix_add(*kns, false, 1.0, *kteffnew, 1.0);
 
   //-------------------------------------------------------- SECOND LINE
   // add m submatrices to kteffnew
-  Core::LinAlg::matrix_add(*kmnmod, false, 1.0, kteffnew, 1.0);
-  Core::LinAlg::matrix_add(*kmmmod, false, 1.0, kteffnew, 1.0);
-  if (iset) Core::LinAlg::matrix_add(*kmimod, false, 1.0, kteffnew, 1.0);
-  if (aset) Core::LinAlg::matrix_add(*kmamod, false, 1.0, kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*kmnmod, false, 1.0, *kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*kmmmod, false, 1.0, *kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kmimod, false, 1.0, *kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*kmamod, false, 1.0, *kteffnew, 1.0);
 
   //--------------------------------------------------------- THIRD LINE
   // add i submatrices to kteffnew
-  if (iset) Core::LinAlg::matrix_add(*kinmod, false, 1.0, kteffnew, 1.0);
-  if (iset) Core::LinAlg::matrix_add(*kimmod, false, 1.0, kteffnew, 1.0);
-  if (iset) Core::LinAlg::matrix_add(*kiimod, false, 1.0, kteffnew, 1.0);
-  if (iset && aset) Core::LinAlg::matrix_add(*kiamod, false, 1.0, kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kinmod, false, 1.0, *kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kimmod, false, 1.0, *kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kiimod, false, 1.0, *kteffnew, 1.0);
+  if (iset && aset) Core::LinAlg::matrix_add(*kiamod, false, 1.0, *kteffnew, 1.0);
 
   //-------------------------------------------------------- FOURTH LINE
 
   // add a submatrices to kteffnew
-  if (aset) Core::LinAlg::matrix_add(*smatrix_, false, 1.0, kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*smatrix_, false, 1.0, *kteffnew, 1.0);
 
   //--------------------------------------------------------- FIFTH LINE
   // add st submatrices to kteffnew
-  if (stickset) Core::LinAlg::matrix_add(*kstnmod, false, 1.0, kteffnew, 1.0);
-  if (stickset) Core::LinAlg::matrix_add(*kstmmod, false, 1.0, kteffnew, 1.0);
-  if (stickset && iset) Core::LinAlg::matrix_add(*kstimod, false, 1.0, kteffnew, 1.0);
-  if (stickset && slipset) Core::LinAlg::matrix_add(*kstslmod, false, 1.0, kteffnew, 1.0);
-  if (stickset) Core::LinAlg::matrix_add(*kststmod, false, 1.0, kteffnew, 1.0);
+  if (stickset) Core::LinAlg::matrix_add(*kstnmod, false, 1.0, *kteffnew, 1.0);
+  if (stickset) Core::LinAlg::matrix_add(*kstmmod, false, 1.0, *kteffnew, 1.0);
+  if (stickset && iset) Core::LinAlg::matrix_add(*kstimod, false, 1.0, *kteffnew, 1.0);
+  if (stickset && slipset) Core::LinAlg::matrix_add(*kstslmod, false, 1.0, *kteffnew, 1.0);
+  if (stickset) Core::LinAlg::matrix_add(*kststmod, false, 1.0, *kteffnew, 1.0);
 
   // add terms of linearization of sick condition to kteffnew
-  if (stickset) Core::LinAlg::matrix_add(*linstickDIS_, false, -1.0, kteffnew, 1.0);
+  if (stickset) Core::LinAlg::matrix_add(*linstickDIS_, false, -1.0, *kteffnew, 1.0);
 
   //--------------------------------------------------------- SIXTH LINE
   // add sl submatrices to kteffnew
-  if (slipset) Core::LinAlg::matrix_add(*kslnmod, false, 1.0, kteffnew, 1.0);
-  if (slipset) Core::LinAlg::matrix_add(*kslmmod, false, 1.0, kteffnew, 1.0);
-  if (slipset && iset) Core::LinAlg::matrix_add(*kslimod, false, 1.0, kteffnew, 1.0);
-  if (slipset) Core::LinAlg::matrix_add(*kslslmod, false, 1.0, kteffnew, 1.0);
-  if (slipset && stickset) Core::LinAlg::matrix_add(*kslstmod, false, 1.0, kteffnew, 1.0);
+  if (slipset) Core::LinAlg::matrix_add(*kslnmod, false, 1.0, *kteffnew, 1.0);
+  if (slipset) Core::LinAlg::matrix_add(*kslmmod, false, 1.0, *kteffnew, 1.0);
+  if (slipset && iset) Core::LinAlg::matrix_add(*kslimod, false, 1.0, *kteffnew, 1.0);
+  if (slipset) Core::LinAlg::matrix_add(*kslslmod, false, 1.0, *kteffnew, 1.0);
+  if (slipset && stickset) Core::LinAlg::matrix_add(*kslstmod, false, 1.0, *kteffnew, 1.0);
 
   // add terms of linearization of slip condition to kteffnew and feffnew
-  if (slipset) Core::LinAlg::matrix_add(*linslipDIS_, false, -1.0, kteffnew, +1.0);
+  if (slipset) Core::LinAlg::matrix_add(*linslipDIS_, false, -1.0, *kteffnew, +1.0);
 
   // the condensation leaves rows of slave Dirichlet DOFs empty, reserve their diagonal entries
   if (Core::LinAlg::insert_my_row_diagonal_into_unfilled_matrix(
-          kteffnew, Core::LinAlg::Vector<double>(*problem_dofs(), true)))
+          *kteffnew, Core::LinAlg::Vector<double>(*problem_dofs(), true)))
     FOUR_C_THROW("Could not reserve diagonal entries, kteffnew is already filled.");
 
   // fill_complete kteffnew (square)
-  kteffnew.complete();
+  kteffnew->complete();
 
   /********************************************************************/
   /* (11) Global setup of feffnew (including contact)                 */
@@ -5868,7 +5931,7 @@ void CONTACT::LagrangeStrategy::condense_friction(
   }
 
   // finally do the replacement
-  *kteff = kteffnew;
+  *kteff = *kteffnew;
   *feff = *feffnew;
 
 
@@ -6181,20 +6244,20 @@ void CONTACT::LagrangeStrategy::condense_frictionless(
 
   //---------------------------------------------------------- SECOND LINE
   // kmn: add T(mhataam)*kan
-  std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-  Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmnadd =
       Core::LinAlg::matrix_multiply(*mhataam, true, *kan, false, false, false, true);
+  std::shared_ptr<Core::LinAlg::SparseMatrix> kmnmod =
+      allocate_sum_matrix(*gtdofrowmap_, 100, {kmn.get(), kmnadd.get()});
+  Core::LinAlg::matrix_add(*kmn, false, 1.0, *kmnmod, 1.0);
   Core::LinAlg::matrix_add(*kmnadd, false, 1.0, *kmnmod, 1.0);
   kmnmod->complete(kmn->domain_map(), kmn->row_map());
 
   // kmm: add T(mhataam)*kam
-  std::shared_ptr<Core::LinAlg::SparseMatrix> kmmmod =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-  Core::LinAlg::matrix_add(*kmm, false, 1.0, *kmmmod, 1.0);
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmmadd =
       Core::LinAlg::matrix_multiply(*mhataam, true, *kam, false, false, false, true);
+  std::shared_ptr<Core::LinAlg::SparseMatrix> kmmmod =
+      allocate_sum_matrix(*gtdofrowmap_, 100, {kmm.get(), kmmadd.get()});
+  Core::LinAlg::matrix_add(*kmm, false, 1.0, *kmmmod, 1.0);
   Core::LinAlg::matrix_add(*kmmadd, false, 1.0, *kmmmod, 1.0);
   kmmmod->complete(kmm->domain_map(), kmm->row_map());
 
@@ -6202,10 +6265,10 @@ void CONTACT::LagrangeStrategy::condense_frictionless(
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmimod;
   if (iset)
   {
-    kmimod = std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kmi, false, 1.0, *kmimod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmiadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kai, false, false, false, true);
+    kmimod = allocate_sum_matrix(*gtdofrowmap_, 100, {kmi.get(), kmiadd.get()});
+    Core::LinAlg::matrix_add(*kmi, false, 1.0, *kmimod, 1.0);
     Core::LinAlg::matrix_add(*kmiadd, false, 1.0, *kmimod, 1.0);
     kmimod->complete(kmi->domain_map(), kmi->row_map());
   }
@@ -6214,10 +6277,10 @@ void CONTACT::LagrangeStrategy::condense_frictionless(
   std::shared_ptr<Core::LinAlg::SparseMatrix> kmamod;
   if (aset)
   {
-    kmamod = std::make_shared<Core::LinAlg::SparseMatrix>(*gtdofrowmap_, 100);
-    Core::LinAlg::matrix_add(*kma, false, 1.0, *kmamod, 1.0);
     std::shared_ptr<Core::LinAlg::SparseMatrix> kmaadd =
         Core::LinAlg::matrix_multiply(*mhataam, true, *kaa, false, false, false, true);
+    kmamod = allocate_sum_matrix(*gtdofrowmap_, 100, {kma.get(), kmaadd.get()});
+    Core::LinAlg::matrix_add(*kma, false, 1.0, *kmamod, 1.0);
     Core::LinAlg::matrix_add(*kmaadd, false, 1.0, *kmamod, 1.0);
     kmamod->complete(kma->domain_map(), kma->row_map());
   }
@@ -6396,50 +6459,57 @@ void CONTACT::LagrangeStrategy::condense_frictionless(
   /* (10) Global setup of kteffnew (including contact)                  */
   /**********************************************************************/
 
-  Core::LinAlg::SparseMatrix kteffnew(
-      *problem_dofs(), 81, true, false, kteffmatrix->get_matrixtype());
+  auto kteffnew = allocate_sum_matrix(*problem_dofs(), 81,
+      {knn.get(), knm.get(), source_set ? kns.get() : nullptr, kmnmod.get(), kmmmod.get(),
+          iset ? kmimod.get() : nullptr, aset ? kmamod.get() : nullptr,
+          iset ? kinmod.get() : nullptr, iset ? kimmod.get() : nullptr,
+          iset ? kiimod.get() : nullptr, iset && aset ? kiamod.get() : nullptr,
+          aset ? smatrix_.get() : nullptr, aset ? kanmod.get() : nullptr,
+          aset ? kammod.get() : nullptr, aset && iset ? kaimod.get() : nullptr,
+          aset ? kaamod.get() : nullptr, aset ? tderivmatrix_.get() : nullptr},
+      true, false, kteffmatrix->get_matrixtype());
   std::shared_ptr<Core::LinAlg::Vector<double>> feffnew =
       std::make_shared<Core::LinAlg::Vector<double>>(*problem_dofs());
 
   //----------------------------------------------------------- FIRST LINE
   // add n submatrices to kteffnew
-  Core::LinAlg::matrix_add(*knn, false, 1.0, kteffnew, 1.0);
-  Core::LinAlg::matrix_add(*knm, false, 1.0, kteffnew, 1.0);
-  if (source_set) Core::LinAlg::matrix_add(*kns, false, 1.0, kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*knn, false, 1.0, *kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*knm, false, 1.0, *kteffnew, 1.0);
+  if (source_set) Core::LinAlg::matrix_add(*kns, false, 1.0, *kteffnew, 1.0);
 
   //---------------------------------------------------------- SECOND LINE
   // add m submatrices to kteffnew
-  Core::LinAlg::matrix_add(*kmnmod, false, 1.0, kteffnew, 1.0);
-  Core::LinAlg::matrix_add(*kmmmod, false, 1.0, kteffnew, 1.0);
-  if (iset) Core::LinAlg::matrix_add(*kmimod, false, 1.0, kteffnew, 1.0);
-  if (aset) Core::LinAlg::matrix_add(*kmamod, false, 1.0, kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*kmnmod, false, 1.0, *kteffnew, 1.0);
+  Core::LinAlg::matrix_add(*kmmmod, false, 1.0, *kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kmimod, false, 1.0, *kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*kmamod, false, 1.0, *kteffnew, 1.0);
 
   //----------------------------------------------------------- THIRD LINE
   // add i submatrices to kteffnew
-  if (iset) Core::LinAlg::matrix_add(*kinmod, false, 1.0, kteffnew, 1.0);
-  if (iset) Core::LinAlg::matrix_add(*kimmod, false, 1.0, kteffnew, 1.0);
-  if (iset) Core::LinAlg::matrix_add(*kiimod, false, 1.0, kteffnew, 1.0);
-  if (iset && aset) Core::LinAlg::matrix_add(*kiamod, false, 1.0, kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kinmod, false, 1.0, *kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kimmod, false, 1.0, *kteffnew, 1.0);
+  if (iset) Core::LinAlg::matrix_add(*kiimod, false, 1.0, *kteffnew, 1.0);
+  if (iset && aset) Core::LinAlg::matrix_add(*kiamod, false, 1.0, *kteffnew, 1.0);
 
   //---------------------------------------------------------- FOURTH LINE
   // add a submatrices to kteffnew
-  if (aset) Core::LinAlg::matrix_add(*smatrix_, false, 1.0, kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*smatrix_, false, 1.0, *kteffnew, 1.0);
 
   //----------------------------------------------------------- FIFTH LINE
   // add a submatrices to kteffnew
-  if (aset) Core::LinAlg::matrix_add(*kanmod, false, 1.0, kteffnew, 1.0);
-  if (aset) Core::LinAlg::matrix_add(*kammod, false, 1.0, kteffnew, 1.0);
-  if (aset && iset) Core::LinAlg::matrix_add(*kaimod, false, 1.0, kteffnew, 1.0);
-  if (aset) Core::LinAlg::matrix_add(*kaamod, false, 1.0, kteffnew, 1.0);
-  if (aset) Core::LinAlg::matrix_add(*tderivmatrix_, false, -1.0, kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*kanmod, false, 1.0, *kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*kammod, false, 1.0, *kteffnew, 1.0);
+  if (aset && iset) Core::LinAlg::matrix_add(*kaimod, false, 1.0, *kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*kaamod, false, 1.0, *kteffnew, 1.0);
+  if (aset) Core::LinAlg::matrix_add(*tderivmatrix_, false, -1.0, *kteffnew, 1.0);
 
   // the condensation leaves rows of slave Dirichlet DOFs empty, reserve their diagonal entries
   if (Core::LinAlg::insert_my_row_diagonal_into_unfilled_matrix(
-          kteffnew, Core::LinAlg::Vector<double>(*problem_dofs(), true)))
+          *kteffnew, Core::LinAlg::Vector<double>(*problem_dofs(), true)))
     FOUR_C_THROW("Could not reserve diagonal entries, kteffnew is already filled.");
 
   // fill_complete kteffnew (square)
-  kteffnew.complete();
+  kteffnew->complete();
 
   /**********************************************************************/
   /* (11) Global setup of feffnew (including contact)                   */
@@ -6488,7 +6558,7 @@ void CONTACT::LagrangeStrategy::condense_frictionless(
   }
 
   // finally do the replacement
-  *kteff = kteffnew;
+  *kteff = *kteffnew;
   *feff = *feffnew;
 
 
