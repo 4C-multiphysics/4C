@@ -13,6 +13,8 @@
 #include "4C_io.hpp"
 #include "4C_linalg_utils_sparse_algebra_create.hpp"
 #include "4C_particle_algorithm.hpp"
+#include "4C_particle_rigidbody_datastate.hpp"
+#include "4C_particle_rigidbody_interface.hpp"
 #include "4C_particle_wall_datastate.hpp"
 #include "4C_particle_wall_interface.hpp"
 #include "4C_structure_aux.hpp"
@@ -273,6 +275,22 @@ void PaSI::PasiPartTwoWayCoup::reset_particle_states()
       container->update_state(
           0.0, Particle::State::Temperature, 1.0, Particle::State::LastIterTemperature);
   }
+  // reset states of all rigid bodies
+  std::shared_ptr<Particle::RigidBodyHandlerInterface> particlerigidbodyinterface =
+      particlealgorithm_->get_particle_rigid_body_interface();
+
+  if (particlerigidbodyinterface)
+  {
+    Particle::RigidBodyDataState& rigidbodydatastate =
+        *particlerigidbodyinterface->get_rigid_body_data_state();
+
+    rigidbodydatastate.get_ref_position() = rigidbodystatesn_.position;
+    rigidbodydatastate.get_ref_velocity() = rigidbodystatesn_.velocity;
+    rigidbodydatastate.get_ref_acceleration() = rigidbodystatesn_.acceleration;
+    rigidbodydatastate.get_ref_rotation() = rigidbodystatesn_.rotation;
+    rigidbodydatastate.get_ref_angular_velocity() = rigidbodystatesn_.angularvelocity;
+    rigidbodydatastate.get_ref_angular_acceleration() = rigidbodystatesn_.angularacceleration;
+  }
 }
 
 void PaSI::PasiPartTwoWayCoup::clear_interface_forces()
@@ -474,6 +492,22 @@ void PaSI::PasiPartTwoWayCoup::save_particle_states()
     if (container->have_stored_state(Particle::State::TemperatureDot))
       container->update_state(
           0.0, Particle::State::LastIterTemperature, 1.0, Particle::State::Temperature);
+  }
+  // save states of all rigid bodies
+  std::shared_ptr<Particle::RigidBodyHandlerInterface> particlerigidbodyinterface =
+      particlealgorithm_->get_particle_rigid_body_interface();
+
+  if (particlerigidbodyinterface)
+  {
+    const Particle::RigidBodyDataState& rigidbodydatastate =
+        *particlerigidbodyinterface->get_rigid_body_data_state();
+
+    rigidbodystatesn_.position = rigidbodydatastate.get_ref_position();
+    rigidbodystatesn_.velocity = rigidbodydatastate.get_ref_velocity();
+    rigidbodystatesn_.acceleration = rigidbodydatastate.get_ref_acceleration();
+    rigidbodystatesn_.rotation = rigidbodydatastate.get_ref_rotation();
+    rigidbodystatesn_.angularvelocity = rigidbodydatastate.get_ref_angular_velocity();
+    rigidbodystatesn_.angularacceleration = rigidbodydatastate.get_ref_angular_acceleration();
   }
 }
 

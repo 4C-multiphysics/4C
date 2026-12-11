@@ -30,6 +30,7 @@ namespace Particle
   class ParticleInteractionBase;
   class ParticleObject;
   class RigidBodyHandler;
+  class RigidBodyHandlerInterface;
   class TimInt;
   class ViscousDampingHandler;
 }  // namespace Particle
@@ -182,6 +183,14 @@ namespace Particle
     {
       return particlewall_;
     }
+
+    /*!
+     * \brief get interface to rigid body handler
+     *
+     *
+     * \return interface to rigid body handler (nullptr if rigid body motion is disabled)
+     */
+    std::shared_ptr<Particle::RigidBodyHandlerInterface> get_particle_rigid_body_interface() const;
 
    private:
     //! \name init and setup methods

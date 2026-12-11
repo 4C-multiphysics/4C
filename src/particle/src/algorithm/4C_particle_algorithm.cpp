@@ -276,6 +276,12 @@ void Particle::ParticleAlgorithm::integrate_time_step()
   particletimint_->post_interaction_routine();
 }
 
+std::shared_ptr<Particle::RigidBodyHandlerInterface>
+Particle::ParticleAlgorithm::get_particle_rigid_body_interface() const
+{
+  return particlerigidbody_;
+}
+
 void Particle::ParticleAlgorithm::post_evaluate_time_step()
 {
   // post evaluate time step
