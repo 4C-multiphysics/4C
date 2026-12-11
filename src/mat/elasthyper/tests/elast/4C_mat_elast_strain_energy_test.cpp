@@ -10,6 +10,7 @@
 #include "4C_mat_elast_coupblatzko.hpp"
 #include "4C_mat_elast_volpow.hpp"
 #include "4C_material_parameter_base.hpp"
+#include "4C_utils_numerical_evaluation_methods.hpp"
 
 #include <cmath>
 
@@ -46,14 +47,16 @@ namespace
     Core::LinAlg::Matrix<6, 1> ddpsi(Core::LinAlg::Initialization::zero);
     summand.add_derivatives_principal(dpsi, ddpsi, prinv, 0, 0);
 
-    constexpr double step = 1.0e-6;
-    auto prinv_minus = prinv;
-    auto prinv_plus = prinv;
-    prinv_minus(2) -= step;
-    prinv_plus(2) += step;
-    const double numerical_derivative = (evaluate_blatz_ko_energy(summand, prinv_plus) -
-                                            evaluate_blatz_ko_energy(summand, prinv_minus)) /
-                                        (2.0 * step);
+    // blatz-ko energy as a function of I3
+    const auto evaluate_energy = [&](const double i3)
+    {
+      auto evaluation_prinv = prinv;
+      evaluation_prinv(2) = i3;
+      return evaluate_blatz_ko_energy(summand, evaluation_prinv);
+    };
+
+    const double numerical_derivative =
+        Core::Utils::evaluate_derivative_central_differences(evaluate_energy, prinv(2), 1.0e-6);
 
     EXPECT_NEAR(numerical_derivative, dpsi(2), 1.0e-9);
   }
@@ -107,9 +110,8 @@ namespace
       return psi;
     };
 
-    constexpr double step = 1.0e-6;
     const double numerical_derivative =
-        (evaluate_energy(modinv(2) + step) - evaluate_energy(modinv(2) - step)) / (2.0 * step);
+        Core::Utils::evaluate_derivative_central_differences(evaluate_energy, modinv(2), 1.0e-6);
 
     EXPECT_NEAR(numerical_derivative, dpsi(2), 1.0e-9);
   }
