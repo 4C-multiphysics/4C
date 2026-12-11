@@ -161,7 +161,10 @@ Mortar::IntCell::IntCell(Core::LinAlg::Matrix<3, 3>& coords, double* auxn,
     std::vector<Core::Gen::Pairedvector<int, double>>& linv2,
     std::vector<Core::Gen::Pairedvector<int, double>>& linv3,
     std::vector<Core::Gen::Pairedvector<int, double>>& linauxn)
-    : slaveId_(-1), masterId_(-1), coords_(coords), shape_(shape)
+    : Core::Geo::IntCell(shape,
+          Core::LinAlg::SerialDenseMatrix(Teuchos::DataAccess::Copy, coords.data(), 3, 3, 3)),
+      slaveId_(-1),
+      masterId_(-1)
 {
   for (int k = 0; k < 3; ++k) auxn_[k] = auxn[k];
 
@@ -196,7 +199,7 @@ bool Mortar::IntCell::local_to_global(const double* xi, double* globcoord, int i
     evaluate_shape(xi, val, deriv);
     for (int i = 0; i < 3; ++i) globcoord[i] = 0.0;
 
-    for (int i = 0; i < Core::FE::num_nodes(shape_); ++i)
+    for (int i = 0; i < Core::FE::num_nodes(shape()); ++i)
     {
       if (inttype == 0)
       {

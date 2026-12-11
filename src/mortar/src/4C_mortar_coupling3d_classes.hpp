@@ -10,6 +10,7 @@
 
 #include "4C_config.hpp"
 
+#include "4C_fem_geometry_integrationcell.hpp"
 #include "4C_mortar_element.hpp"
 #include "4C_mortar_node.hpp"
 
@@ -126,7 +127,7 @@ namespace Mortar
 
   */
 
-  class IntCell
+  class IntCell : public Core::Geo::IntCell
   {
    public:
     IntCell(Core::LinAlg::Matrix<3, 3>& coords, double* auxn, const Core::FE::CellType& shape,
@@ -134,8 +135,6 @@ namespace Mortar
         std::vector<Core::Gen::Pairedvector<int, double>>& linv2,
         std::vector<Core::Gen::Pairedvector<int, double>>& linv3,
         std::vector<Core::Gen::Pairedvector<int, double>>& linauxn);
-
-    ~IntCell() = default;
 
     IntCell operator=(const IntCell& old) = delete;
     IntCell(const IntCell& old) = delete;
@@ -166,13 +165,17 @@ namespace Mortar
     double area() { return area_; }
 
     //! \brief Return coordinates of intcell vertices
-    const Core::LinAlg::Matrix<3, 3>& coords() const { return coords_; }
+    //! returns an array with the coordinates of the integration cell in physical coordinates
+    [[nodiscard]] Core::LinAlg::Matrix<3, 3> coords() const
+    {
+      FOUR_C_ASSERT(coords_xyz_domain_.numRows() == 3 && coords_xyz_domain_.numCols() == 3,
+          "Expected a 3x3 coordinate matrix.");
+
+      return Core::LinAlg::Matrix<3, 3>(coords_xyz_domain_);
+    }
 
     //! \brief Return normal of auxiliary plane of this intcell
     double* auxn() { return auxn_; }
-
-    //! \brief Get shape type of element
-    Core::FE::CellType shape() const { return shape_; }
 
     /*!
     \brief Return one of the three 'DerivVertex' maps (vectors) of this node
@@ -186,7 +189,7 @@ namespace Mortar
     */
     const auto& get_deriv_vertex(const int vertex) const
     {
-      const int number_of_vertices = Core::FE::num_nodes(shape_);
+      const int number_of_vertices = Core::FE::num_nodes(shape());
 
       FOUR_C_ASSERT_ALWAYS(vertex >= 0 && vertex < number_of_vertices,
           "Vertex linearization index {} is invalid for a cell with {} vertices.", vertex,
@@ -234,13 +237,11 @@ namespace Mortar
     //@}
 
    protected:
-    int slaveId_;                        // id of slave element
-    int masterId_;                       // id of master element
-    double area_;                        // integration cell area
-    Core::LinAlg::Matrix<3, 3> coords_;  // coords of cell vertices
-    double auxn_[3];                     // normal of auxiliary plane (3D)
+    int slaveId_;     // id of slave element
+    int masterId_;    // id of master element
+    double area_;     // integration cell area
+    double auxn_[3];  // normal of auxiliary plane (3D)
 
-    Core::FE::CellType shape_;  // shape of this element (always tri3)
     std::vector<std::vector<Core::Gen::Pairedvector<int, double>>>
         linvertex_;  // derivatives of the 3 vertices
     std::vector<Core::Gen::Pairedvector<int, double>>
