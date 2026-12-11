@@ -16,6 +16,7 @@
 #include "4C_adapter_algorithmbase.hpp"
 #include "4C_particle_engine.hpp"
 #include "4C_particle_engine_typedefs.hpp"
+#include "4C_particle_rigidbody.hpp"
 #include "4C_particle_wall.hpp"
 #include "4C_utils_result_test.hpp"
 
@@ -29,7 +30,6 @@ namespace Particle
   class GravityHandler;
   class ParticleInteractionBase;
   class ParticleObject;
-  class RigidBodyHandler;
   class TimInt;
   class ViscousDampingHandler;
 }  // namespace Particle
@@ -181,6 +181,17 @@ namespace Particle
     std::shared_ptr<Particle::WallHandlerInterface> get_particle_wall_handler_interface() const
     {
       return particlewall_;
+    }
+
+    /*!
+     * \brief get interface to rigid body handler
+     *
+     *
+     * \return interface to rigid body handler (nullptr if rigid body motion is disabled)
+     */
+    std::shared_ptr<Particle::RigidBodyHandlerInterface> get_particle_rigid_body_interface() const
+    {
+      return particlerigidbody_;
     }
 
    private:
