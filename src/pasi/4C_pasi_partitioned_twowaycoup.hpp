@@ -15,6 +15,8 @@
 
 #include "4C_pasi_partitioned.hpp"
 
+#include <vector>
+
 FOUR_C_NAMESPACE_OPEN
 
 /*---------------------------------------------------------------------------*
@@ -117,7 +119,8 @@ namespace PaSI
     /*!
      * \brief reset particle states
      *
-     * Reset the particle states to the converged states of the last time step.
+     * Reset the particle states and the states of all rigid bodies to the converged states of the
+     * last time step.
      *
      */
     void reset_particle_states();
@@ -156,10 +159,25 @@ namespace PaSI
     /*!
      * \brief save particle states
      *
-     * Save the converged particle states of the last time step.
+     * Save the converged particle states and the converged states of all rigid bodies of the last
+     * time step.
      *
      */
     void save_particle_states();
+
+    //! converged states of all rigid bodies of the last time step
+    struct RigidBodyStates
+    {
+      std::vector<std::vector<double>> position;
+      std::vector<std::vector<double>> velocity;
+      std::vector<std::vector<double>> acceleration;
+      std::vector<std::vector<double>> rotation;
+      std::vector<std::vector<double>> angularvelocity;
+      std::vector<std::vector<double>> angularacceleration;
+    };
+
+    //! converged states of all rigid bodies of the last time step
+    RigidBodyStates rigidbodystatesn_;
 
     //! interface force acting
     std::shared_ptr<Core::LinAlg::Vector<double>> intfforcenp_;
