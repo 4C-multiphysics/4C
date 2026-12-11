@@ -587,11 +587,19 @@ void PaSI::PasiPartTwoWayCoupDispRelax::perform_relaxation_interface_states()
 {
   relaxintfdispnp_->update(omega_, *intfdispincnp_, 1.0);
 
-  relaxintfvelnp_->update(1.0, *intfdispnp_, 0.0);
-  relaxintfvelnp_->update(1.0 / dt(), *relaxintfdispnp_, -1.0 / dt());
+  // interface states of the last converged time step t^n
+  std::shared_ptr<Core::LinAlg::Vector<double>> intfdispn =
+      interface_->extract_pasi_cond_vector(*structurefield_->dispn());
+  std::shared_ptr<Core::LinAlg::Vector<double>> intfveln =
+      interface_->extract_pasi_cond_vector(*structurefield_->veln());
 
-  relaxintfaccnp_->update(1.0, *intfvelnp_, 0.0);
-  relaxintfaccnp_->update(1.0 / dt(), *relaxintfvelnp_, -1.0 / dt());
+  const double dt = this->dt();
+
+  // backward differences with respect to t^n: v^{n+1} = (d^{n+1} - d^n) / dt
+  relaxintfvelnp_->update(1.0 / dt, *relaxintfdispnp_, -1.0 / dt, *intfdispn, 0.0);
+
+  // a^{n+1} = (v^{n+1} - v^n) / dt
+  relaxintfaccnp_->update(1.0 / dt, *relaxintfvelnp_, -1.0 / dt, *intfveln, 0.0);
 }
 
 PaSI::PasiPartTwoWayCoupDispRelaxAitken::PasiPartTwoWayCoupDispRelaxAitken(
