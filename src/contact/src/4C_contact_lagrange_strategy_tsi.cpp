@@ -1090,6 +1090,8 @@ void CONTACT::LagrangeStrategyTsi::do_write_restart(
 {
   CONTACT::AbstractStrategy::do_write_restart(restart_vectors, forcedrestart);
 
+  restart_vectors["lagrmultold"] = std::make_shared<Core::LinAlg::Vector<double>>(*zold_);
+
   if (fscn_ != nullptr)
   {
     std::shared_ptr<Core::LinAlg::Vector<double>> tmp =
@@ -1103,6 +1105,11 @@ void CONTACT::LagrangeStrategyTsi::do_write_restart(
     Core::LinAlg::export_to(*ftcn_, tmp);
     restart_vectors["last_thermo_force"] = structure_thermo_coupling_->source_to_target(tmp);
   }
+
+  Core::LinAlg::Vector<double> thermo_lm(*structure_thermo_coupling_->source_dof_map(), true);
+  if (z_thermo_old_ != nullptr) Core::LinAlg::export_to(*z_thermo_old_, thermo_lm);
+  restart_vectors["last_thermo_lagrange_multiplier"] =
+      structure_thermo_coupling_->source_to_target(thermo_lm);
 }
 
 /*----------------------------------------------------------------------*
@@ -1124,6 +1131,18 @@ void CONTACT::LagrangeStrategyTsi::do_read_restart(
       *structure_thermo_coupling_->target_to_source_map(*gstdofrowmap_));
   Core::LinAlg::export_to(*ftcn_, *tmp);
   ftcn_ = tmp;
+
+  thermo_s_dofs_ = structure_thermo_coupling_->target_to_source_map(*gsdofrowmap_);
+  z_thermo_ = std::make_shared<Core::LinAlg::Vector<double>>(*thermo_s_dofs_, true);
+  if (!restartwithcontact)
+  {
+    auto thermo_lm = std::make_shared<Core::LinAlg::Vector<double>>(
+        *structure_thermo_coupling_->target_dof_map());
+    reader.read_vector(thermo_lm, "last_thermo_lagrange_multiplier");
+    Core::LinAlg::export_to(*structure_thermo_coupling_->target_to_source(*thermo_lm), *z_thermo_);
+  }
+  z_thermo_old_ = std::make_shared<Core::LinAlg::Vector<double>>(*z_thermo_);
+  store_nodal_quantities(Mortar::StrategyBase::lmThermo, *structure_thermo_coupling_);
 }
 
 FOUR_C_NAMESPACE_CLOSE

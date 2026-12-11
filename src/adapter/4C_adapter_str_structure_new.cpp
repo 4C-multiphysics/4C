@@ -658,6 +658,10 @@ void Adapter::StructureBaseAlgorithmNew::set_params(Teuchos::ParameterList& iofl
   sdyn_->set<int>("NUMSTEP", prbdyn_->get<int>("NUMSTEP"));
   sdyn_->set<int>("RESTARTEVERY", prbdyn_->get<int>("RESTARTEVERY"));
   sdyn_->set<int>("RESULTSEVERY", prbdyn_->get<int>("RESULTSEVERY"));
+  // only the structure supports an output step offset, the other fields of a coupled problem
+  // write without one
+  sdyn_->set<int>("OUTPUT_STEP_OFFSET",
+      prbdyn_->isParameter("OUTPUT_STEP_OFFSET") ? prbdyn_->get<int>("OUTPUT_STEP_OFFSET") : 0);
 
   // Check if for chosen Rayleigh damping the regarding parameters are given explicitly in the input
   // file
