@@ -41,6 +41,7 @@ namespace Discret::Elements
     static constexpr bool has_preparation_data = false;
     static constexpr bool is_prestress_updatable = true;
     static constexpr bool has_condensed_contribution = false;
+    static constexpr bool is_linear_kinematics = false;
 
     using LinearizationContainer = MulfLinearizationContainer<celltype>;
     using GaussPointHistory = MulfHistoryData<celltype>;

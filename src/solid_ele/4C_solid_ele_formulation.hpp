@@ -67,6 +67,19 @@ namespace Discret::Elements
   template <typename SolidFormulation>
   constexpr bool has_condensed_contribution = SolidFormulation::has_condensed_contribution;
 
+  /*!
+   * @brief a trait for the solid formulation determining whether the formulation uses linear
+   * kinematics
+   *
+   * With linear kinematics (small deformations), the element evaluates all quantities on the
+   * reference configuration and does not consider the deformed configuration. The reference and
+   * the current volume of a Gauss point are therefore the same.
+   *
+   * @tparam SolidFormulation
+   */
+  template <typename SolidFormulation>
+  constexpr bool is_linear_kinematics = SolidFormulation::is_linear_kinematics;
+
   namespace Internal
   {
     /*!
