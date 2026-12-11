@@ -6509,6 +6509,8 @@ void inline CONTACT::Integrator::gp_3d_dm_quad(Mortar::Element& source_elem,
     {
       Node* cnode = dynamic_cast<Node*>(source_nodes[j]);
 
+      cnode->mo_data().interface_weight() += lm_val[j] * jac * wgt;
+
       // integrate mseg
       for (int k = 0; k < ncol; ++k)
       {
