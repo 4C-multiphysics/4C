@@ -249,6 +249,10 @@ namespace PaSI
     //! relaxation parameter
     double omega_;
 
+    //! Newmark parameters of the structural time integrator
+    double beta_ = -1.0;
+    double gamma_ = -1.0;
+
    private:
     /*!
      * \brief init relaxation of interface states
