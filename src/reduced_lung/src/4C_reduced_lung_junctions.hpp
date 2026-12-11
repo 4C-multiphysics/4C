@@ -10,6 +10,8 @@
 
 #include "4C_config.hpp"
 
+#include "4C_reduced_lung_dof_layout.hpp"
+
 #include <array>
 #include <map>
 #include <vector>
@@ -24,14 +26,13 @@ namespace Core::FE
 namespace Core::LinAlg
 {
   class Map;
-  class SparseMatrix;
   template <typename T>
   class Vector;
 }  // namespace Core::LinAlg
 
 namespace ReducedLung
 {
-  class TreeLinearSolver;
+  class LinearizationTarget;
 
   namespace Junctions
   {
@@ -53,21 +54,18 @@ namespace ReducedLung
         q_in_child = 3     ///< Inlet flow of the child element.
       };
 
+      //! First of the two equations (pressure, then flow) of each connection.
       std::vector<int> first_global_equation_id;
       std::vector<int> first_local_equation_id;
-      std::vector<int> local_connection_id;
       std::vector<int> global_parent_element_id;
       std::vector<int> global_child_element_id;
-      std::vector<std::array<int, 4>> global_dof_ids;
-      std::vector<std::array<int, 4>> local_dof_ids;  ///< Local dof ids in DofNumbering order.
-
-      std::vector<int> first_row;  ///< First local row of each connection equation pair.
+      std::vector<std::array<int, 4>> global_dof_ids;  ///< Global dof ids in DofNumbering order.
+      std::vector<std::array<int, 4>> local_dof_ids;   ///< Local dof ids in DofNumbering order.
 
       [[nodiscard]] size_t size() const { return global_parent_element_id.size(); }
       void clear();
-      void reserve(size_t count);
-      void add_connection(int local_id, int global_parent_id, int global_child_id,
-          const std::array<int, 4>& dof_ids);
+      void add_connection(
+          int global_parent_id, int global_child_id, const std::array<int, 4>& dof_ids);
     };
 
     /**
@@ -91,61 +89,62 @@ namespace ReducedLung
         q_in_child_2 = 5   ///< Inlet flow of the second child element.
       };
 
+      //! First of the three equations (pressure to child 1 and 2, then flow) of each bifurcation.
       std::vector<int> first_global_equation_id;
       std::vector<int> first_local_equation_id;
-      std::vector<int> local_bifurcation_id;
       std::vector<int> global_parent_element_id;
       std::vector<int> global_child_1_element_id;
       std::vector<int> global_child_2_element_id;
-      std::vector<std::array<int, 6>> global_dof_ids;
-      std::vector<std::array<int, 6>> local_dof_ids;  ///< Local dof ids in DofNumbering order.
-
-      std::vector<int> first_row;  ///< First local row of each bifurcation equation triple.
+      std::vector<std::array<int, 6>> global_dof_ids;  ///< Global dof ids in DofNumbering order.
+      std::vector<std::array<int, 6>> local_dof_ids;   ///< Local dof ids in DofNumbering order.
 
       [[nodiscard]] size_t size() const { return global_parent_element_id.size(); }
       void clear();
-      void reserve(size_t count);
-      void add_bifurcation(int local_id, int global_parent_id, int global_child_1_id,
-          int global_child_2_id, const std::array<int, 6>& dof_ids);
+      void add_bifurcation(int global_parent_id, int global_child_1_id, int global_child_2_id,
+          const std::array<int, 6>& dof_ids);
     };
 
     /*!
-     * @brief Create connections and bifurcations based on the node adjacency of the lung tree.
+     * @brief Create the junction at the outlet node of every row element.
      *
-     * The node ordering associated with an element is assumed to be top-down: nodes[0] is the
-     * inlet/parent, nodes[1] the outlet/child side. This is required for correct classification and
-     * dof layout.
+     * Every element points away from the root: its first node is its inlet, its second node its
+     * outlet. The element is the parent of the junction at its outlet, and the other elements at
+     * that node are its children, sorted by global element id. A node with one other element is a
+     * connection, with two a bifurcation.
+     *
+     * @param adjacent_elements The elements at every column node, see collect_adjacent_elements().
      */
     void create_junctions(const Core::FE::Discretization& discretization,
-        const std::map<int, std::vector<int>>& global_ele_ids_per_node,
-        const std::map<int, int>& global_dof_per_ele,
-        const std::map<int, int>& first_global_dof_of_ele, ConnectionData& connections,
-        BifurcationData& bifurcations);
+        const std::map<int, std::vector<AdjacentElement>>& adjacent_elements,
+        ConnectionData& connections, BifurcationData& bifurcations);
 
-    void assign_junction_local_equation_ids(
+    /**
+     * @brief Append the global dof ids the junction equations depend on to @p dof_ids.
+     */
+    void append_global_dof_ids(const ConnectionData& connections,
+        const BifurcationData& bifurcations, std::vector<int>& dof_ids);
+
+    void assign_local_equation_ids(
         ConnectionData& connections, BifurcationData& bifurcations, int& n_local_equations);
 
-    void assign_junction_global_equation_ids(const Core::LinAlg::Map& row_map,
-        ConnectionData& connections, BifurcationData& bifurcations);
+    void assign_global_equation_ids(ConnectionData& connections, BifurcationData& bifurcations,
+        const Core::LinAlg::Map& row_map);
 
     /**
      * @brief Assign local dof ids and cache named dof handles for junction assembly.
      */
-    void assign_junction_local_dof_ids(const Core::LinAlg::Map& locally_relevant_dof_map,
-        ConnectionData& connections, BifurcationData& bifurcations);
+    void assign_local_dof_ids(ConnectionData& connections, BifurcationData& bifurcations,
+        const Core::LinAlg::Map& locally_relevant_dof_map);
 
-    void update_residual_vector(Core::LinAlg::Vector<double>& rhs,
-        const ConnectionData& connections, const BifurcationData& bifurcations,
+    void evaluate_residual(const ConnectionData& connections, const BifurcationData& bifurcations,
+        Core::LinAlg::Vector<double>& rhs,
         const Core::LinAlg::Vector<double>& locally_relevant_dofs);
 
-    void update_jacobian(Core::LinAlg::SparseMatrix& sysmat, const ConnectionData& connections,
-        const BifurcationData& bifurcations);
-
     /**
-     * @brief Assemble connection and bifurcation coefficients into structured tree storage.
+     * @brief Define the constant linearization of all junction equations in @p target.
      */
-    void update_tree_linearization(TreeLinearSolver& target, const ConnectionData& connections,
-        const BifurcationData& bifurcations);
+    void initialize_linearization(const ConnectionData& connections,
+        const BifurcationData& bifurcations, LinearizationTarget& target);
   }  // namespace Junctions
 }  // namespace ReducedLung
 

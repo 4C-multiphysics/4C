@@ -14,6 +14,8 @@
 #include "4C_linalg_map.hpp"
 #include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_vector.hpp"
+#include "4C_reduced_lung_dof_layout.hpp"
+#include "4C_reduced_lung_linearization.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 #include "4C_utils_exceptions.hpp"
@@ -163,9 +165,7 @@ namespace
     std::unique_ptr<Core::FE::Discretization> discretization;
     ReducedLungParameters parameters;
     std::map<int, std::vector<int>> bc_nodes;
-    std::map<int, std::vector<int>> ele_ids_per_node;
-    std::map<int, int> global_dof_per_ele;
-    std::map<int, int> first_global_dof_of_ele;
+    std::map<int, std::vector<ReducedLung::AdjacentElement>> adjacent_elements;
 
     void set_bc_input(BcInput&& input)
     {
@@ -180,9 +180,8 @@ namespace
     fixture.discretization =
         ReducedLung::TestUtils::make_chain_discretization("boundary_conditions_test", 2);
     fixture.set_bc_input(make_constant_parameters());
-    fixture.ele_ids_per_node = {{0, {0}}, {1, {0, 1}}, {2, {1}}};
-    fixture.global_dof_per_ele = {{0, 3}, {1, 3}};
-    fixture.first_global_dof_of_ele = {{0, 0}, {1, 3}};
+    fixture.adjacent_elements = ReducedLung::collect_adjacent_elements(*fixture.discretization,
+        ReducedLung::number_element_dofs(*fixture.discretization, {{0, 3}, {1, 3}}));
     return fixture;
   }
 
@@ -191,8 +190,7 @@ namespace
   {
     BoundaryConditionContainer boundary_conditions;
     create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-        fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-        function_manager, boundary_conditions);
+        fixture.adjacent_elements, function_manager, boundary_conditions);
     return boundary_conditions;
   }
 
@@ -234,19 +232,16 @@ namespace
     EXPECT_EQ(first_pressure_model->data.node_id, (std::vector<int>{0}));
     EXPECT_EQ(first_pressure_model->data.global_element_id, (std::vector<int>{0}));
     EXPECT_EQ(first_pressure_model->data.global_dof_id, (std::vector<int>{0}));
-    EXPECT_EQ(first_pressure_model->data.local_bc_id, (std::vector<int>{0}));
 
     EXPECT_EQ(second_pressure_model->data.size(), 1u);
     EXPECT_EQ(second_pressure_model->data.node_id, (std::vector<int>{2}));
     EXPECT_EQ(second_pressure_model->data.global_element_id, (std::vector<int>{1}));
     EXPECT_EQ(second_pressure_model->data.global_dof_id, (std::vector<int>{4}));
-    EXPECT_EQ(second_pressure_model->data.local_bc_id, (std::vector<int>{1}));
 
     EXPECT_EQ(flow_model->data.size(), 1u);
     EXPECT_EQ(flow_model->data.node_id, (std::vector<int>{0}));
     EXPECT_EQ(flow_model->data.global_element_id, (std::vector<int>{0}));
     EXPECT_EQ(flow_model->data.global_dof_id, (std::vector<int>{2}));
-    EXPECT_EQ(flow_model->data.local_bc_id, (std::vector<int>{2}));
   }
 
   TEST(BoundaryConditionsTests, ResidualAssemblyConstant)
@@ -264,8 +259,7 @@ namespace
 
     std::array<int, 3> global_dofs{0, 2, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
-    create_evaluators(boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::Vector<double> rhs(row_map, true);
@@ -276,7 +270,7 @@ namespace
     dof_values[1] = 4.0;   // global dof 2
     dof_values[2] = 7.0;   // global dof 4
 
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs);
 
     for (const auto& model : boundary_conditions.models)
     {
@@ -291,7 +285,7 @@ namespace
     }
   }
 
-  TEST(BoundaryConditionsTests, JacobianAssembledOnce)
+  TEST(BoundaryConditionsTests, Linearization)
   {
     skip_if_parallel();
 
@@ -304,25 +298,14 @@ namespace
 
     std::array<int, 3> global_dofs{0, 2, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
-    create_evaluators(boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::SparseMatrix jac(row_map, col_map, 1);
-    Core::LinAlg::Vector<double> locally_relevant_dofs(col_map, true);
 
-    update_jacobian(jac, boundary_conditions, locally_relevant_dofs, 0.0);
-    jac.complete();
-
-    for (const auto& model : boundary_conditions.models)
-    {
-      for (size_t i = 0; i < model.data.size(); ++i)
-      {
-        expect_row_entry(jac, model.data.local_equation_id[i], model.data.local_dof_id[i], 1.0);
-      }
-    }
-
-    update_jacobian(jac, boundary_conditions, locally_relevant_dofs, 0.0);
+    ReducedLung::SparseMatrixTarget target(jac);
+    initialize_linearization(boundary_conditions, target);
+    target.complete_pattern();
 
     for (const auto& model : boundary_conditions.models)
     {
@@ -339,14 +322,14 @@ namespace
 
     auto fixture = make_fixture();
     fixture.set_bc_input(make_single_bc_parameters(0, ConstrainedVariable::Pressure));
-    fixture.ele_ids_per_node.erase(0);
+    // The chain has the nodes 0 to 2.
+    fixture.bc_nodes.begin()->second = {7};
 
     BoundaryConditionContainer boundary_conditions;
     auto function_manager = make_function_manager({1.0});
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-            fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-            function_manager, boundary_conditions),
+            fixture.adjacent_elements, function_manager, boundary_conditions),
         Core::Exception, "is not part of the tree");
   }
 
@@ -361,8 +344,7 @@ namespace
     auto function_manager = make_function_manager({1.0});
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-            fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-            function_manager, boundary_conditions),
+            fixture.adjacent_elements, function_manager, boundary_conditions),
         Core::Exception, "must connect to exactly one element");
   }
 
@@ -388,8 +370,7 @@ namespace
 
     std::array<int, 1> global_dofs{0};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
-    create_evaluators(boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::Vector<double> rhs(row_map, true);
@@ -397,7 +378,8 @@ namespace
     locally_relevant_dofs.get_values()[0] = 1.0;
 
     const double time = 1.5;
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, time);
+    boundary_conditions.time = time;
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs);
 
     ASSERT_EQ(boundary_conditions.models.size(), 1u);
     const auto& model = boundary_conditions.models.front();
@@ -420,8 +402,7 @@ namespace
 
     std::array<int, 1> global_dofs{0};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
-    create_evaluators(boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::Vector<double> rhs(row_map, true);
@@ -430,7 +411,7 @@ namespace
 
     const double total_terminal_unit_volume = 3.0;
     boundary_conditions.total_terminal_unit_volume = total_terminal_unit_volume;
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs);
 
     const double xi = (total_terminal_unit_volume - 1.0) / (5.0 - 1.0);
     const double expected_pressure = 0.5 + 2.0 * xi + 0.25 * (std::exp(0.1 * xi) - 1.0);
@@ -469,8 +450,7 @@ namespace
 
     std::array<int, 2> global_dofs{0, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
-    create_evaluators(boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
 
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::Vector<double> rhs(row_map, true);
@@ -480,7 +460,7 @@ namespace
 
     const double total_terminal_unit_volume = 3.0;
     boundary_conditions.total_terminal_unit_volume = total_terminal_unit_volume;
-    update_residual_vector(rhs, boundary_conditions, locally_relevant_dofs, 0.0);
+    evaluate_residual(boundary_conditions, rhs, locally_relevant_dofs);
 
     const double xi = (total_terminal_unit_volume - 1.0) / (5.0 - 1.0);
     const auto expected_pressure = [&](double offset)
@@ -519,29 +499,29 @@ namespace
     auto function_manager = make_function_manager({-2.5});
     auto boundary_conditions = create_boundary_conditions_from_fixture(fixture, function_manager);
     boundary_conditions.total_terminal_unit_volume = 3.0;
+    boundary_conditions.time = 0.7;
 
     // Volume-dependent pleural pressure, with the offset of each element.
     const double xi = (3.0 - 1.0) / (5.0 - 1.0);
     const auto curve = [&](double offset)
     { return offset + 2.0 * xi + 0.25 * (std::exp(0.1 * xi) - 1.0); };
-    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 1, 0, 0.7), curve(0.5));
-    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 1, 1, 0.7), curve(1.5));
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 1, 0), curve(0.5));
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 1, 1), curve(1.5));
 
     // Function of time: the same everywhere.
-    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 2, 0, 0.7), -2.5);
-    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 2, 1, 0.7), -2.5);
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 2, 0), -2.5);
+    EXPECT_DOUBLE_EQ(prescribed_pressure(boundary_conditions, 2, 1), -2.5);
 
     // The same values the conditions impose on their boundary nodes.
     int n_local_equations = 0;
     assign_local_equation_ids(boundary_conditions, n_local_equations);
     std::array<int, 2> global_dofs{0, 4};
     Core::LinAlg::Map col_map(-1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    assign_local_dof_ids(col_map, boundary_conditions);
-    create_evaluators(boundary_conditions);
+    assign_local_dof_ids(boundary_conditions, col_map);
     Core::LinAlg::Map row_map(-1, n_local_equations, 0, MPI_COMM_WORLD);
     Core::LinAlg::Vector<double> rhs(row_map, true);
     Core::LinAlg::Vector<double> dofs(col_map, true);
-    update_residual_vector(rhs, boundary_conditions, dofs, 0.7);
+    evaluate_residual(boundary_conditions, rhs, dofs);
     for (const auto& model : boundary_conditions.models)
     {
       for (size_t i = 0; i < model.data.size(); ++i)
@@ -549,7 +529,7 @@ namespace
         // The residual is dof - prescribed value, with all dofs zero.
         EXPECT_DOUBLE_EQ(-rhs.local_values_as_span()[model.data.local_equation_id[i]],
             prescribed_pressure(
-                boundary_conditions, model.definition_id, model.data.global_element_id[i], 0.7));
+                boundary_conditions, model.definition_id, model.data.global_element_id[i]));
       }
     }
   }
@@ -564,7 +544,7 @@ namespace
         create_boundary_conditions_from_fixture(fixture, function_manager);
 
     // make_fixture() defines pressures 1 and 2 and the flow 3.
-    EXPECT_THROW([[maybe_unused]] double p = prescribed_pressure(boundary_conditions, 3, 0, 0.0),
+    EXPECT_THROW([[maybe_unused]] double p = prescribed_pressure(boundary_conditions, 3, 0),
         Core::Exception);
   }
 
@@ -661,8 +641,7 @@ namespace
     auto function_manager = make_function_manager({1.0});
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-            fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-            function_manager, boundary_conditions),
+            fixture.adjacent_elements, function_manager, boundary_conditions),
         Core::Exception, "Multiple pressure boundary conditions assigned to node");
   }
 
@@ -679,8 +658,7 @@ namespace
     Core::Utils::FunctionManager function_manager;
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-            fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-            function_manager, boundary_conditions),
+            fixture.adjacent_elements, function_manager, boundary_conditions),
         Core::Exception, "no definition with this id exists in the input file");
   }
 
@@ -698,8 +676,7 @@ namespace
     Core::Utils::FunctionManager function_manager;
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-            fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-            function_manager, boundary_conditions),
+            fixture.adjacent_elements, function_manager, boundary_conditions),
         Core::Exception, "is not used by any node of the mesh");
   }
 
@@ -716,8 +693,7 @@ namespace
     Core::Utils::FunctionManager function_manager;
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         create_boundary_conditions(*fixture.discretization, fixture.parameters, fixture.bc_nodes,
-            fixture.ele_ids_per_node, fixture.global_dof_per_ele, fixture.first_global_dof_of_ele,
-            function_manager, boundary_conditions),
+            fixture.adjacent_elements, function_manager, boundary_conditions),
         Core::Exception, "is defined more than once");
   }
 }  // namespace

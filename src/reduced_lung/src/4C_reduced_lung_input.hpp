@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string_view>
 #include <vector>
 
 
@@ -345,6 +346,19 @@ namespace ReducedLung
   };
   /// reduced airways parameters
   Core::IO::InputSpec valid_parameters();
+
+  /**
+   * @brief Values of the input @p field for all @p global_element_ids, in the same order.
+   */
+  template <typename T>
+  std::vector<T> gather(const Core::IO::InputField<T>& field,
+      const std::vector<int>& global_element_ids, std::string_view field_name)
+  {
+    std::vector<T> values;
+    values.reserve(global_element_ids.size());
+    for (const int id : global_element_ids) values.push_back(field.at(id, field_name));
+    return values;
+  }
 
 }  // namespace ReducedLung
 

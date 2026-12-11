@@ -9,9 +9,8 @@
 
 #include "4C_reduced_lung_terminal_unit.hpp"
 
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_output.hpp"
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
-#include "4C_reduced_lung_terminal_unit_model_registry.hpp"
 #include "4C_reduced_lung_terminal_unit_recruitment.hpp"
 #include "4C_reduced_lung_terminal_unit_rheology.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
@@ -19,7 +18,6 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <numbers>
 #include <unordered_map>
 #include <vector>
 
@@ -37,8 +35,7 @@ namespace
       ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType;
   using PressureLawType =
       ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::PressureLawType;
-  // The same enum under its registry-facing name, where "recruitment" is not otherwise in scope.
-  using ModelRegistry::RecruitmentModelType;
+  using RecruitmentModelType = PressureLawType;
   using TimeLawType = ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::TimeLawType;
   using HysteresisPath =
       ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::HysteresisPath;
@@ -126,8 +123,8 @@ namespace
   TerminalUnits::ReferenceVolumeContext refresh_reference_volume_context(
       RecruitmentFixtureData& fixture, const Vector<double>& dofs, const double dt)
   {
-    TerminalUnits::Recruitment::make_internal_state_updater(fixture.recruitment_model)(
-        fixture.data, dofs, dt);
+    TerminalUnits::Recruitment::update_internal_state(
+        fixture.recruitment_model, fixture.data, dofs, dt);
     return fixture.data.reference_volume_context[0];
   }
 
@@ -137,8 +134,7 @@ namespace
   void advance_recruitment_state(
       RecruitmentFixtureData& fixture, const Vector<double>& dofs, const double dt)
   {
-    TerminalUnits::Recruitment::make_end_of_timestep_routine(fixture.recruitment_model)(
-        fixture.data, dofs, dt);
+    TerminalUnits::Recruitment::end_of_timestep(fixture.recruitment_model, fixture.data, dofs, dt);
   }
 
   /**
@@ -433,9 +429,9 @@ namespace
     none_case.v0 = {4.0, 4.0, 4.0};
     const auto none_params = make_terminal_unit_parameters(none_case);
     TerminalUnitContainer none_units;
-    TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(none_units, 0, 0,
-        none_params, RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear,
-        RecruitmentModelType::None);
+    TerminalUnits::add_terminal_unit(none_units, 0, 0, RheologicalModelType::KelvinVoigt,
+        ElasticityModelType::Linear, RecruitmentModelType::None);
+    TerminalUnits::initialize_models(none_units, none_params.lung_tree.terminal_units);
     EXPECT_DOUBLE_EQ(none_units.models.front().data.volume_v[0], 4.0);
 
     auto recruitment_case = base_case;
@@ -443,9 +439,10 @@ namespace
     recruitment_case.v0 = {1.2, 1.2, 1.2};
     const auto recruitment_params = make_terminal_unit_parameters(recruitment_case);
     TerminalUnitContainer recruitment_units;
-    TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(recruitment_units, 0, 0,
-        recruitment_params, RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear,
-        RecruitmentModelType::LinearPressure);
+    TerminalUnits::add_terminal_unit(recruitment_units, 0, 0, RheologicalModelType::KelvinVoigt,
+        ElasticityModelType::Linear, RecruitmentModelType::LinearPressure);
+    TerminalUnits::initialize_models(
+        recruitment_units, recruitment_params.lung_tree.terminal_units);
     EXPECT_DOUBLE_EQ(recruitment_units.models.front().data.volume_v[0], 1.2);
     EXPECT_DOUBLE_EQ(
         std::get<LinearPressureRecruitment>(recruitment_units.models.front().recruitment_model)
@@ -478,10 +475,10 @@ namespace
       const auto recruitment_model_type =
           params.lung_tree.terminal_units.recruitment_model.pressure_law_type.at(
               global_element_id, "pressure_law_type");
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units,
-          global_element_id, global_element_id, params, RheologicalModelType::KelvinVoigt,
-          ElasticityModelType::Linear, recruitment_model_type);
+      TerminalUnits::add_terminal_unit(terminal_units, global_element_id, global_element_id,
+          RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear, recruitment_model_type);
     }
+    TerminalUnits::initialize_models(terminal_units, params.lung_tree.terminal_units);
 
     ASSERT_EQ(terminal_units.models.size(), 2u);
 
@@ -519,9 +516,9 @@ namespace
       const auto recruitment_model_type =
           params.lung_tree.terminal_units.recruitment_model.pressure_law_type.at(
               0, "pressure_law_type");
-      EXPECT_THROW(TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(units, 0, 0,
-                       params, RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear,
-                       recruitment_model_type),
+      TerminalUnits::add_terminal_unit(units, 0, 0, RheologicalModelType::KelvinVoigt,
+          ElasticityModelType::Linear, recruitment_model_type);
+      EXPECT_THROW(TerminalUnits::initialize_models(units, params.lung_tree.terminal_units),
           Core::Exception);
     };
 
@@ -582,19 +579,24 @@ namespace
     // its elements keep the collector's not-applicable marker, like every other inapplicable row.
     auto none_fixture = make_single_recruitment_data(PressureLawType::None);
     RuntimeOutputCollector none_collector(output_map);
-    TerminalUnits::Recruitment::make_output_evaluator(none_fixture.recruitment_model)(
-        none_fixture.data, none_collector, ReducedLungParameters::OutputVerbosity::high);
+    TerminalUnits::Recruitment::append_output(none_fixture.recruitment_model, none_fixture.data,
+        none_collector, ReducedLungParameters::OutputVerbosity::high);
     EXPECT_TRUE(none_collector.vectors.empty());
 
     auto recruitable_fixture = make_single_recruitment_data(PressureLawType::LinearPressure);
-    const auto output_evaluator =
-        TerminalUnits::Recruitment::make_output_evaluator(recruitable_fixture.recruitment_model);
+    const auto append_recruitment_output =
+        [&](RuntimeOutputCollector& collector,
+            const ReducedLungParameters::OutputVerbosity verbosity)
+    {
+      TerminalUnits::Recruitment::append_output(
+          recruitable_fixture.recruitment_model, recruitable_fixture.data, collector, verbosity);
+    };
 
     // The effective reference volume itself is emitted for every terminal unit by the generic
     // volume output, so recruitment only owns the target it relaxes towards.
     RuntimeOutputCollector collector_before_update(output_map);
-    output_evaluator(recruitable_fixture.data, collector_before_update,
-        ReducedLungParameters::OutputVerbosity::high);
+    append_recruitment_output(
+        collector_before_update, ReducedLungParameters::OutputVerbosity::high);
     EXPECT_FALSE(collector_before_update.vectors.contains("v_0"));
     EXPECT_DOUBLE_EQ(
         collector_before_update.vectors.at("v0_target").local_values_as_span()[0], 1.2);
@@ -602,14 +604,12 @@ namespace
     auto dofs = make_recruitment_dofs(0.4, 0.0);
     advance_recruitment_state(recruitable_fixture, dofs, 0.1);
     RuntimeOutputCollector collector_after_update(output_map);
-    output_evaluator(recruitable_fixture.data, collector_after_update,
-        ReducedLungParameters::OutputVerbosity::high);
+    append_recruitment_output(collector_after_update, ReducedLungParameters::OutputVerbosity::high);
     EXPECT_DOUBLE_EQ(collector_after_update.vectors.at("v0_target").local_values_as_span()[0], 1.4);
 
     // Below high verbosity nothing is emitted at all.
     RuntimeOutputCollector medium_collector(output_map);
-    output_evaluator(
-        recruitable_fixture.data, medium_collector, ReducedLungParameters::OutputVerbosity::medium);
+    append_recruitment_output(medium_collector, ReducedLungParameters::OutputVerbosity::medium);
     EXPECT_TRUE(medium_collector.vectors.empty());
   }
 
@@ -642,15 +642,15 @@ namespace
       const auto params = make_terminal_unit_parameters(model_case);
 
       TerminalUnitContainer terminal_units;
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units, 0, 0,
-          params, RheologicalModelType::KelvinVoigt, ElasticityModelType::Linear,
-          recruitment_model_type);
-      TerminalUnits::create_evaluators(terminal_units);
+      TerminalUnits::add_terminal_unit(terminal_units, 0, 0, RheologicalModelType::KelvinVoigt,
+          ElasticityModelType::Linear, recruitment_model_type);
+      TerminalUnits::initialize_models(terminal_units, params.lung_tree.terminal_units);
       auto& model = terminal_units.models.front();
       model.data.volume_v[0] = current_volume;
 
       RuntimeOutputCollector collector(output_map);
-      model.output_evaluator(model.data, collector, ReducedLungParameters::OutputVerbosity::medium);
+      TerminalUnits::append_output(
+          model, collector, ReducedLungParameters::OutputVerbosity::medium);
       return collector;
     };
 
@@ -683,20 +683,16 @@ namespace
     terminal_units.models.push_back(model);
 
     Airways::AirwayContainer airways;
-    const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-    const std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-    const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-    const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-        global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+    const auto col_map = TestUtils::make_column_map(airways, terminal_units);
 
     Vector<double> locally_relevant_dofs(col_map, true);
     fill_terminal_unit_test_dofs(locally_relevant_dofs);
 
-    TerminalUnits::create_evaluators(terminal_units);
     auto& optimized_model = terminal_units.models.front();
     const double dt = 0.2;
     Vector<double> residual(row_map, true);
-    optimized_model.residual_evaluator(optimized_model.data, residual, locally_relevant_dofs, dt);
+    TerminalUnits::evaluate_residual(optimized_model, residual, locally_relevant_dofs, dt);
 
     const auto residual_values = residual.local_values_as_span();
     const auto dof_values = locally_relevant_dofs.local_values_as_span();
@@ -738,20 +734,16 @@ namespace
       terminal_units.models.push_back(model);
 
       Airways::AirwayContainer airways;
-      const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-      const std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-      const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-      const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-          global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+      const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+      const auto col_map = TestUtils::make_column_map(airways, terminal_units);
 
       Vector<double> locally_relevant_dofs(col_map, true);
       fill_terminal_unit_test_dofs(locally_relevant_dofs);
 
-      TerminalUnits::create_evaluators(terminal_units);
       auto& optimized_model = terminal_units.models.front();
       const double dt = 0.2;
       Vector<double> residual(row_map, true);
-      optimized_model.residual_evaluator(optimized_model.data, residual, locally_relevant_dofs, dt);
+      TerminalUnits::evaluate_residual(optimized_model, residual, locally_relevant_dofs, dt);
 
       const auto residual_values = residual.local_values_as_span();
       const auto dof_values = locally_relevant_dofs.local_values_as_span();
@@ -789,20 +781,16 @@ namespace
     terminal_units.models.push_back(model);
 
     Airways::AirwayContainer airways;
-    const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-    const std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-    const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-    const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-        global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
+    const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+    const auto col_map = TestUtils::make_column_map(airways, terminal_units);
 
     Vector<double> locally_relevant_dofs(col_map, true);
     fill_terminal_unit_test_dofs(locally_relevant_dofs);
 
-    TerminalUnits::create_evaluators(terminal_units);
     auto& optimized_model = terminal_units.models.front();
     const double dt = 0.2;
     Vector<double> residual(row_map, true);
-    optimized_model.residual_evaluator(optimized_model.data, residual, locally_relevant_dofs, dt);
+    TerminalUnits::evaluate_residual(optimized_model, residual, locally_relevant_dofs, dt);
 
     const auto residual_values = residual.local_values_as_span();
     const auto dof_values = locally_relevant_dofs.local_values_as_span();
@@ -837,10 +825,11 @@ namespace
 
     for (int global_element_id = 0; global_element_id < 3; ++global_element_id)
     {
-      TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units,
-          global_element_id, global_element_id, params, model_case.rheological_model_type,
-          model_case.elasticity_model_type, model_case.recruitment_model_type);
+      TerminalUnits::add_terminal_unit(terminal_units, global_element_id, global_element_id,
+          model_case.rheological_model_type, model_case.elasticity_model_type,
+          model_case.recruitment_model_type);
     }
+    TerminalUnits::initialize_models(terminal_units, params.lung_tree.terminal_units);
     ASSERT_EQ(terminal_units.models.size(), 1u);
 
     auto& model = terminal_units.models.front();
@@ -864,18 +853,16 @@ namespace
     }
 
     Airways::AirwayContainer airways;
-    const std::map<int, int> global_dof_per_ele = {{0, 3}, {1, 3}, {2, 3}};
-    std::map<int, int> first_global_dof_of_ele = {{0, 0}, {1, 3}, {2, 6}};
-
-    assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
+    TerminalUnits::assign_global_dof_ids(
+        terminal_units, {{0, {.first = 0, .count = 3}}, {1, {.first = 3, .count = 3}},
+                            {2, {.first = 6, .count = 3}}});
 
     int n_local_equations = 0;
     TerminalUnits::assign_local_equation_ids(terminal_units, n_local_equations);
 
-    const auto row_map = create_row_map(MPI_COMM_WORLD, airways, terminal_units, {}, {}, {});
-    const auto col_map = create_column_map(MPI_COMM_WORLD, airways, terminal_units,
-        global_dof_per_ele, first_global_dof_of_ele, {}, {}, {});
-    TerminalUnits::assign_local_dof_ids(col_map, terminal_units);
+    const auto row_map = TestUtils::make_row_map(airways, terminal_units);
+    const auto col_map = TestUtils::make_column_map(airways, terminal_units);
+    TerminalUnits::assign_local_dof_ids(terminal_units, col_map);
 
     // Artificial dof vector: every terminal unit gets the case's (p1, p2, q)
     Vector<double> locally_relevant_dofs(col_map, true);
@@ -891,8 +878,8 @@ namespace
 
     if (model_case.reference_volume_linearization == ReferenceVolumeLinearization::Coupled)
     {
-      TerminalUnits::Recruitment::make_internal_state_updater(model.recruitment_model)(
-          model.data, locally_relevant_dofs, dt);
+      TerminalUnits::Recruitment::update_internal_state(
+          model.recruitment_model, model.data, locally_relevant_dofs, dt);
       for (size_t i = 0; i < model.data.number_of_elements(); ++i)
       {
         EXPECT_TRUE(std::holds_alternative<LinearPressureRecruitment>(model.recruitment_model));
@@ -902,13 +889,14 @@ namespace
       }
     }
 
-    TerminalUnits::create_evaluators(terminal_units);
-
     SparseMatrix jac(row_map, col_map, 3);
     // Assembly consumes the cached reference volume, so the model state must be synchronized with
-    // the dof vector first -- the solver does this via the state updaters on every dof change.
-    model.internal_state_updater(model.data, locally_relevant_dofs, dt);
-    model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+    // the dof vector first -- the solver does this in sync_state() on every dof change.
+    TerminalUnits::update_internal_state(model, locally_relevant_dofs, dt);
+    SparseMatrixTarget target(jac);
+    TerminalUnits::initialize_linearization(model, target);
+    target.complete_pattern();
+    TerminalUnits::evaluate_linearization(model, target, locally_relevant_dofs, dt);
 
     check_jacobian_column_against_fd(
         model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
@@ -919,8 +907,8 @@ namespace
 
     if (model_case.check_completed_jacobian_update)
     {
-      jac.complete();  // Sparsity pattern already filled the first time
-      model.jacobian_evaluator(model.data, jac, locally_relevant_dofs, dt);
+      // A second evaluation overwrites the state-dependent entries of the filled matrix.
+      TerminalUnits::evaluate_linearization(model, target, locally_relevant_dofs, dt);
       check_jacobian_column_against_fd(
           model.data.lid_p1, 0, model, jac, locally_relevant_dofs, dt, eps, row_map);
       check_jacobian_column_against_fd(
@@ -946,9 +934,9 @@ namespace
     const auto params = make_terminal_unit_parameters(model_case);
 
     TerminalUnitContainer terminal_units;
-    EXPECT_THROW(TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(
-                     terminal_units, 0, 0, params, static_cast<RheologicalModelType>(-1),
-                     ElasticityModelType::Linear, RecruitmentModelType::None),
+    EXPECT_THROW(TerminalUnits::add_terminal_unit(terminal_units, 0, 0,
+                     static_cast<RheologicalModelType>(-1), ElasticityModelType::Linear,
+                     RecruitmentModelType::None),
         Core::Exception);
   }
 

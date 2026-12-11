@@ -13,9 +13,7 @@
 #include "4C_reduced_lung_input.hpp"
 #include "4C_reduced_lung_terminal_unit_common.hpp"
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -28,6 +26,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct KelvinVoigt
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::
+        RheologicalModelType::KelvinVoigt;
+
     std::vector<double> viscosity_eta;
   };
 
@@ -39,6 +41,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct FourElementMaxwell
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::
+        RheologicalModelType::FourElementMaxwell;
+
     std::vector<double> viscosity_eta;
     std::vector<double> elasticity_E_m;
     std::vector<double> viscosity_eta_m;
@@ -59,94 +65,75 @@ namespace ReducedLung::TerminalUnits::Rheology
   using RheologicalModelType =
       ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::RheologicalModelType;
 
-  /**
-   * @brief Human-readable name for rheology enum values.
+  /*
+   * The rheological model owns the terminal-unit equation
+   *   p1 - p2 - p_el(V, v0) - (viscous terms) = 0,
+   * the elasticity model supplies p_el and its derivatives. All functions act on one model block.
    */
-  inline const char* rheological_model_name(const RheologicalModelType rheological_model_type)
-  {
-    switch (rheological_model_type)
-    {
-      case RheologicalModelType::KelvinVoigt:
-        return "KelvinVoigt";
-      case RheologicalModelType::FourElementMaxwell:
-        return "FourElementMaxwell";
-    }
-    FOUR_C_THROW("Unknown rheological model type enum value.");
-  }
 
   /**
-   * @brief Dispatch a rheology enum value to its concrete C++ model type.
+   * @brief Write the terminal-unit residuals of the block into @p residual.
+   */
+  void evaluate_residual(const RheologicalModel& rheological_model,
+      ElasticityModel& elasticity_model, const TerminalUnitData& data,
+      Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Define the fixed p1, p2, and q pattern of the terminal-unit rows of the block in
+   * @p target, see LinearizationTarget. The pattern is the same for all rheological models.
+   */
+  void initialize_linearization(const TerminalUnitData& data, LinearizationTarget& target);
+
+  /**
+   * @brief Write the p1, p2, and q entries of the terminal-unit rows into @p target.
    *
-   * The callable must provide templated overloads via
-   * `callable.template operator()<KelvinVoigt>()` and
-   * `callable.template operator()<FourElementMaxwell>()`.
+   * Coupled recruitment makes the pressure entries state-dependent as well as the q one.
    */
-  template <typename Callable>
-  void dispatch_rheological_model_type(
-      const RheologicalModelType rheological_model_type, Callable&& callable)
-  {
-    switch (rheological_model_type)
-    {
-      case RheologicalModelType::KelvinVoigt:
-        std::forward<Callable>(callable).template operator()<KelvinVoigt>();
-        return;
-      case RheologicalModelType::FourElementMaxwell:
-        std::forward<Callable>(callable).template operator()<FourElementMaxwell>();
-        return;
-    }
-    FOUR_C_THROW("Unknown rheological model type enum value.");
-  }
+  void evaluate_linearization(const RheologicalModel& rheological_model,
+      ElasticityModel& elasticity_model, const TerminalUnitData& data, AssemblyScratch& scratch,
+      LinearizationTarget& target, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      double dt);
 
   /**
-   * @brief Build residual evaluator callback for the concrete rheology variant.
+   * @brief Advance the rheology history to the accepted solution of the time step @p dt.
    */
-  ResidualEvaluator make_residual_evaluator(
-      RheologicalModel& rheological_model, Elasticity::ElasticPressureEvaluator pressure_evaluator);
+  void end_of_timestep(RheologicalModel& rheological_model, const TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build Jacobian evaluator callback for the concrete rheology variant.
+   * @brief Append the runtime output of the rheological model.
    */
-  JacobianEvaluator make_jacobian_evaluator(RheologicalModel& rheological_model,
-      Elasticity::ElasticPressurePartialsEvaluator elastic_pressure_partials_evaluator);
+  void append_output(const RheologicalModel& rheological_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
-   * @brief Build static structured tree-linearization row-pattern evaluator.
-   *
-   * The callback appends the terminal-unit p1, p2, and q entries once so dynamic assembly can
-   * replace their values without changing the row pattern.
+   * @brief Read the parameters of all elements of the block from the input and initialize the
+   * history.
    */
-  StaticTreeLinearizationEvaluator make_static_tree_linearization_evaluator(
-      RheologicalModel& rheological_model);
-
-  /**
-   * @brief Build dynamic structured tree-linearization evaluator for the concrete rheology variant.
-   *
-   * The callback combines elastic-pressure partials, recruitment derivatives, and rheology terms
-   * before writing p1, p2, and q coefficients through TreeLinearSolver.
-   */
-  TreeLinearizationEvaluator make_tree_linearization_evaluator(RheologicalModel& rheological_model,
-      Elasticity::ElasticPressurePartialsEvaluator elastic_pressure_partials_evaluator);
-
-  /**
-   * @brief Build internal-state updater callback for the concrete rheology variant.
-   */
-  InternalStateUpdater make_internal_state_updater(RheologicalModel& rheological_model);
-
-  /**
-   * @brief Build end-of-timestep callback for the concrete rheology variant.
-   */
-  EndOfTimestepRoutine make_end_of_timestep_routine(RheologicalModel& rheological_model);
-
-  /**
-   * @brief Build output evaluator callback for the concrete rheology variant.
-   */
-  OutputEvaluator make_output_evaluator(RheologicalModel& rheological_model);
-
-  /**
-   * @brief Append element parameters and initialize internal vectors for a concrete rheology model.
-   */
-  void append_model_parameters(RheologicalModel& rheological_model, int global_element_id,
+  void initialize(RheologicalModel& rheological_model, const TerminalUnitData& data,
       const ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel& parameters);
+
+  /**
+   * @brief Call @p visit(name, values) for every history vector of the rheological model, i.e.
+   * the state a restart has to restore. The names are part of the restart format.
+   */
+  template <typename Visitor>
+  void visit_history(KelvinVoigt& /*model*/, Visitor&& /*visit*/)
+  {
+  }
+
+  template <typename Visitor>
+  void visit_history(FourElementMaxwell& model, Visitor&& visit)
+  {
+    visit("terminal_unit_maxwell_pressure", model.maxwell_pressure_p_m);
+  }
+
+  template <typename Visitor>
+  void visit_history(RheologicalModel& rheological_model, Visitor&& visit)
+  {
+    std::visit([&](auto& model) { visit_history(model, visit); }, rheological_model);
+  }
 }  // namespace ReducedLung::TerminalUnits::Rheology
 
 FOUR_C_NAMESPACE_CLOSE

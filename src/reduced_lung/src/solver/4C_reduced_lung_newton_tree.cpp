@@ -12,6 +12,7 @@
 #include "4C_comm_mpi_utils.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_reduced_lung_newton_sparse.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_tree_linear_solver.hpp"
 #include "4C_solver_nonlin_nox_globaldata.hpp"
 #include "4C_solver_nonlin_nox_group.hpp"
@@ -44,37 +45,33 @@ namespace ReducedLung
     /**
      * @brief Evaluates reduced-lung residuals and tree linearizations for NOX callbacks.
      *
-     * The model state (locally relevant dofs and state updaters) is synced in every residual
-     * evaluation. The tree linearization reuses that state: @ref TreeGroup only requests a Jacobian
-     * at the state of the most recent residual evaluation, and NOX's final residual evaluation
-     * happens at the converged state, so the models are up to date after a solve.
+     * The system state is synced in every residual evaluation. The tree linearization reuses that
+     * state: @ref TreeGroup only requests a Jacobian at the state of the most recent residual
+     * evaluation, and NOX's final residual evaluation happens at the converged state, so the
+     * models are up to date after a solve.
      */
     class TreeModelEvaluator
     {
      public:
       explicit TreeModelEvaluator(const NewtonTreeContext& context)
-          : locally_relevant_dofs_(context.locally_relevant_dofs),
-            assembly_pipeline_(context.assembly_pipeline),
-            tree_linear_solver_(context.tree_linear_solver)
+          : system_(context.system), tree_linear_solver_(context.tree_linear_solver)
       {
+        FOUR_C_ASSERT_ALWAYS(tree_linear_solver_ != nullptr,
+            "ReducedLung::NewtonTree requires a valid tree linear solver.");
+        initialize_linearization(system_, *tree_linear_solver_);
       }
 
-      void set_time(double time, double dt)
-      {
-        current_time_ = time;
-        dt_ = dt;
-      }
+      void set_dt(double dt) { dt_ = dt; }
 
       void evaluate_res(const Core::LinAlg::Vector<double>& x, Core::LinAlg::Vector<double>& res)
       {
-        sync_state(x);
-
-        TEUCHOS_FUNC_TIME_MONITOR("ReducedLung::NewtonTree: 2) residual assembly");
-        res.put_scalar(0.0);
-        for (const auto& assemble_res : assembly_pipeline_.residual_assemblers)
         {
-          assemble_res(res, locally_relevant_dofs_, current_time_, dt_);
+          TEUCHOS_FUNC_TIME_MONITOR("ReducedLung::NewtonTree: 1) state update");
+          // The tree solver is serial-only, so sync_state() copies x.
+          sync_state(system_, x, dt_);
         }
+        TEUCHOS_FUNC_TIME_MONITOR("ReducedLung::NewtonTree: 2) residual assembly");
+        evaluate_residual(system_, res, dt_);
       }
 
       /**
@@ -83,7 +80,7 @@ namespace ReducedLung
       [[nodiscard]] bool is_synced_to(const Core::LinAlg::Vector<double>& x) const
       {
         return std::ranges::equal(
-            x.local_values_as_span(), locally_relevant_dofs_.local_values_as_span());
+            x.local_values_as_span(), system_.locally_relevant_dofs->local_values_as_span());
       }
 
       /**
@@ -92,23 +89,7 @@ namespace ReducedLung
       void evaluate_tree_linearization()
       {
         TEUCHOS_FUNC_TIME_MONITOR("ReducedLung::NewtonTree: 3) tree linearization assembly");
-        if (!tree_linearization_static_initialized_)
-        {
-          TEUCHOS_FUNC_TIME_MONITOR(
-              "ReducedLung::NewtonTree: 3.1) static tree linearization assembly");
-          for (const auto& static_assembler :
-              assembly_pipeline_.tree_linearization_static_assemblers)
-          {
-            static_assembler(*tree_linear_solver_);
-          }
-          tree_linearization_static_initialized_ = true;
-        }
-        for (const auto& tree_linearization_assembler :
-            assembly_pipeline_.tree_linearization_assemblers)
-        {
-          tree_linearization_assembler(
-              *tree_linear_solver_, locally_relevant_dofs_, current_time_, dt_);
-        }
+        evaluate_linearization(system_, *tree_linear_solver_, dt_);
       }
 
       /**
@@ -122,31 +103,9 @@ namespace ReducedLung
       }
 
      private:
-      /**
-       * @brief Copy x to the locally relevant dof vector and update the models.
-       *
-       * The tree solver is serial-only, where x and the locally relevant dof vector share the same
-       * local layout, so a plain copy suffices.
-       */
-      void sync_state(const Core::LinAlg::Vector<double>& x)
-      {
-        TEUCHOS_FUNC_TIME_MONITOR("ReducedLung::NewtonTree: 1) state update");
-        locally_relevant_dofs_.update(1.0, x, 0.0);
-
-        for (const auto& update_state : assembly_pipeline_.state_updaters)
-        {
-          update_state(locally_relevant_dofs_, dt_);
-        }
-      }
-
-      Core::LinAlg::Vector<double>& locally_relevant_dofs_;
-      NonlinearSolverAssemblyPipeline assembly_pipeline_;
+      System& system_;
       std::shared_ptr<TreeLinearSolver> tree_linear_solver_;
-
-      bool tree_linearization_static_initialized_ = false;
-
       double dt_ = 0.0;
-      double current_time_ = 0.0;
     };
 
     /**
@@ -321,14 +280,6 @@ namespace ReducedLung
       FOUR_C_ASSERT_ALWAYS(Core::Communication::num_mpi_ranks(context.comm) == 1,
           "ReducedLung::NewtonTree is serial-only, but the run uses {} MPI ranks.",
           Core::Communication::num_mpi_ranks(context.comm));
-      FOUR_C_ASSERT_ALWAYS(context.tree_linear_solver != nullptr,
-          "ReducedLung::NewtonTree requires a valid tree linear solver.");
-      FOUR_C_ASSERT_ALWAYS(!context.assembly_pipeline.residual_assemblers.empty(),
-          "ReducedLung::NewtonTree requires at least one residual assembler callback.");
-      FOUR_C_ASSERT_ALWAYS(
-          !context.assembly_pipeline.tree_linearization_static_assemblers.empty() ||
-              !context.assembly_pipeline.tree_linearization_assemblers.empty(),
-          "ReducedLung::NewtonTree requires tree-linearization assembler callbacks.");
 
       // The tree linear system needs neither a Core::LinAlg::Solver nor a Jacobian interface.
       const std::shared_ptr<NOX::Nln::Interface::RequiredBase> required_interface =
@@ -381,10 +332,10 @@ namespace ReducedLung
 
   NewtonTree::~NewtonTree() = default;
 
-  unsigned int NewtonTree::solve(double time, double dt)
+  unsigned int NewtonTree::solve(double dt)
   {
     Implementation& impl = *implementation_;
-    impl.evaluator.set_time(time, dt);
+    impl.evaluator.set_dt(dt);
 
     impl.nox_solver->reset(*impl.x_nox);
     const ::NOX::StatusTest::StatusType status = impl.nox_solver->solve();
@@ -393,13 +344,12 @@ namespace ReducedLung
     const double res_norm = impl.res_test->getNormF();
 
     FOUR_C_ASSERT_ALWAYS(impl.finite_value_test->getStatus() != ::NOX::StatusTest::Failed,
-        "ReducedLung::NewtonTree encountered a non-finite residual at time {} after {} Newton "
-        "corrections.",
-        time, iterations);
+        "ReducedLung::NewtonTree encountered a non-finite residual after {} Newton corrections.",
+        iterations);
     FOUR_C_ASSERT_ALWAYS(status == ::NOX::StatusTest::Converged,
-        "ReducedLung::NewtonTree did not converge at time {} after {} Newton corrections. "
-        "Final residual norm: {}.",
-        time, iterations, res_norm);
+        "ReducedLung::NewtonTree did not converge after {} Newton corrections. Final residual "
+        "norm: {}.",
+        iterations, res_norm);
 
     impl.x_nox->update(1.0, impl.nox_solver->getSolutionGroup().getX(), 0.0);
 

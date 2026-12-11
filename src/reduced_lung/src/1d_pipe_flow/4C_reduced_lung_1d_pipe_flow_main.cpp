@@ -24,7 +24,7 @@
 #include "4C_reduced_lung_1d_pipe_flow_outlet.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_resulttest.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_structured_tree.hpp"
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_mesh.hpp"
 #include "4C_utils_function.hpp"
 #include "4C_utils_function_of_time.hpp"
 #include "4C_utils_local_newton.hpp"

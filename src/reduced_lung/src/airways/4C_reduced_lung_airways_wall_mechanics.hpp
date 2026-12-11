@@ -13,13 +13,16 @@
 #include "4C_reduced_lung_airways_common.hpp"
 #include "4C_reduced_lung_airways_flow_resistance.hpp"
 #include "4C_reduced_lung_input.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <utility>
 #include <variant>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
+
+namespace ReducedLung::BoundaryConditions
+{
+  struct BoundaryConditionContainer;
+}
 
 namespace ReducedLung::Airways
 {
@@ -28,6 +31,11 @@ namespace ReducedLung::Airways
    */
   struct RigidWall
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::Airways::WallModelType::Rigid;
+
+    //! Wall equations per airway element.
+    static constexpr int n_state_equations = 0;
   };
 
   /**
@@ -40,18 +48,28 @@ namespace ReducedLung::Airways
    */
   struct KelvinVoigtWall
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::Airways::WallModelType::KelvinVoigt;
+
+    //! Wall equations per airway element: the mass balance of the compliant airway.
+    static constexpr int n_state_equations = 1;
+
     std::vector<double> wall_poisson_ratio;
     std::vector<double> wall_elasticity;
     std::vector<double> wall_thickness;
     std::vector<double> viscous_time_constant;
     std::vector<double> viscous_phase_shift;
-    std::vector<double> area_n;
+    //! Elastic and viscous wall coefficients, fixed by the parameters and the reference area.
+    std::vector<double> beta_w;
+    std::vector<double> gamma_w;
 
+    //! Lumen area of the last accepted time step.
+    std::vector<double> area_n;
+    //! Lumen area, compliance, and viscous resistance at the current dofs.
     std::vector<double> area;
     std::vector<double> viscous_resistance_Rvisc;
     std::vector<double> compliance_C;
-    std::vector<double> gamma_w;
-    std::vector<double> beta_w;
 
     using ExternalPressureType =
         ReducedLungParameters::LungTree::Airways::WallModel::KelvinVoigt::ExternalPressure::Type;
@@ -79,108 +97,101 @@ namespace ReducedLung::Airways::WallMechanics
    */
   using WallModelType = ReducedLungParameters::LungTree::Airways::WallModelType;
 
-  /**
-   * @brief Human-readable name for airway wall-model enum values.
+  /*
+   * The wall model owns the equations of an airway: the momentum equation, and for compliant walls
+   * also the mass balance. The flow model supplies the resistance and inertia in them for the
+   * FlowState the wall hands it; the wall applies the chain rule through its area. All functions
+   * act on one model block; the buffers in @p scratch are overwritten.
    */
-  inline const char* wall_model_name(const WallModelType wall_model_type)
+
+  /**
+   * @brief Write the airway residuals of the block into @p residual.
+   */
+  void evaluate_residual(const WallModel& wall_model, const FlowModel& flow_model,
+      const AirwayData& data, AssemblyScratch& scratch, Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Define the fixed pattern of the airway rows of the block in @p target, see
+   * LinearizationTarget.
+   */
+  void initialize_linearization(
+      const WallModel& wall_model, const AirwayData& data, LinearizationTarget& target);
+
+  /**
+   * @brief Write the state-dependent flow entries of the airway rows of the block into @p target.
+   */
+  void evaluate_linearization(const WallModel& wall_model, const FlowModel& flow_model,
+      const AirwayData& data, AssemblyScratch& scratch, LinearizationTarget& target,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief The state the flow model sees: the lumen area and the flows of all elements of the
+   * block. The flows are stored in @p scratch, so the result is valid until it is overwritten.
+   */
+  FlowState flow_state(const WallModel& wall_model, const AirwayData& data,
+      AssemblyScratch& scratch, const Core::LinAlg::Vector<double>& locally_relevant_dofs);
+
+  /**
+   * @brief Update the state-dependent wall quantities, e.g. area and compliance, from the dofs.
+   */
+  void update_internal_state(WallModel& wall_model, const AirwayData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Evaluate the inputs of the wall that stay constant over the Newton solve of the step
+   * the boundary conditions were prepared for, e.g. an external pressure that follows a pleural
+   * pressure definition.
+   */
+  void prepare_step(WallModel& wall_model, const AirwayData& data,
+      const BoundaryConditions::BoundaryConditionContainer& boundary_conditions);
+
+  /**
+   * @brief Take the inputs of the last prepare_step() as the history, as if that step had been
+   * accepted. Starts the simulation from the inputs at the initial time.
+   */
+  void accept_step_inputs(WallModel& wall_model, const AirwayData& data);
+
+  /**
+   * @brief Advance the wall history to the accepted solution of the time step @p dt.
+   */
+  void end_of_timestep(WallModel& wall_model, const AirwayData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Append the runtime output of the wall model.
+   */
+  void append_output(const WallModel& wall_model, const AirwayData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
+
+  /**
+   * @brief Read the parameters of all elements of the block from the input and initialize the
+   * wall state at the reference area.
+   */
+  void initialize(WallModel& wall_model, const AirwayData& data,
+      const ReducedLungParameters::LungTree::Airways::WallModel& parameters);
+
+  /**
+   * @brief Call @p visit(name, values) for every history vector of the wall, i.e. the state a
+   * restart has to restore. The names are part of the restart format.
+   */
+  template <typename Visitor>
+  void visit_history(RigidWall& /*wall*/, Visitor&& /*visit*/)
   {
-    switch (wall_model_type)
-    {
-      case WallModelType::Rigid:
-        return "Rigid";
-      case WallModelType::KelvinVoigt:
-        return "KelvinVoigt";
-    }
-    FOUR_C_THROW("Unknown airway wall model type enum value.");
   }
 
-  /**
-   * @brief Dispatch a wall-model enum value to its concrete C++ model type.
-   */
-  template <typename Callable>
-  void dispatch_wall_model_type(const WallModelType wall_model_type, Callable&& callable)
+  template <typename Visitor>
+  void visit_history(KelvinVoigtWall& wall, Visitor&& visit)
   {
-    switch (wall_model_type)
-    {
-      case WallModelType::Rigid:
-        std::forward<Callable>(callable).template operator()<RigidWall>();
-        return;
-      case WallModelType::KelvinVoigt:
-        std::forward<Callable>(callable).template operator()<KelvinVoigtWall>();
-        return;
-    }
-    FOUR_C_THROW("Unknown airway wall model type enum value.");
+    visit("airway_area_n", wall.area_n);
+    visit("airway_external_pressure_n", wall.external_pressure_n);
   }
 
-  /**
-   * @brief Compile-time number of wall state equations per airway element for model type @p W.
-   */
-  template <typename W>
-  struct WallModelStateCount
+  template <typename Visitor>
+  void visit_history(WallModel& wall_model, Visitor&& visit)
   {
-  };
-
-  template <>
-  struct WallModelStateCount<RigidWall>
-  {
-    static constexpr int value = 0;
-  };
-
-  template <>
-  struct WallModelStateCount<KelvinVoigtWall>
-  {
-    static constexpr int value = 1;
-  };
-
-  /**
-   * @brief Build residual evaluator callback for the concrete wall-model variant.
-   */
-  ResidualEvaluator make_residual_evaluator(WallModel& wall_model, FlowModel& flow_model);
-
-  /**
-   * @brief Build Jacobian evaluator callback for the concrete wall-model variant.
-   */
-  JacobianEvaluator make_jacobian_evaluator(WallModel& wall_model, FlowModel& flow_model);
-
-  /**
-   * @brief Build static structured tree-linearization row-pattern evaluator for a wall model.
-   *
-   * The callback appends wall-model-specific row entries once so later dynamic assembly can replace
-   * only the flow-dependent coefficients.
-   */
-  StaticTreeLinearizationEvaluator make_static_tree_linearization_evaluator(WallModel& wall_model);
-
-  /**
-   * @brief Build dynamic structured tree-linearization evaluator callback for a wall/flow-model
-   * pair.
-   *
-   * The callback evaluates resistance, inertia, and wall derivatives into reusable scratch buffers
-   * and writes them through TreeLinearSolver.
-   */
-  TreeLinearizationEvaluator make_tree_linearization_evaluator(
-      WallModel& wall_model, FlowModel& flow_model);
-
-  /**
-   * @brief Build internal-state updater callback for the concrete wall-model variant.
-   */
-  InternalStateUpdater make_internal_state_updater(
-      WallModel& wall_model, FlowModelInternalStateUpdater flow_state_updater);
-
-  /**
-   * @brief Build output evaluator callback for the concrete wall-model variant.
-   */
-  OutputEvaluator make_output_evaluator(WallModel& wall_model);
-
-  /**
-   * @brief Build end-of-timestep callback for the concrete wall-model variant.
-   */
-  EndOfTimestepRoutine make_end_of_timestep_routine(WallModel& wall_model);
-
-  /**
-   * @brief Append element parameters and initialize vectors for a concrete wall model.
-   */
-  void append_model_parameters(WallModel& wall_model, int global_element_id,
-      const ReducedLungParameters::LungTree::Airways::WallModel& parameters, double ref_area);
+    std::visit([&](auto& wall) { visit_history(wall, visit); }, wall_model);
+  }
 }  // namespace ReducedLung::Airways::WallMechanics
 
 FOUR_C_NAMESPACE_CLOSE
