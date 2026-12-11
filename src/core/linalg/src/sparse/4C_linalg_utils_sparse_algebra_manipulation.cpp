@@ -15,6 +15,8 @@
 #include <Teuchos_ArrayRCP.hpp>
 #include <Teuchos_TimeMonitor.hpp>
 
+#include <algorithm>
+
 FOUR_C_NAMESPACE_OPEN
 
 /*----------------------------------------------------------------------*
@@ -850,6 +852,30 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::redistribute(
   return permsrc;
 }
 
+namespace
+{
+  // GID transforms preserve local row order, so each output row needs at least the width of
+  // its corresponding input row. Keep the original estimate for dynamic matrices.
+  std::shared_ptr<Core::LinAlg::SparseMatrix> allocate_gid_transform_matrix(
+      const Core::LinAlg::SparseMatrix& inmat, const Core::LinAlg::Map& newrowmap,
+      bool explicit_dirichlet)
+  {
+    using SparseMatrix = Core::LinAlg::SparseMatrix;
+    constexpr int minimum_entries = 100;
+    if (SparseMatrix::default_crs_storage_profile() ==
+        SparseMatrix::StorageProfile::dynamic_profile)
+      return std::make_shared<SparseMatrix>(newrowmap, minimum_entries, explicit_dirichlet, true);
+
+    std::vector<int> capacities(newrowmap.num_my_elements(), minimum_entries);
+    FOUR_C_ASSERT(inmat.num_my_rows() <= newrowmap.num_my_elements(),
+        "GID transform output row map has fewer local rows than its input.");
+    for (int i = 0; i < inmat.num_my_rows(); ++i)
+      capacities[i] = std::max(capacities[i], inmat.num_my_entries(i));
+    return std::make_shared<SparseMatrix>(newrowmap, capacities,
+        SparseMatrix::StorageProfile::static_profile, explicit_dirichlet, true);
+  }
+}  // namespace
+
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
 std::shared_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::matrix_row_transform_gids(
@@ -857,7 +883,7 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::matrix_row_transform_g
 {
   // initialize output matrix
   std::shared_ptr<Core::LinAlg::SparseMatrix> outmat =
-      std::make_shared<Core::LinAlg::SparseMatrix>(newrowmap, 100, false, true);
+      allocate_gid_transform_matrix(inmat, newrowmap, false);
 
   // transform input matrix to newrowmap
   for (int i = 0; i < inmat.num_my_rows(); ++i)
@@ -890,7 +916,7 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::matrix_col_transform_g
 {
   // initialize output matrix
   std::shared_ptr<Core::LinAlg::SparseMatrix> outmat =
-      std::make_shared<Core::LinAlg::SparseMatrix>(inmat.row_map(), 100, false, true);
+      allocate_gid_transform_matrix(inmat, inmat.row_map(), false);
 
   // mapping of column gids
   std::map<int, int> gidmap;
@@ -945,7 +971,7 @@ std::shared_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::matrix_row_col_transfo
 {
   // initialize output matrix
   std::shared_ptr<Core::LinAlg::SparseMatrix> outmat =
-      std::make_shared<Core::LinAlg::SparseMatrix>(newrowmap, 100, true, true);
+      allocate_gid_transform_matrix(inmat, newrowmap, true);
 
   // mapping of column gids
   std::map<int, int> gidmap;

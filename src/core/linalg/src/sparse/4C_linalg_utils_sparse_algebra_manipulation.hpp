@@ -393,6 +393,7 @@ namespace Core::LinAlg
    * @param inmat Matrix on which the row and column maps will be transformed
    * @param newrowmap New row map used for the given input matrix
    *
+   * With static CRS storage, output rows reserve the corresponding input row widths.
    * \post Output matrix will be fill_complete()
    */
   std::shared_ptr<Core::LinAlg::SparseMatrix> matrix_row_transform_gids(
@@ -411,6 +412,7 @@ namespace Core::LinAlg
    * @param newdomainmap New domain map used for the given input matrix, which will indirectly
    * transform the column map of the given input matrix
    *
+   * With static CRS storage, output rows reserve the corresponding input row widths.
    * \post Output matrix will be fill_complete()
    */
   std::shared_ptr<Core::LinAlg::SparseMatrix> matrix_col_transform_gids(
@@ -431,6 +433,7 @@ namespace Core::LinAlg
    * @param newdomainmap New domain map used for the given input matrix, which will indirectly
    * transform the column map of the given input matrix
    *
+   * With static CRS storage, output rows reserve the corresponding input row widths.
    * \post Output matrix will be fill_complete()
    */
   std::shared_ptr<Core::LinAlg::SparseMatrix> matrix_row_col_transform_gids(
