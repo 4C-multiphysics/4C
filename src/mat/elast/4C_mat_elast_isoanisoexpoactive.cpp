@@ -7,14 +7,16 @@
 // eigene 4C Materialklasse IsoAnisoExpoActive fuer aktive Muskelmaterialien
 
 #include "4C_mat_elast_isoanisoexpoactive.hpp"
-#include <cmath>
-#include <iostream>  
+
 #include "4C_comm_pack_helpers.hpp"
 #include "4C_linalg_FADmatrix_utils.hpp"
 #include "4C_linalg_symmetric_tensor.hpp"
 #include "4C_linalg_tensor_generators.hpp"
 #include "4C_mat_elast_aniso_structuraltensor_strategy.hpp"
 #include "4C_material_parameter_base.hpp"
+
+#include <cmath>
+#include <iostream>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -33,8 +35,7 @@ Mat::Elastic::PAR::IsoAnisoExpoActive::IsoAnisoExpoActive(
 {
 }
 
-Mat::Elastic::IsoAnisoExpoActive::IsoAnisoExpoActive(
-    Mat::Elastic::PAR::IsoAnisoExpoActive* params)
+Mat::Elastic::IsoAnisoExpoActive::IsoAnisoExpoActive(Mat::Elastic::PAR::IsoAnisoExpoActive* params)
     : params_(params),
       anisotropy_extension_(params_->init_, params_->gamma_, params_->adapt_angle_ != 0,
           params_->structural_tensor_strategy(), {0})
@@ -78,19 +79,18 @@ void Mat::Elastic::IsoAnisoExpoActive::setup(int numgp, const Discret::Elements:
   {
     const double zx = fibers.element_fibers[1](0);
     const double zy = fibers.element_fibers[1](1);
-    z_ref_ = (std::abs(zy) > 1e-12) ? zx / zy : 0.0;   // z = n_x / n_y, normierungs-fest
+    z_ref_ = (std::abs(zy) > 1e-12) ? zx / zy : 0.0;  // z = n_x / n_y, normierungs-fest
   }
 }
 
 void Mat::Elastic::IsoAnisoExpoActive::add_strain_energy(double& psi,
     const Core::LinAlg::Matrix<3, 1>& prinv, const Core::LinAlg::Matrix<3, 1>& modinv,
-    const Core::LinAlg::SymmetricTensor<double, 3, 3>& glstrain, const int gp,
-    const int eleGID)
+    const Core::LinAlg::SymmetricTensor<double, 3, 3>& glstrain, const int gp, const int eleGID)
 {
   // Psi^smc = 0.5 * mu_smc * [ sqrt(I4) + u_rs - 1 ]^4
   // At z=0: u_rs = urs0 + a0_contraction
   const double u_rs = params_->urs0_ + params_->a0_contraction_;
-  const double f    = lambdaact_ + u_rs - 1.0;  // lambdaact_ = sqrt(I4) = lambda_f
+  const double f = lambdaact_ + u_rs - 1.0;  // lambdaact_ = sqrt(I4) = lambda_f
   psi += 0.5 * params_->mue_smc_ * f * f * f * f;
 }
 
@@ -128,7 +128,7 @@ void Mat::Elastic::IsoAnisoExpoActive::add_active_stress_cmat_aniso(
   const auto& M = anisotropy_extension_.get_structural_tensor(gp, 0);
 
   const double lambda_sq = Core::LinAlg::ddot(CM, M);
-  const double lambda    = std::sqrt(lambda_sq);  // = sqrt(I4) je GP = Faserdehnung
+  const double lambda = std::sqrt(lambda_sq);  // = sqrt(I4) je GP = Faserdehnung
 
   // --- Wandernde Aktivierungswelle: u_rs(z, t) (Peirlinck et al.) ---
   // urs0                    for   t - t0 <= z/v
@@ -140,7 +140,7 @@ void Mat::Elastic::IsoAnisoExpoActive::add_active_stress_cmat_aniso(
     // xi = wie weit die Wellenfront die Materialposition z schon passiert hat (Wellenkoordinate)
     const double xi = params_->v_ * (totaltime - params_->t0_) - z_ref_;
     //                = v · (t − t0)              − z
-    if (xi > 0.0 && xi < params_->delta_l_) //abfangen der stelle wo die Welle grade aktiv ist
+    if (xi > 0.0 && xi < params_->delta_l_)  // abfangen der stelle wo die Welle grade aktiv ist
     {
       // glatter Puls: 0 an den Segmenträndern, Maximum in der Segmentmitte
       // (cos^2 zentriert auf xi = DELTA_L/2; ggf. gegen Fig. im Paper abgleichen)
@@ -155,27 +155,25 @@ void Mat::Elastic::IsoAnisoExpoActive::add_active_stress_cmat_aniso(
   }
 
   // ===================== TEMP-DEBUG (danach wieder raus) =====================
- // TEMP-DEBUG: unabhängig von z, feuert für ein paar Muskelelemente
-if (gp == 0 && eleGID % 200 == 0)
-{
-  std::cout << "[urs-debug] ele=" << eleGID
-            << "  t="   << totaltime
-            << "  z="   << z_ref_
-            << "  u_rs=" << u_rs << std::endl;
-}
+  // TEMP-DEBUG: unabhängig von z, feuert für in paar Muskelelemente
+  if (gp == 0 && eleGID % 200 == 0)
+  {
+    std::cout << "[urs-debug] ele=" << eleGID << "  t=" << totaltime << "  z=" << z_ref_
+              << "  u_rs=" << u_rs << std::endl;
+  }
   // ==========================================================================
 
 
-  const double f       = lambda + u_rs - 1.0;
-  const double dPIact  = 2.0 * params_->mue_smc_ * f * f * f;  // dPsi_smc/dlambda
+  const double f = lambda + u_rs - 1.0;
+  const double dPIact = 2.0 * params_->mue_smc_ * f * f * f;  // dPsi_smc/dlambda
 
-  stress += dPIact / lambda_sq * M;
+  stress += dPIact / lambda * M;
 
   // Konsistenter Materialtangens dS/dE = 2*dS/dC (u_rs haengt nicht von C ab):
   //   Term 1: Ableitung von dPIact nach lambda -> +6*mue*f^2 / (lambda*I4)
   //   Term 2: geometrischer Anteil d(1/I4)/dC  -> -2*dPIact / I4^2
-  const double dSdE = 6.0 * params_->mue_smc_ * f * f / (lambda * lambda_sq) -
-                      2.0 * dPIact / (lambda_sq * lambda_sq);
+  const double dSdE =
+      6.0 * params_->mue_smc_ * f * f / (lambda * lambda_sq) - dPIact / (lambda_sq * lambda_sq);
   cmat += dSdE * Core::LinAlg::dyadic(M, M);
 }
 
@@ -190,8 +188,8 @@ void Mat::Elastic::IsoAnisoExpoActive::evaluate_first_derivatives_aniso(
 }
 
 void Mat::Elastic::IsoAnisoExpoActive::evaluate_second_derivatives_aniso(
-    Core::LinAlg::Matrix<3, 1>& ddPII_aniso,
-    Core::LinAlg::SymmetricTensor<double, 3, 3> const& rcg, int gp, int eleGID)
+    Core::LinAlg::Matrix<3, 1>& ddPII_aniso, Core::LinAlg::SymmetricTensor<double, 3, 3> const& rcg,
+    int gp, int eleGID)
 {
   (void)rcg;
   (void)gp;
@@ -202,8 +200,8 @@ void Mat::Elastic::IsoAnisoExpoActive::evaluate_second_derivatives_aniso(
 template <typename T>
 void Mat::Elastic::IsoAnisoExpoActive::get_derivatives_aniso(
     Core::LinAlg::Matrix<2, 1, T>& dPI_aniso, Core::LinAlg::Matrix<3, 1, T>& ddPII_aniso,
-    Core::LinAlg::Matrix<4, 1, T>& dddPIII_aniso,
-    const Core::LinAlg::SymmetricTensor<T, 3, 3>& rcg, const int gp, const int eleGID) const
+    Core::LinAlg::Matrix<4, 1, T>& dddPIII_aniso, const Core::LinAlg::SymmetricTensor<T, 3, 3>& rcg,
+    const int gp, const int eleGID) const
 {
   (void)rcg;
   (void)gp;
@@ -216,8 +214,8 @@ void Mat::Elastic::IsoAnisoExpoActive::get_derivatives_aniso(
 void Mat::Elastic::IsoAnisoExpoActive::add_stress_aniso_principal(
     const Core::LinAlg::SymmetricTensor<double, 3, 3>& rcg,
     Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3>& cmat,
-    Core::LinAlg::SymmetricTensor<double, 3, 3>& stress,
-    const Teuchos::ParameterList& params, const int gp, const int eleGID)
+    Core::LinAlg::SymmetricTensor<double, 3, 3>& stress, const Teuchos::ParameterList& params,
+    const int gp, const int eleGID)
 {
   (void)rcg;
   (void)cmat;
@@ -247,7 +245,7 @@ double Mat::Elastic::IsoAnisoExpoActive::evaluated_psi_active() const
   // (Chain rule: dPsi/dI4 * dI4/dlambda = dPsi/dI4 * 2*lambda,
   //  but active stress needs dPsi/dlambda directly)
   const double u_rs = params_->urs0_ + params_->a0_contraction_;
-  const double f    = lambdaact_ + u_rs - 1.0;
+  const double f = lambdaact_ + u_rs - 1.0;
   return 2.0 * params_->mue_smc_ * f * f * f;
 }
 
@@ -266,8 +264,8 @@ template void Mat::Elastic::IsoAnisoExpoActive::evaluate_active_stress_cmat_anis
     Core::LinAlg::SymmetricTensor<double, 3, 3>&, int, const int) const;
 template void Mat::Elastic::IsoAnisoExpoActive::evaluate_active_stress_cmat_aniso<FAD>(
     Core::LinAlg::SymmetricTensor<FAD, 3, 3> const&,
-    Core::LinAlg::SymmetricTensor<FAD, 3, 3, 3, 3>&,
-    Core::LinAlg::SymmetricTensor<FAD, 3, 3>&, int, const int) const;
+    Core::LinAlg::SymmetricTensor<FAD, 3, 3, 3, 3>&, Core::LinAlg::SymmetricTensor<FAD, 3, 3>&, int,
+    const int) const;
 template void Mat::Elastic::IsoAnisoExpoActive::evaluate_func<double>(
     double&, Core::LinAlg::SymmetricTensor<double, 3, 3> const&, int, const int) const;
 template void Mat::Elastic::IsoAnisoExpoActive::evaluate_func<FAD>(
