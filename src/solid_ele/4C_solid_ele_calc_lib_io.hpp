@@ -17,6 +17,7 @@
 #include "4C_linalg_fixedsizematrix_voigt_notation.hpp"
 #include "4C_linalg_tensor_generators.hpp"
 #include "4C_solid_ele_calc_lib.hpp"
+#include "4C_solid_ele_formulation.hpp"
 #include "4C_solid_ele_utils.hpp"
 #include "4C_structure_new_gauss_point_data_output_manager.hpp"
 #include "4C_structure_new_input.hpp"
@@ -381,6 +382,37 @@ namespace Discret::Elements
     }
 
     return current_volume;
+  }
+
+  /*!
+   * @brief Write the volume that a Gauss point represents in the reference (column 0) and in the
+   * current (column 1) configuration to a row of @p data
+   *
+   * For linear kinematics, both columns hold the reference volume.
+   *
+   * @tparam celltype : Cell type
+   * @tparam SolidFormulation : Formulation of the element; decides on linear kinematics
+   * @param element_properties (in) : Properties of the element (plane assumption for 2D)
+   * @param jacobian_mapping (in) : Quantities of the Jacobian mapping at the Gauss point
+   * @param nodal_coordinates (in) : Reference and current coordinates of the nodes of the element
+   * @param stress (in) : Stress container; used for plane stress to access the out-of-plane strain
+   * @param reference_volume (in) : Volume that the Gauss point represents in the reference
+   * configuration, i.e., the integration factor
+   * @param data (in/out) : Matrix with one row per Gauss point and two columns
+   * @param row (in) : Row of the Gauss point
+   */
+  template <Core::FE::CellType celltype, typename SolidFormulation>
+  void assemble_gauss_point_volumes_to_matrix_row(
+      const ElementProperties<celltype>& element_properties,
+      const JacobianMapping<celltype>& jacobian_mapping,
+      const ElementNodes<celltype>& nodal_coordinates, const Stress<celltype>& stress,
+      const double reference_volume, Core::LinAlg::SerialDenseMatrix& data, const int row)
+  {
+    data(row, 0) = reference_volume;
+    data(row, 1) = is_linear_kinematics<SolidFormulation>
+                       ? reference_volume
+                       : evaluate_current_gauss_point_volume(element_properties, jacobian_mapping,
+                             nodal_coordinates, stress, reference_volume);
   }
 
   /*!

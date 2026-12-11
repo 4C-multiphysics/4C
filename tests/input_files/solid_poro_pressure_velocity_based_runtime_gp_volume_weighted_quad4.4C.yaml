@@ -1,0 +1,159 @@
+TITLE:
+  - "Element stress and strain weighted with the Gauss point volumes"
+  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for four distorted SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4"
+  - "elements with two materials, plane strain and nonlinear kinematics."
+  - "The left edge is fixed, the right edge carries the line load 1 in x-direction."
+  - "Element 1 has a scalar transport type (TYPE Poro) and therefore evaluates its stress with the"
+  - "solid-scatra calculation, the other elements use the solid calculation."
+  - "The Cauchy stress is weighted with the Gauss point volumes of the current configuration, the"
+  - "Green-Lagrange strain with those of the reference configuration."
+PROBLEM SIZE:
+  DIM: 2
+PROBLEM TYPE:
+  PROBLEMTYPE: "Poroelasticity"
+IO:
+  STRUCT_STRESS: "Cauchy"
+  STRUCT_STRAIN: "GL"
+IO/RUNTIME VTK OUTPUT:
+  INTERVAL_STEPS: 1
+  OUTPUT_DATA_FORMAT: ascii
+IO/RUNTIME VTK OUTPUT/STRUCTURE:
+  OUTPUT_STRUCTURE: true
+  DISPLACEMENT: true
+  STRESS_STRAIN: true
+  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+STRUCTURAL DYNAMIC:
+  DYNAMICTYPE: "OneStepTheta"
+  DAMPING: "Material"
+  LINEAR_SOLVER: 1
+STRUCTURAL DYNAMIC/ONESTEPTHETA:
+  THETA: 0.66
+FLUID DYNAMIC:
+  LINEAR_SOLVER: 1
+FLUID DYNAMIC/POROUS-FLOW STABILIZATION:
+  SUPG: false
+  GRAD_DIV: false
+  RSTAB: "rstab_gls"
+  DEFINITION_TAU: "Franca_Madureira_Valentin_Badia_Codina"
+  EVALUATION_TAU: "integration_point"
+  EVALUATION_MAT: "integration_point"
+POROELASTICITY DYNAMIC:
+  NUMSTEP: 1
+  MAXTIME: 1
+  TIMESTEP: 1
+  ITEMAX: 20
+  TOLRES_GLOBAL: 1e-10
+  TOLINC_GLOBAL: 1e-10
+  SECONDORDER: false
+  CONTIPARTINT: false
+  LINEAR_SOLVER: 1
+SOLVER 1:
+  SOLVER: "UMFPACK"
+  NAME: "Solver"
+MATERIALS:
+  - MAT: 1
+    MAT_StructPoro:
+      MATID: 10
+      POROLAWID: 4
+      INITPOROSITY: 0.4
+  - MAT: 10
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 10
+      NUE: 0.3
+      DENS: 0.1
+  - MAT: 2
+    MAT_StructPoro:
+      MATID: 20
+      POROLAWID: 4
+      INITPOROSITY: 0.4
+  - MAT: 20
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 100
+      NUE: 0.2
+      DENS: 0.1
+  - MAT: 3
+    MAT_FluidPoro:
+      DYNVISCOSITY: 0.01
+      DENSITY: 1
+      PERMEABILITY: 0.01
+  - MAT: 4
+    MAT_PoroLawLinear:
+      BULKMODULUS: 100
+CLONING MATERIAL MAP:
+  - SRC_FIELD: "structure"
+    SRC_MAT: 1
+    TAR_FIELD: "porofluid"
+    TAR_MAT: 3
+  - SRC_FIELD: "structure"
+    SRC_MAT: 2
+    TAR_FIELD: "porofluid"
+    TAR_MAT: 3
+DESIGN LINE DIRICH CONDITIONS:
+  - E: 1
+    NUMDOF: 2
+    ONOFF: [1, 1]
+    VAL: [0, 0]
+    FUNCT: [0, 0]
+DESIGN LINE NEUMANN CONDITIONS:
+  - E: 2
+    NUMDOF: 6
+    ONOFF: [1, 0, 0, 0, 0, 0]
+    VAL: [1, 0, 0, 0, 0, 0]
+    FUNCT: [0, 0, 0, 0, 0, 0]
+DESIGN SURFACE POROCOUPLING CONDITION:
+  - E: 1
+DLINE-NODE TOPOLOGY:
+  - "NODE 1 DLINE 1"
+  - "NODE 4 DLINE 1"
+  - "NODE 7 DLINE 1"
+  - "NODE 3 DLINE 2"
+  - "NODE 6 DLINE 2"
+  - "NODE 9 DLINE 2"
+DSURF-NODE TOPOLOGY:
+  - "NODE 1 DSURFACE 1"
+  - "NODE 2 DSURFACE 1"
+  - "NODE 3 DSURFACE 1"
+  - "NODE 4 DSURFACE 1"
+  - "NODE 5 DSURFACE 1"
+  - "NODE 6 DSURFACE 1"
+  - "NODE 7 DSURFACE 1"
+  - "NODE 8 DSURFACE 1"
+  - "NODE 9 DSURFACE 1"
+NODE COORDS:
+  - "NODE 1 COORD 0.0 0.0 0.0"
+  - "NODE 2 COORD 0.5 0.0 0.0"
+  - "NODE 3 COORD 1.0 0.0 0.0"
+  - "NODE 4 COORD 0.0 0.5 0.0"
+  - "NODE 5 COORD 0.6 0.45 0.0"
+  - "NODE 6 COORD 1.0 0.5 0.0"
+  - "NODE 7 COORD 0.0 1.0 0.0"
+  - "NODE 8 COORD 0.5 1.0 0.0"
+  - "NODE 9 COORD 1.0 1.0 0.0"
+STRUCTURE ELEMENTS:
+  - "1 SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4 1 2 5 4 MAT 1 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION
+    plane_strain TYPE Poro"
+  - "2 SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4 2 3 6 5 MAT 1 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION
+    plane_strain"
+  - "3 SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4 4 5 8 7 MAT 1 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION
+    plane_strain"
+  - "4 SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4 5 6 9 8 MAT 2 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION
+    plane_strain"
+RESULT DESCRIPTION:
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 9
+      QUANTITY: "dispx"
+      VALUE: 5.63330850567727165e-02
+      TOLERANCE: 1e-10
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 9
+      QUANTITY: "dispy"
+      VALUE: 1.83425335882097672e-03
+      TOLERANCE: 1e-10
+  - FLUID:
+      DIS: "porofluid"
+      NODE: 5
+      QUANTITY: "pressure"
+      VALUE: -2.45568671509166642e-02
+      TOLERANCE: 1e-10

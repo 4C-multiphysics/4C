@@ -10,8 +10,12 @@
 #include "4C_solid_ele_calc_lib.hpp"
 
 #include "4C_fem_general_cell_type.hpp"
+#include "4C_linalg_serialdensematrix.hpp"
 #include "4C_linalg_tensor_generators.hpp"
 #include "4C_linalg_tensor_symmetric_einstein.hpp"
+#include "4C_solid_ele_calc_displacement_based.hpp"
+#include "4C_solid_ele_calc_displacement_based_linear_kinematics.hpp"
+#include "4C_solid_ele_calc_eas.hpp"
 #include "4C_solid_ele_calc_lib_io.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 
@@ -408,6 +412,60 @@ namespace
         Discret::Elements::Stress<celltype>{}, reference_volume);
 
     EXPECT_NEAR(current_volume, reference_volume * determinant, 1e-13);
+  }
+
+  TYPED_TEST(SolidEleCalcLibTest, GaussPointVolumesToMatrixRow)
+  {
+    constexpr Core::FE::CellType celltype = TypeParam();
+
+    constexpr std::array<std::array<double, 3>, 3> deformation_gradient = {{
+        {1.2, 0.1, 0.0},
+        {0.0, 0.9, 0.2},
+        {0.0, 0.0, 1.1},
+    }};
+    constexpr double determinant = 1.2 * 0.9 * 1.1;
+
+    Discret::Elements::ElementNodes<celltype> nodes = get_element_nodes<celltype>();
+    apply_homogeneous_deformation<celltype>(nodes, deformation_gradient);
+
+    const Discret::Elements::JacobianMapping<celltype> jacobian_mapping =
+        get_jacobian_mapping(nodes);
+
+    const double reference_volume = 0.5;
+    Core::LinAlg::SerialDenseMatrix volumes(2, 2);
+
+    // Row 0: With nonlinear kinematics, the current volume changes with det(F).
+    Discret::Elements::assemble_gauss_point_volumes_to_matrix_row<celltype,
+        Discret::Elements::DisplacementBasedFormulation<celltype>>(
+        Discret::Elements::ElementProperties<celltype>{}, jacobian_mapping, nodes,
+        Discret::Elements::Stress<celltype>{}, reference_volume, volumes, 0);
+
+    // Row 1: With linear kinematics, the current volume is the reference volume, although the
+    // nodes are displaced.
+    Discret::Elements::assemble_gauss_point_volumes_to_matrix_row<celltype,
+        Discret::Elements::DisplacementBasedLinearKinematicsFormulation<celltype>>(
+        Discret::Elements::ElementProperties<celltype>{}, jacobian_mapping, nodes,
+        Discret::Elements::Stress<celltype>{}, reference_volume, volumes, 1);
+
+    EXPECT_DOUBLE_EQ(volumes(0, 0), reference_volume);
+    EXPECT_NEAR(volumes(0, 1), reference_volume * determinant, 1e-13);
+    EXPECT_DOUBLE_EQ(volumes(1, 0), reference_volume);
+    EXPECT_DOUBLE_EQ(volumes(1, 1), reference_volume);
+  }
+
+  TEST(SolidFormulationTraits, EASFormulationStatesItsKinematics)
+  {
+    // The EAS formulation is the only one that exists for both kinematics.
+    constexpr Core::FE::CellType celltype = Core::FE::CellType::hex8;
+    constexpr Discret::Elements::EasType eastype = Discret::Elements::EasType::eastype_h8_9;
+
+    constexpr bool is_linear_for_linear_kinematics = Discret::Elements::is_linear_kinematics<
+        Discret::Elements::EASFormulation<celltype, eastype, Solid::KinemType::linear>>;
+    constexpr bool is_linear_for_nonlinear_kinematics = Discret::Elements::is_linear_kinematics<
+        Discret::Elements::EASFormulation<celltype, eastype, Solid::KinemType::nonlinearTotLag>>;
+
+    EXPECT_TRUE(is_linear_for_linear_kinematics);
+    EXPECT_FALSE(is_linear_for_nonlinear_kinematics);
   }
 
   using celltype_list_2d = make_celltyped_test<Core::FE::CellType::quad4, Core::FE::CellType::quad8,

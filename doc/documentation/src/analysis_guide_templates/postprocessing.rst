@@ -41,6 +41,8 @@ and the element volume :math:`V_e = \sum_g V_g` in the reference and in the curr
 (``element_volume_reference`` and ``element_volume_current``).
 Quantities of the current configuration (Cauchy stress, Euler-Almansi strain) are averaged with the Gauss point
 volumes of the current configuration, all others with those of the reference configuration.
+The weighted output is available for the elements ``SOLID``, ``SOLIDSCATRA``, ``SOLIDPORO_PRESSURE_BASED``,
+and ``SOLIDPORO_PRESSURE_VELOCITY_BASED``.
 
 
 .. _conversiontoreadableformats:

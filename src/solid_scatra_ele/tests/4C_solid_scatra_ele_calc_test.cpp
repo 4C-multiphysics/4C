@@ -9,6 +9,7 @@
 
 #include "4C_solid_scatra_ele_calc.hpp"
 
+#include "4C_comm_pack_helpers.hpp"
 #include "4C_fem_discretization.hpp"
 #include "4C_fem_dofset_predefineddofnumber.hpp"
 #include "4C_fem_general_element.hpp"
@@ -20,12 +21,15 @@
 #include "4C_solid_ele_calc_displacement_based.hpp"
 #include "4C_solid_ele_calc_displacement_based_linear_kinematics.hpp"
 #include "4C_solid_ele_calc_fbar.hpp"
+#include "4C_solid_ele_formulation.hpp"
 #include "4C_solid_scatra_ele.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -35,6 +39,56 @@ namespace
   constexpr int num_nodes = Core::FE::num_nodes(celltype);
   constexpr int num_dim = Core::FE::dim<celltype>;
   constexpr int num_dof = num_nodes * num_dim;
+
+  /*!
+   * @brief Volume of a hex8 element with the given nodal coordinates
+   *
+   * The determinant of the Jacobian is integrated with 2x2x2 Gauss points, which is exact for a
+   * hex8 element.
+   */
+  double evaluate_hex8_volume(const std::array<std::array<double, num_dim>, num_nodes>& coordinates)
+  {
+    // parameter coordinates of the nodes
+    constexpr std::array<std::array<double, num_dim>, num_nodes> xi_node = {{
+        {-1, -1, -1},
+        {1, -1, -1},
+        {1, 1, -1},
+        {-1, 1, -1},
+        {-1, -1, 1},
+        {1, -1, 1},
+        {1, 1, 1},
+        {-1, 1, 1},
+    }};
+    const double xi_gauss = 1.0 / std::sqrt(3.0);
+
+    double volume = 0.0;
+    for (const double r : {-xi_gauss, xi_gauss})
+    {
+      for (const double s : {-xi_gauss, xi_gauss})
+      {
+        for (const double t : {-xi_gauss, xi_gauss})
+        {
+          Core::LinAlg::Matrix<num_dim, num_dim> jacobian(Core::LinAlg::Initialization::zero);
+          for (int node = 0; node < num_nodes; ++node)
+          {
+            const auto& xi = xi_node[node];
+            // derivatives of the shape function 1/8 (1 + r_i r) (1 + s_i s) (1 + t_i t)
+            const std::array<double, num_dim> derivative = {
+                0.125 * xi[0] * (1 + xi[1] * s) * (1 + xi[2] * t),
+                0.125 * (1 + xi[0] * r) * xi[1] * (1 + xi[2] * t),
+                0.125 * (1 + xi[0] * r) * (1 + xi[1] * s) * xi[2],
+            };
+            for (int i = 0; i < num_dim; ++i)
+              for (int j = 0; j < num_dim; ++j)
+                jacobian(i, j) += derivative[i] * coordinates[node][j];
+          }
+          // all Gauss points have the weight 1
+          volume += jacobian.determinant();
+        }
+      }
+    }
+    return volume;
+  }
 
   //! thermo-elastic material with the temperature-dependent Young's modulus E(T) = 2.1e5 - 50 T
   std::shared_ptr<Mat::ThermoStVenantKirchhoff> create_material()
@@ -61,6 +115,18 @@ namespace
   class SolidScatraElementTest : public ::testing::Test
   {
    protected:
+    // distorted reference configuration of the element
+    const std::array<std::array<double, num_dim>, num_nodes> reference_coordinates_ = {{
+        {-1.02, -0.97, -1.04},
+        {1.03, -1.01, -0.96},
+        {0.98, 1.04, -1.02},
+        {-0.96, 0.99, -0.98},
+        {-1.01, -1.03, 1.02},
+        {0.97, -0.98, 1.03},
+        {1.04, 1.02, 0.97},
+        {-0.99, 0.96, 1.01},
+    }};
+
     // finite deformation, such that the volume change varies within the element
     const std::array<std::array<double, num_dim>, num_nodes> displacements_ = {{
         {0.03, -0.02, 0.04},
@@ -109,23 +175,11 @@ namespace
 
     void SetUp() override
     {
-      // distorted reference configuration of the element
-      const std::array<std::array<double, num_dim>, num_nodes> reference_coordinates = {{
-          {-1.02, -0.97, -1.04},
-          {1.03, -1.01, -0.96},
-          {0.98, 1.04, -1.02},
-          {-0.96, 0.99, -0.98},
-          {-1.01, -1.03, 1.02},
-          {0.97, -0.98, 1.03},
-          {1.04, 1.02, 0.97},
-          {-0.99, 0.96, 1.01},
-      }};
-
       // add the element to the discretization
       std::array<int, num_nodes> node_ids{};
       for (int node = 0; node < num_nodes; ++node)
       {
-        discretization_.add_node(reference_coordinates[node], node, nullptr);
+        discretization_.add_node(reference_coordinates_[node], node, nullptr);
         node_ids[node] = node;
       }
       element_->set_node_ids(num_nodes, node_ids.data());
@@ -208,5 +262,53 @@ namespace
     }
 
     FOUR_C_EXPECT_NEAR(d_force_d_temperatures, d_force_d_temperatures_FD, 1.0e-6);
+  }
+
+  TYPED_TEST(SolidScatraEleCalcTest, GaussPointVolumesAddUpToElementVolume)
+  {
+    this->set_states(this->displacements_, this->temperatures_);
+
+    Teuchos::ParameterList params;
+    std::vector<char> stress_data;
+    std::vector<char> strain_data;
+    std::vector<char> gauss_point_volume_data;
+    this->element_calc_.calculate_stress(*this->element_, *this->material_,
+        Discret::Elements::StressIO{Solid::stress_cauchy, stress_data},
+        Discret::Elements::StrainIO{Solid::strain_gl, strain_data}, this->discretization_,
+        this->location_array_, params,
+        Discret::Elements::GaussPointVolumeIO{&gauss_point_volume_data});
+
+    // The buffer holds the element id and one row per Gauss point with the volume in the
+    // reference (column 0) and in the current (column 1) configuration.
+    Core::Communication::UnpackBuffer buffer(gauss_point_volume_data);
+    int element_id = -1;
+    Core::LinAlg::SerialDenseMatrix volumes;
+    extract_from_pack(buffer, element_id);
+    extract_from_pack(buffer, volumes);
+
+    EXPECT_EQ(element_id, this->element_->id());
+    ASSERT_EQ(volumes.numCols(), 2);
+
+    double reference_volume = 0.0;
+    double current_volume = 0.0;
+    for (int gp = 0; gp < volumes.numRows(); ++gp)
+    {
+      reference_volume += volumes(gp, 0);
+      current_volume += volumes(gp, 1);
+    }
+
+    auto current_coordinates = this->reference_coordinates_;
+    for (int node = 0; node < num_nodes; ++node)
+      for (int d = 0; d < num_dim; ++d)
+        current_coordinates[node][d] += this->displacements_[node][d];
+
+    // With linear kinematics, the current volume is the reference volume.
+    const double expected_reference_volume = evaluate_hex8_volume(this->reference_coordinates_);
+    const double expected_current_volume = Discret::Elements::is_linear_kinematics<TypeParam>
+                                               ? expected_reference_volume
+                                               : evaluate_hex8_volume(current_coordinates);
+
+    EXPECT_NEAR(reference_volume, expected_reference_volume, 1e-12);
+    EXPECT_NEAR(current_volume, expected_current_volume, 1e-12);
   }
 }  // namespace
