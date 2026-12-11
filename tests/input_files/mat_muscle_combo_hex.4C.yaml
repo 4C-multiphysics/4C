@@ -3,7 +3,7 @@ TITLE:
   - "Activation prescribed through generalized active strain approach (modified, improved version)"
   - "The setup of the test-case are 2 cubes, 1 for testing the passive (cube 1), and 1 for testing the
     active material response (cube 2)."
-  - "Fibers are aligned in z-direction."
+  - "Fibers are tilted by 30 degrees from the z-direction in the x-z plane."
   - "Boundary conditions:"
   - "Cube 1: uniaxial compression/extension"
   - "- fixed on the bottom surface (z=0) to zero displacement in z-direction"
@@ -15,7 +15,7 @@ TITLE:
   - "- fixed on the sides x=2 and y=0 to zero displacement in x- respectively y-direction"
   - "- unconstrained top surface (z=1)"
   - "Fibers:"
-  - "- Element fiber notation (FIBER1 FIBER2): FIBER 1 in z-direction"
+  - "- FIBER_ORIENTATION [sin(30 deg), 0, cos(30 deg)]"
   - "Elements:"
   - "- HEX8"
   - "Materials: Combo muscle material; units are kg, mm, s"
@@ -23,8 +23,7 @@ TITLE:
   - "- MAT1: passive material behaviour with parameters as in Weickenmeier/Thesis Engelhardt p.44 (GAMMA
     is 5.0)"
   - "- MAT2: active material behaviour with parameters as as in Weickenmeier/Thesis Engelhardt p.46/47
-    (medium twitch forces, Na (ACTMUNUM) was divided by 100 to decrease simulation runtime thus ACTMUNUM
-    is 0.0052070)"
+    (medium twitch forces, POPT was divided by 100 to decrease simulation runtime thus POPT is 0.7352)"
   - "Note that incompressibility parameter kappa was divided by 10 to decrease simulation runtime"
   - "Dynamictype: Static"
   - "Resultscheck:"
@@ -36,12 +35,13 @@ STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   RESULTSEVERY: 10
   RESTARTEVERY: 10
+  PREDICT: "TangDis"
   TIMESTEP: 0.0001
   NUMSTEP: 150
   MAXTIME: 0.015
   TOLDISP: 1e-09
   TOLRES: 1e-09
-  MAXITER: 100
+  MAXITER: 10
   LINEAR_SOLVER: 1
 SOLVER 1:
   SOLVER: "UMFPACK"
@@ -65,49 +65,49 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 1
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001847317
+      VALUE: 40.90840406920671
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 4
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001845748
+      VALUE: 42.70480220123365
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 5
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001846197
+      VALUE: 34.34851255931734
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 8
       QUANTITY: "stress_zz"
-      VALUE: 144.037950018469
+      VALUE: 35.86031157207425
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 9
       QUANTITY: "dispz"
-      VALUE: -0.3164071611633652
+      VALUE: -0.13201049925004235
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 12
       QUANTITY: "dispz"
-      VALUE: -0.3164071611633667
+      VALUE: -0.15336281166728818
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 13
       QUANTITY: "dispz"
-      VALUE: -0.31640716116336604
+      VALUE: -0.20683425947342152
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 16
       QUANTITY: "dispz"
-      VALUE: -0.31640716116336526
+      VALUE: -0.22574270636385554
       TOLERANCE: 1e-09
 MATERIALS:
   - MAT: 1
@@ -120,7 +120,7 @@ MATERIALS:
         OMEGA0: 0.8
       DENS: 1
       FIBER_ORIENTATION:
-        constant: [0, 0, 1]
+        constant: [0.5, 0, 0.8660254037844386]
   - MAT: 2
     MAT_Muscle_Combo:
       PASSIVE:
@@ -130,7 +130,7 @@ MATERIALS:
         KAPPA: 100
         OMEGA0: 0.7388
       ACTIVE:
-        POPT: 73.52
+        POPT: 0.7352
         LAMBDAMIN: 0.682
         LAMBDAOPT: 1.192
         ACTIVATION_FUNCTION_ID: 2
