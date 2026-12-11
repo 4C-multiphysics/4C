@@ -13,7 +13,7 @@
     <Piece NumberOfPoints="1" NumberOfCells="0" >
       <Points>
         <DataArray type="Float64" NumberOfComponents="3" format="ascii">
--3.778016819473623e-18 -3.303102386607078e-18 1.249222887335457e+00
+3.063044779025728e-18 -1.520208146919922e-18 1.249146311698232e+00
         </DataArray>
       </Points>
 
@@ -31,16 +31,16 @@
 
   <PointData>
         <DataArray type="Float64" Name="acceleration" NumberOfComponents="3" format="ascii">
-3.606327476229907e-14 3.604159071884936e-14 -1.363357123547603e+00
+3.202733217522178e-14 3.242035546274777e-14 -1.623980336073209e+00
         </DataArray>
         <DataArray type="Float64" Name="angular acceleration" NumberOfComponents="3" format="ascii">
--1.646321625451745e-13 1.089319460032884e-13 2.003694537246177e-14
+3.025887388980231e-15 -7.680179964924826e-14 1.284943327007504e-14
         </DataArray>
         <DataArray type="Float64" Name="angular velocity" NumberOfComponents="3" format="ascii">
-1.208830814123549e-15 -2.535169824979102e-15 -1.341155608048040e-16
+1.502492438705811e-16 -2.635333913897624e-16 8.715097795106473e-17
         </DataArray>
         <DataArray type="Float64" Name="force" NumberOfComponents="3" format="ascii">
-2.885061980983927e-15 2.883327257507950e-15 -1.090685698838084e-01
+2.562186574017744e-15 2.593628437019824e-15 -1.299184268858568e-01
         </DataArray>
         <DataArray type="Int32" Name="globalid" format="ascii">
 0
@@ -52,10 +52,10 @@
 0
         </DataArray>
         <DataArray type="Float64" Name="torque" NumberOfComponents="3" format="ascii">
--4.483175983227561e-16 2.966377143920340e-16 4.254138274289998e-17
+8.239936510889834e-18 -2.091425990724538e-16 2.728123716516651e-17
         </DataArray>
         <DataArray type="Float64" Name="velocity" NumberOfComponents="3" format="ascii">
-3.840616789440450e-17 1.896726997468664e-16 -3.577237003458893e-02
+3.155960058174795e-16 2.509978851280776e-16 -4.099354163161571e-02
         </DataArray>
       </PointData>
 
