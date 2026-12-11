@@ -63,6 +63,12 @@ void Solid::ModelEvaluator::PartitionedPASI::assemble_force(
   Core::LinAlg::assemble_my_vector(1.0, f, -timefac_np, *interface_force_np_ptr_);
 }
 
-void Solid::ModelEvaluator::PartitionedPASI::update_step_state(const double& timefac_n) { return; }
+void Solid::ModelEvaluator::PartitionedPASI::update_step_state(const double& timefac_n)
+{
+  // add the old time factor scaled contributions to the residual
+  std::shared_ptr<Core::LinAlg::Vector<double>>& fstructold_ptr =
+      global_state().get_fstructure_old();
+  fstructold_ptr->update(-timefac_n, *interface_force_np_ptr_, 1.0);
+}
 
 FOUR_C_NAMESPACE_CLOSE
