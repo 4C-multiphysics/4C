@@ -137,7 +137,8 @@ namespace Coupling::VolMortar
     virtual void evaluate_volmortar();
 
     /*!
-     \brief Evaluate consistent interpolation (NO Core::VOLMORTAR)
+     \brief Evaluate consistent interpolation (NO Core::VOLMORTAR).
+     Static projection rows reserve space for the largest target element.
 
      */
     virtual void evaluate_consistent_interpolation();
