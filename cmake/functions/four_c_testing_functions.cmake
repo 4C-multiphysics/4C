@@ -1000,6 +1000,78 @@ function(four_c_test_add_csv_header_check)
     )
 endfunction()
 
+function(__four_c_test_add_matrix_comparison)
+  set(oneValueArgs
+      BASED_ON
+      RESULT_FILE
+      REFERENCE_FILE
+      TOL_R
+      TOL_A
+      )
+  set(multiValueArgs LABELS REQUIRED_DEPENDENCIES EXCLUDE_PLATFORM)
+  cmake_parse_arguments(
+    PARSE_ARGV
+    0
+    _parsed
+    ""
+    "${oneValueArgs}"
+    "${multiValueArgs}"
+    )
+
+  if(DEFINED _parsed_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "There are unparsed arguments: ${_parsed_UNPARSED_ARGUMENTS}!")
+  endif()
+
+  assert_required_arguments(
+    _parsed
+    BASED_ON
+    RESULT_FILE
+    REFERENCE_FILE
+    TOL_R
+    TOL_A
+    )
+
+  set(test_name "${_parsed_BASED_ON}-matrix_comparison-${_parsed_RESULT_FILE}")
+  get_test_property("${_parsed_BASED_ON}" _internal_OUTPUT_DIR test_directory)
+  get_test_property("${_parsed_BASED_ON}" SKIP_RETURN_CODE skip_code_base_var)
+
+  set(skip_var FALSE)
+  if(NOT skip_code_base_var STREQUAL "NOTFOUND"
+     OR CMAKE_SYSTEM_NAME IN_LIST _parsed_EXCLUDE_PLATFORM
+     )
+    set(skip_var TRUE)
+  endif()
+
+  set(python_executable "${Python_EXECUTABLE}")
+  if(NOT python_executable)
+    set(python_executable python3)
+  endif()
+
+  string(
+    CONCAT matrix_comparison_command
+           "diff-with-tolerance "
+           "\"${test_directory}/${_parsed_RESULT_FILE}\" "
+           "\"${PROJECT_SOURCE_DIR}/tests/input_files/${_parsed_REFERENCE_FILE}\" "
+           "${_parsed_TOL_R} ${_parsed_TOL_A}"
+    )
+
+  list(APPEND _parsed_REQUIRED_DEPENDENCIES Python)
+  _add_test_with_options(
+    NAME_OF_TEST
+    "${test_name}"
+    TEST_COMMAND
+    "${matrix_comparison_command}"
+    ADDITIONAL_FIXTURES
+    "${_parsed_BASED_ON}"
+    SKIP
+    "${skip_var}"
+    LABELS
+    "${_parsed_LABELS}"
+    REQUIRED_DEPENDENCIES
+    "${_parsed_REQUIRED_DEPENDENCIES}"
+    )
+endfunction()
+
 ###------------------------------------------------------------------ Nested Parallelism
 # Usage in tests/lists_of_tests.cmake: "four_c_test_nested_parallelism(<name_of_input_file_1> <name_of_input_file_2> <restart_step>)"
 # required parameters:
