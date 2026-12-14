@@ -283,7 +283,8 @@ namespace Core::Conditions
      o compute connectivity iterate all elements on this proc including ghosted ones. Include
        additional connections between target and source nodes
 
-     o set weights of edges between target/source pairs to a high value
+     o set weights of edges between target/source pairs to a high value, reserving their
+       actual row widths when the edge-weight matrix uses static CRS storage
        in order to keep both on the same proc when redistributing
 
      o gather all data to proc 1, do partitioning using METIS with both, weights for edges and nodes

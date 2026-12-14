@@ -1315,7 +1315,36 @@ void Core::Conditions::PeriodicBoundaryConditions::balance_load()
       node_graph.get_comm());
 
   // 3. set graph edge weights
-  auto edge_weights = std::make_shared<Core::LinAlg::SparseMatrix>(graph_rowmap, 15);
+  std::shared_ptr<Core::LinAlg::SparseMatrix> edge_weights;
+  const bool static_profile = Core::LinAlg::SparseMatrix::default_crs_storage_profile() ==
+                              Core::LinAlg::SparseMatrix::StorageProfile::static_profile;
+  if (static_profile)
+  {
+    std::vector<int> capacities(graph_rowmap.num_my_elements(), 15);
+    for (int i = 0; i < node_graph.num_local_rows(); ++i)
+    {
+      std::span<int> columns;
+      node_graph.extract_local_row_view(i, columns);
+      capacities[i] = std::max(capacities[i], static_cast<int>(columns.size()));
+    }
+    for (const auto& [target_gid, source_gids] : *allcoupledcolnodes_)
+    {
+      if (discret_->g_node(target_gid)->owner() != myrank) continue;
+      const int target_row = graph_rowmap.lid(target_gid);
+      if (target_row < 0) FOUR_C_THROW("Periodic target node {} has no local row", target_gid);
+      for (const int source_gid : source_gids)
+      {
+        const int source_row = graph_rowmap.lid(source_gid);
+        if (source_row < 0) FOUR_C_THROW("Periodic source node {} has no local row", source_gid);
+        ++capacities[target_row];
+        ++capacities[source_row];
+      }
+    }
+    edge_weights = std::make_shared<Core::LinAlg::SparseMatrix>(
+        graph_rowmap, capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile);
+  }
+  else
+    edge_weights = std::make_shared<Core::LinAlg::SparseMatrix>(graph_rowmap, 15);
   {
     // set standard value of edge weight to 10.0
     for (int i = 0; i < node_graph.num_local_rows(); ++i)
@@ -1325,7 +1354,16 @@ void Core::Conditions::PeriodicBoundaryConditions::balance_load()
       node_graph.extract_local_row_view(i, indices);
 
       std::vector<double> values(indices.size(), 1.0);
-      edge_weights->insert_global_values(grow, indices.size(), values.data(), indices.data());
+      if (static_profile)
+      {
+        std::vector<int> global_indices;
+        global_indices.reserve(indices.size());
+        for (const int column : indices) global_indices.push_back(node_graph.col_map().gid(column));
+        edge_weights->insert_global_values(
+            grow, global_indices.size(), values.data(), global_indices.data());
+      }
+      else
+        edge_weights->insert_global_values(grow, indices.size(), values.data(), indices.data());
     }
 
     // loop all target nodes on this proc
