@@ -414,7 +414,7 @@ void Solid::TimeInt::Implicit::print_jacobian_in_matlab_format(
   using LinalgBlockSparseMatrix =
       Core::LinAlg::BlockSparseMatrix<Core::LinAlg::DefaultBlockMatrixStrategy>;
 
-  if (not get_data_io().is_write_jacobian_to_matlab()) return;
+  if (not integrator().write_matrix()) return;
 
   // create file name
   std::stringstream filebase;
@@ -424,7 +424,7 @@ void Solid::TimeInt::Implicit::print_jacobian_in_matlab_format(
 
   std::stringstream filename;
   filename << get_data_io().get_output_ptr()->output().file_name() << "_" << filebase.str()
-           << ".mtl";
+           << ".mm";
 
   if (get_data_global_state().get_my_rank() == 0)
     std::cout << "Writing structural jacobian to \"" << filename.str() << "\"\n";

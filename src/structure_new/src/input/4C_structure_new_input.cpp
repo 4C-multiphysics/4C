@@ -652,6 +652,16 @@ namespace Solid
                 {.description = "function ID of the analytical solution", .default_value = -1}),
         },
         {.required = false}));
+
+    specs.push_back(group("STRUCTURAL DYNAMIC/MATRIX ANALYSIS",
+        {
+
+            parameter<bool>("WRITE_MATRIX",
+                {.description = "Writes the system matrix at a given step and nonlinear iteration.",
+                    .default_value = false}),
+        },
+        {.required = false}));
+
     return specs;
   }
 
