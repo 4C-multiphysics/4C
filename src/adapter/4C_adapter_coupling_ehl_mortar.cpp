@@ -18,6 +18,8 @@
 #include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linalg_utils_sparse_algebra_math.hpp"
 
+#include <algorithm>
+
 FOUR_C_NAMESPACE_OPEN
 
 Adapter::CouplingEhlMortar::CouplingEhlMortar(Global::Problem& problem, int spatial_dimension,
@@ -825,8 +827,33 @@ void Adapter::CouplingEhlMortar::assemble_real_gap()
 
 void Adapter::CouplingEhlMortar::assemble_real_gap_deriv()
 {
-  deriv_nodal_gap_ =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_, 81, false, false);
+  if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() ==
+      Core::LinAlg::SparseMatrix::StorageProfile::static_profile)
+  {
+    std::vector<int> capacities(source_dof_row_map_->num_my_elements(), 81);
+    for (int i = 0; i < interface_->source_row_nodes()->num_my_elements(); ++i)
+    {
+      const int gid = interface_->source_row_nodes()->gid(i);
+      auto* cnode = dynamic_cast<CONTACT::Node*>(interface()->discret().g_node(gid));
+      if (!cnode) FOUR_C_THROW("Cannot find contact node {}", gid);
+
+      const auto& deriv_d = cnode->data().get_deriv_d();
+      const auto& deriv_g = cnode->data().get_deriv_g();
+      const int width =
+          static_cast<int>((deriv_d.empty() ? 0 : deriv_d.at(gid).size()) + deriv_g.size());
+      for (int d = 0; d < interface_->n_dim(); ++d)
+      {
+        const int row = source_dof_row_map_->lid(cnode->dofs()[d]);
+        if (row < 0) FOUR_C_THROW("Gap derivative row {} is not owned locally", cnode->dofs()[d]);
+        capacities[row] = std::max(capacities[row], width);
+      }
+    }
+    deriv_nodal_gap_ = std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_,
+        capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, false);
+  }
+  else
+    deriv_nodal_gap_ =
+        std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_, 81, false, false);
 
   for (int i = 0; i < interface_->source_row_nodes()->num_my_elements(); ++i)
   {
@@ -882,10 +909,44 @@ void Adapter::CouplingEhlMortar::assemble_interface_velocities(const double dt)
 {
   relTangVel_ = std::make_shared<Core::LinAlg::Vector<double>>(*source_dof_row_map_);
   avTangVel_ = std::make_shared<Core::LinAlg::Vector<double>>(*source_dof_row_map_);
-  relTangVel_deriv_ =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_, 81, false, false);
-  avTangVel_deriv_ =
-      std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_, 81, false, false);
+  if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() ==
+      Core::LinAlg::SparseMatrix::StorageProfile::static_profile)
+  {
+    std::vector<int> rel_capacities(source_dof_row_map_->num_my_elements(), 81);
+    std::vector<int> av_capacities(source_dof_row_map_->num_my_elements(), 81);
+    for (int i = 0; i < interface_->source_row_nodes()->num_my_elements(); ++i)
+    {
+      const int gid = interface_->source_row_nodes()->gid(i);
+      auto* cnode = dynamic_cast<CONTACT::Node*>(interface()->discret().g_node(gid));
+      if (!cnode) FOUR_C_THROW("Cannot find contact node {}", gid);
+      if (cnode->mo_data().get_d().empty()) continue;
+
+      const auto& deriv_d = cnode->data().get_deriv_d().at(gid);
+      const int rel_width = static_cast<int>(
+          deriv_d.size() + cnode->ehl_data().get_weighted_rel_tang_vel_deriv().size());
+      const int av_width = static_cast<int>(
+          deriv_d.size() + cnode->ehl_data().get_weighted_av_tang_vel_deriv().size());
+      for (int d = 0; d < interface_->n_dim(); ++d)
+      {
+        const int row = source_dof_row_map_->lid(cnode->dofs()[d]);
+        if (row < 0)
+          FOUR_C_THROW("Velocity derivative row {} is not owned locally", cnode->dofs()[d]);
+        rel_capacities[row] = std::max(rel_capacities[row], rel_width);
+        av_capacities[row] = std::max(av_capacities[row], av_width);
+      }
+    }
+    relTangVel_deriv_ = std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_,
+        rel_capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, false);
+    avTangVel_deriv_ = std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_,
+        av_capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false, false);
+  }
+  else
+  {
+    relTangVel_deriv_ =
+        std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_, 81, false, false);
+    avTangVel_deriv_ =
+        std::make_shared<Core::LinAlg::SparseMatrix>(*source_dof_row_map_, 81, false, false);
+  }
 
   for (int i = 0; i < interface_->source_row_nodes()->num_my_elements(); ++i)
   {
