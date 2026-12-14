@@ -296,6 +296,7 @@ namespace Solid
     void monitor_dbc(Core::IO::DiscretizationWriter& writer) const;
 
     bool write_matrix() const { return writejac2matlab_; }
+    std::vector<int> write_matrix_steps() const { return write_matrix_steps_; }
     //!@}
 
     //! @name Accessors
@@ -479,6 +480,7 @@ namespace Solid
     //! error evaluator parameters
     Solid::ErrorEvaluator::Parameters error_evaluator_parameters_;
     bool writejac2matlab_{false};
+    std::vector<int> write_matrix_steps_;
   };  // namespace Solid
 }  // namespace Solid
 

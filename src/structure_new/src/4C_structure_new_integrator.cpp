@@ -80,6 +80,7 @@ void Solid::Integrator::setup()
   const auto matrix_analysis =
       Global::Problem::instance()->structural_dynamic_params().sublist("MATRIX ANALYSIS");
   writejac2matlab_ = matrix_analysis.get<bool>("WRITE_MATRIX");
+  write_matrix_steps_ = matrix_analysis.get<std::vector<int>>("WRITE_STEPS");
 
   // ---------------------------------------------------------------------------
   // build model evaluator data container
