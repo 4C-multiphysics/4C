@@ -1,0 +1,7 @@
+number_of_dofs: 32862
+reference_volume: 7.999999595544814
+displacement_integral: 0.10380843294842959
+displacement_error_l2_norm: 0.0004654101235932084
+displacement_error_h1_semi_norm: 0.010031218671484795
+number_of_dofs_lagrange_multiplier: 1911
+lagrange_multiplier_error_l2_norm: 11.23055862413274
