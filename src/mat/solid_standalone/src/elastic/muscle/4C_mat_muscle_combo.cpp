@@ -267,7 +267,6 @@ void Mat::MuscleCombo::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* defgra
   const double fac =
       (1.0 + active_terms.omegaa * alpha * std::pow(lambdaM, 2)) / (alpha * std::pow(lambdaM, 2));
   const Core::LinAlg::SymmetricTensor<double, 3, 3> LfacomegaaM = L + fac * M;
-  const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> dyadic_M = Core::LinAlg::dyadic(M, M);
   const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> dyadic_invC =
       Core::LinAlg::dyadic(invC, invC);
 
@@ -282,10 +281,23 @@ void Mat::MuscleCombo::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* defgra
   const double expalpha = std::exp(alpha * (I - 1.0));
   const double expbeta = std::exp(beta * (J - 1.0));
 
+  // prefactor eta in the stress term S_omegaa = 2 dPsi/domegaa domegaa/dC = 1/4 gamma eta M
+  const double eta = expalpha * lambdaM * active_terms.derivOmegaa;
+
+  // derivative of eta = exp(alpha (I - 1)) lambdaM domegaa/dlambdaM w.r.t. C:
+  // deta/dC = deta/dC|_lambdaM + deta/dlambdaM|_C dlambdaM/dC
+  const double dEtadLambdaM =
+      eta * (1.0 / lambdaM + alpha * std::pow(lambdaM, 2) * active_terms.derivOmegaa) +
+      expalpha * lambdaM * active_terms.derivDerivOmegaa;
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> dLambdaMdC =
+      Mat::Utils::Muscle::d_fiber_stretch_dc(lambdaM, C, M);
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> dEtadC =
+      alpha * eta * LomegaaM + dEtadLambdaM * dLambdaMdC;
+
   // compute second Piola-Kirchhoff stress
   stress = 0.5 * gamma *
            (expalpha * LomegaaM + expbeta * (J * invC - detC * invCLinvC) -
-               std::pow(detC, -kappa) * invC + 0.5 * active_terms.eta * M);
+               std::pow(detC, -kappa) * invC + 0.5 * eta * M);
 
   // compute material tangent
   cmat = alpha * expalpha *
@@ -300,7 +312,8 @@ void Mat::MuscleCombo::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* defgra
           Core::LinAlg::FourTensorOperations::holzapfel_product(invC);
   cmat -= expbeta * detC *
           Core::LinAlg::FourTensorOperations::derivative_of_inva_b_inva_product(invC, invCLinvC);
-  cmat += active_terms.dEta / (8 * lambdaM) * dyadic_M;
+
+  cmat += 0.5 * Core::LinAlg::dyadic(M, dEtadC);
   cmat *= gamma;
 }
 
@@ -308,9 +321,8 @@ Mat::MuscleCombo::ActivationTerms Mat::MuscleCombo::evaluate_activation_level(
     const Teuchos::ParameterList& params, const EvaluationContext<3>& context, const int eleGID,
     const double lambdaM)
 {
-  // initialize activation level omegaa, prefactor eta and derivatives w.r.t. lambdaM
-  ActivationTerms terms{
-      .omegaa = 0.0, .derivOmegaa = 0.0, .derivDerivOmegaa = 0.0, .eta = 0.0, .dEta = 0.0};
+  // initialize activation level omegaa and derivatives w.r.t. lambdaM
+  ActivationTerms terms{.omegaa = 0.0, .derivOmegaa = 0.0, .derivDerivOmegaa = 0.0};
 
   // computation of active nominal stress Pa, and derivative derivPa
   if (params_->active_.has_value())
@@ -383,16 +395,6 @@ Mat::MuscleCombo::ActivationTerms Mat::MuscleCombo::evaluate_activation_level(
                              4 * dPhi / (phi * alpha * std::pow(lambdaM, 3)) -
                              std::pow(dPhi, 2) / (phi * phi * alpha * std::pow(lambdaM, 2)) +
                              ddPhi / (phi * alpha * std::pow(lambdaM, 2));
-
-    // invariant I and its first derivative w.r.t. lambdaM
-    const double I = Ip + terms.omegaa * std::pow(lambdaM, 2);
-    const double dI =
-        dIp + 2 * terms.omegaa * lambdaM + 2 * std::pow(lambdaM, 2) * terms.derivOmegaa;
-
-    // prefactor eta and its first derivative w.r.t. lambdaM
-    terms.eta = exp(alpha * (I - 1)) * lambdaM * terms.derivOmegaa;
-    terms.dEta = exp(alpha * (I - 1)) * lambdaM *
-                 (terms.derivOmegaa * (1 / lambdaM + alpha * dI) + terms.derivDerivOmegaa);
   }
 
   return terms;

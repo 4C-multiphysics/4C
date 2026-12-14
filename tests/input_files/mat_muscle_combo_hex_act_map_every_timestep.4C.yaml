@@ -9,7 +9,7 @@ TITLE:
   - "Hence, the results could be validated against the results of the SYMBOLIC_FUNCTION_OF_SPACE_TIME
     below"
   - "SYMBOLIC_FUNCTION_OF_SPACE_TIME 1.0*tanh(34.40168764326955*t)"
-  - "Fibers are aligned in z-direction, HEX8 elements are used."
+  - "Fibers are tilted by 30 degrees from the z-direction in the x-z plane, HEX8 elements are used."
   - "Boundary conditions:"
   - "Cube 1: uniaxial compression/extension"
   - "- fixed on the bottom surface (z=0) to zero displacement in z-direction"
@@ -34,12 +34,13 @@ STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   RESULTSEVERY: 10
   RESTARTEVERY: 10
+  PREDICT: "TangDis"
   TIMESTEP: 0.0001
   NUMSTEP: 150
   MAXTIME: 0.015
   TOLDISP: 1e-09
   TOLRES: 1e-09
-  MAXITER: 100
+  MAXITER: 10
   LINEAR_SOLVER: 1
 SOLVER 1:
   SOLVER: "UMFPACK"
@@ -63,49 +64,49 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 1
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001847317
+      VALUE: 40.90840406920671
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 4
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001845748
+      VALUE: 42.70480220123365
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 5
       QUANTITY: "stress_zz"
-      VALUE: 144.03795001846197
+      VALUE: 34.34851255931734
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 8
       QUANTITY: "stress_zz"
-      VALUE: 144.037950018469
+      VALUE: 35.86031157207425
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 9
       QUANTITY: "dispz"
-      VALUE: -0.31640707339576657
+      VALUE: -0.13200751726959079
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 12
       QUANTITY: "dispz"
-      VALUE: -0.31640707339576696
+      VALUE: -0.1533587741821209
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 13
       QUANTITY: "dispz"
-      VALUE: -0.31640707339576696
+      VALUE: -0.206831504588647
       TOLERANCE: 1e-09
   - STRUCTURE:
       DIS: "structure"
       NODE: 16
       QUANTITY: "dispz"
-      VALUE: -0.31640707339576707
+      VALUE: -0.22573903273888313
       TOLERANCE: 1e-09
 MATERIALS:
   - MAT: 1
@@ -118,7 +119,7 @@ MATERIALS:
         OMEGA0: 0.8
       DENS: 1
       FIBER_ORIENTATION:
-        constant: [0, 0, 1]
+        constant: [0.5, 0, 0.8660254037844386]
   - MAT: 2
     MAT_Muscle_Combo:
       PASSIVE:
@@ -128,14 +129,14 @@ MATERIALS:
         KAPPA: 100
         OMEGA0: 0.7388
       ACTIVE:
-        POPT: 73.52
+        POPT: 0.7352
         LAMBDAMIN: 0.682
         LAMBDAOPT: 1.192
         ACTIVATION_VALUES:
           from_file: "mat_muscle_combo_hex_act_map_every_timestep.json"
       DENS: 1
       FIBER_ORIENTATION:
-        constant: [0, 0, 1]
+        constant: [0.5, 0, 0.8660254037844386]
 FUNCT1:
   - COMPONENT: 0
     SYMBOLIC_FUNCTION_OF_SPACE_TIME: "a"

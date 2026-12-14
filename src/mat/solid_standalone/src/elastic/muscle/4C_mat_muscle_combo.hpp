@@ -221,8 +221,6 @@ namespace Mat
       double omegaa;
       double derivOmegaa;
       double derivDerivOmegaa;
-      double eta;
-      double dEta;
     };
 
     /// Evaluate activation level and its derivatives for stress and material tangent computation
