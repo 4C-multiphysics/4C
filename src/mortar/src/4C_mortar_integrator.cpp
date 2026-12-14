@@ -1216,6 +1216,8 @@ void inline Mortar::IntegratorCalc<distype_s, distype_m>::gp_3d_dm_quad(Mortar::
     {
       Mortar::Node* cnode = dynamic_cast<Mortar::Node*>(snodes[j]);
 
+      cnode->mo_data().interface_weight() += lmval[j] * jac * wgt;
+
       // integrate mseg
       for (int k = 0; k < ncol; ++k)
       {

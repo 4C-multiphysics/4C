@@ -1006,6 +1006,7 @@ four_c_test(TEST_FILE meshtying3D_nurbs_dual.4C.yaml REQUIRED_DEPENDENCIES Arbor
 four_c_test(TEST_FILE meshtying3D_patch_bound.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE meshtying3D_patch_lin_duallagr.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX LABELS minimal)
 four_c_test(TEST_FILE meshtying3D_patch_lin_duallagr_new_struct.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
+four_c_test(TEST_FILE meshtying3D_patch_penalty_dual_quad_tet10.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE meshtying3D_sp_std_simple_new_struct_nbinterfaceagg.4C.yaml NP 3 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE meshtying3D_sp_dual_simple.4C.yaml NP 3 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE meshtying3D_sp_ost.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
