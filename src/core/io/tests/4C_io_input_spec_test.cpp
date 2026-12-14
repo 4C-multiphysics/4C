@@ -1657,7 +1657,8 @@ e: A
     const auto spec =
         parameter<Enum>("e", {
                                  .description = "This is an enum parameter",
-                                 .enum_value_descriptions = {{Enum::allowed, "allowed value"}},
+                                 .enum_value_descriptions = {{Enum::allowed, "allowed value"},
+                                     {Enum::not_allowed, "not allowed value"}},
                                  .validator = Validators::in_set({Enum::allowed}),
                              });
 
@@ -1673,28 +1674,6 @@ choices:
     description: "allowed value"
 )");
     }
-  }
-
-  TEST(InputSpecTest, EnumMetadataAllowsDescriptionsForSelectedValues)
-  {
-    enum Enum
-    {
-      described,
-      undescribed,
-    };
-
-    const auto spec =
-        parameter<Enum>("e", {.enum_value_descriptions = {{Enum::described, "A description"}}});
-
-    const auto metadata = Helpers::emit_metadata(spec);
-    EXPECT_EQ(metadata, R"(name: e
-type: enum
-required: true
-choices:
-  - name: described
-    description: "A description"
-  - name: undescribed
-)");
   }
 
   TEST(InputSpecTest, OptionalParameterValidationComplex)

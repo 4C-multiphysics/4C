@@ -282,10 +282,14 @@ namespace Solid
                                 "converge.",
                     .enum_value_descriptions =
                         {
+                            {DivContAct::stop, "Abort the simulation."},
                             {DivContAct::ignore, "Ignore the non-convergence and continue anyway."},
                             {DivContAct::adapt_step,
                                 "Adapt the time-step size according to the `time_step_control` "
                                 "settings."},
+                            {DivContAct::adapt_penaltycontact,
+                                "Slightly adapt the penalty contact parameter and retry the step. "
+                                "Only supported by the old solid time integration."},
                         },
                     .default_value = DivContAct::stop}),
 
