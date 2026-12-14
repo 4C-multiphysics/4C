@@ -6135,10 +6135,6 @@ bool CONTACT::Interface::integrate_kappa_penalty(CONTACT::Element& source_elem)
     // get LM interpolation and testing type
     auto lmtype = Teuchos::getIntegralValue<Mortar::LagMultQuad>(interface_params(), "LM_QUAD");
 
-    // build linear integration elements from quadratic CElements
-    std::vector<std::shared_ptr<Mortar::IntElement>> sauxelements;
-    split_int_elements(source_elem, sauxelements);
-
     // different options for mortar integration
     if (lmtype == Mortar::lagmult_quad || lmtype == Mortar::lagmult_lin)
     {
@@ -6155,6 +6151,10 @@ bool CONTACT::Interface::integrate_kappa_penalty(CONTACT::Element& source_elem)
     }
     else if (lmtype == Mortar::lagmult_pwlin)
     {
+      // build linear integration elements from quadratic CElements
+      std::vector<std::shared_ptr<Mortar::IntElement>> sauxelements;
+      split_int_elements(source_elem, sauxelements);
+
       // integrate each int element separately
       for (auto& sauxelement : sauxelements)
       {

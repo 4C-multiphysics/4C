@@ -304,6 +304,7 @@ four_c_test(TEST_FILE contact3D_nitsche_hex8_sym_coulomb_new_struc.4C.yaml NP 2 
 __four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 4)
 four_c_test(TEST_FILE contact3D_nurbs27_pg.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact3D_nurbs27_segm_pg.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
+four_c_test(TEST_FILE contact3D_nurbs27_penalty.4C.yaml NP 2 RETURN_AS current REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact3D_onlylin_penalty_hex27.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact3D_onlylin_penalty_hex27_new_struct.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact3D_patch_linstatic.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
