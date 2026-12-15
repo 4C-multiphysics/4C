@@ -174,14 +174,17 @@ Thermo::TimInt::TimInt(const Teuchos::ParameterList& ioparams,
 
     if (csv_output_thermo)
     {
-      runtime_csv_writer_.emplace(Core::Communication::my_mpi_rank(discret_->get_comm()),
-          *Global::Problem::instance()->output_control_file(), "thermo");
-
       bool output_energy_state = thermo_csv_runtime_output_list.get<bool>("ENERGY");
 
       if (output_energy_state)
       {
-        runtime_csv_writer_->register_data_vector("energy", 1, 16);
+        runtime_csv_writer_ = Core::IO::create_csv_writer(discret_->get_comm(),
+            *Global::Problem::instance()->output_control_file(), "thermo", "step",
+            {
+                {.name = "step", .type = Core::IO::CsvValueType::integer},
+                {.name = "time", .precision = 6},
+                {.name = "energy", .type = Core::IO::CsvValueType::scientific, .precision = 16},
+            });
       }
 
       runtime_csv_params_ = {output_energy_state};
@@ -458,9 +461,8 @@ void Thermo::TimInt::write_runtime_output()
       discret_->clear_state();
       energy = (energies)(0);
 
-      std::map<std::string, std::vector<double>> output_energy;
-      output_energy["energy"] = {energy};
-      runtime_csv_writer_->write_data_to_file(time_[0], step_, output_energy);
+      runtime_csv_writer_->write_row({{"step", std::vector<std::int64_t>{step_}},
+          {"time", std::vector<double>{time_[0]}}, {"energy", std::vector<double>{energy}}});
     }
   }
 }

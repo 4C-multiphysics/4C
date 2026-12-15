@@ -13,8 +13,8 @@
 #include "4C_adapter_scatra_wrapper.hpp"
 #include "4C_fem_condition.hpp"
 #include "4C_fluid_input.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_discretization_visualization_writer_mesh.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
 #include "4C_linalg_serialdensevector.hpp"
 #include "4C_scatra_input.hpp"
 #include "4C_utils_result_test.hpp"
@@ -45,7 +45,6 @@ namespace Core::IO
   class DiscretizationReader;
   class DiscretizationWriter;
   class InputControl;
-  class RuntimeCsvWriter;
 }  // namespace Core::IO
 
 namespace Core::LinAlg
@@ -1799,6 +1798,14 @@ namespace ScaTra
     //! evaluate csv data and return it in a map
     virtual std::map<std::string, std::vector<double>> prepare_csv_output() = 0;
 
+    //! register a data column of the csv output. Columns are added by the derived strategies in
+    //! their constructors, the csv file is created on the first call of write_csv_output().
+    void register_csv_column(const std::string& name, int precision);
+
+    //! write one row with step, time and @p data to the csv output
+    void write_csv_output(
+        double time, int step, const std::map<std::string, std::vector<double>>& data);
+
     //! fill parameter list and set variables in discretization for evaluation of mean scalars
     void prepare_evaluate(
         const ScaTraTimIntImpl* scatratimint, Teuchos::ParameterList& eleparams) const;
@@ -1833,8 +1840,18 @@ namespace ScaTra
     //! do output of micro dis
     bool output_micro_dis_;
 
-    //! writes evaluated data to output
-    std::optional<Core::IO::RuntimeCsvWriter> runtime_csvwriter_;
+    //! name of the csv file (without prefix and extension)
+    std::string csv_name_;
+
+    //! communicator and output control used to create the csv writer
+    MPI_Comm csv_comm_;
+    const Core::IO::OutputControl* csv_output_control_;
+
+    //! data columns of the csv file, step and time are added in front of them
+    std::vector<Core::IO::CsvColumn> csv_columns_;
+
+    //! writes evaluated data to output, created on first output
+    std::optional<Core::IO::CsvWriter> runtime_csvwriter_;
 
     //! total values of transported scalars
     std::map<const int, std::vector<double>> totalscalars_;

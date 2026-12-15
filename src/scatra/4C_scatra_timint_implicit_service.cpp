@@ -16,8 +16,8 @@
 #include "4C_global_data.hpp"
 #include "4C_io.hpp"
 #include "4C_io_control.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_gmsh.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
 #include "4C_linalg_utils_sparse_algebra_assemble.hpp"
 #include "4C_linalg_utils_sparse_algebra_create.hpp"
 #include "4C_linear_solver_method_linalg.hpp"
@@ -2323,7 +2323,48 @@ void ScaTra::OutputScalarsStrategyBase::output_total_and_mean_scalars(
   // write evaluated data to file
   const auto output_data = prepare_csv_output();
 
-  runtime_csvwriter_->write_data_to_file(scatratimint->time(), scatratimint->step(), output_data);
+  write_csv_output(scatratimint->time(), scatratimint->step(), output_data);
+}
+
+/*-------------------------------------------------------------------------*
+ *-------------------------------------------------------------------------*/
+void ScaTra::OutputScalarsStrategyBase::register_csv_column(const std::string& name, int precision)
+{
+  // scalar conditions with the same ID are integrated together, so every column name is registered
+  // only once
+  const bool already_registered = std::ranges::any_of(
+      csv_columns_, [&name](const auto& column) { return column.name == name; });
+  if (already_registered) return;
+
+  csv_columns_.push_back(
+      {.name = name, .type = Core::IO::CsvValueType::scientific, .precision = precision});
+}
+
+/*-------------------------------------------------------------------------*
+ *-------------------------------------------------------------------------*/
+void ScaTra::OutputScalarsStrategyBase::write_csv_output(
+    const double time, const int step, const std::map<std::string, std::vector<double>>& data)
+{
+  if (!runtime_csvwriter_.has_value())
+  {
+    std::vector<Core::IO::CsvColumn> columns = {
+        {.name = "step", .type = Core::IO::CsvValueType::integer},
+        {.name = "time", .precision = 6},
+    };
+    columns.insert(columns.end(), csv_columns_.begin(), csv_columns_.end());
+    Core::IO::sort_csv_columns_by_name(columns, 2);
+
+    runtime_csvwriter_ = Core::IO::create_csv_writer(
+        csv_comm_, *csv_output_control_, csv_name_, "step", std::move(columns));
+  }
+
+  std::map<std::string, Core::IO::CsvValues> row = {
+      {"step", std::vector<std::int64_t>{step}},
+      {"time", std::vector<double>{time}},
+  };
+  for (const auto& [name, values] : data) row[name] = values;
+
+  runtime_csvwriter_->write_row(row);
 }
 
 /*-------------------------------------------------------------------------*
@@ -2343,7 +2384,9 @@ ScaTra::OutputScalarsStrategyBase::OutputScalarsStrategyBase(const ScaTraTimIntI
   else
     filename = "scalarvalues";
 
-  runtime_csvwriter_.emplace(myrank_, scatratimint->disc_writer()->output(), filename);
+  csv_name_ = filename;
+  csv_comm_ = scatratimint->discret_->get_comm();
+  csv_output_control_ = &scatratimint->disc_writer()->output();
 }
 
 /*-------------------------------------------------------------------------*
@@ -2370,23 +2413,19 @@ ScaTra::OutputScalarsStrategyDomain::OutputScalarsStrategyDomain(
   meangradients_[dummy_domain_id_].resize(numscal_, 0.0);
   domainintegral_[dummy_domain_id_] = 0.0;
 
-  FOUR_C_ASSERT(runtime_csvwriter_.has_value(), "internal error: runtime csv writer not created.");
-
   // register output in csv writer
-  runtime_csvwriter_->register_data_vector("Integral of entire domain", 1, 16);
+  register_csv_column("Integral of entire domain", 16);
   for (int k = 0; k < numdofpernode_; ++k)
   {
-    runtime_csvwriter_->register_data_vector(
-        "Total value of scalar " + std::to_string(k + 1) + " in entire domain", 1, 16);
-    runtime_csvwriter_->register_data_vector(
-        "Mean value of scalar " + std::to_string(k + 1) + " in entire domain", 1, 16);
+    register_csv_column("Total value of scalar " + std::to_string(k + 1) + " in entire domain", 16);
+    register_csv_column("Mean value of scalar " + std::to_string(k + 1) + " in entire domain", 16);
   }
   if (output_mean_grad_)
   {
     for (int k = 0; k < numscal_; ++k)
     {
-      runtime_csvwriter_->register_data_vector(
-          "Mean value of gradient of scalar " + std::to_string(k + 1) + " in entire domain", 1, 16);
+      register_csv_column(
+          "Mean value of gradient of scalar " + std::to_string(k + 1) + " in entire domain", 16);
     }
   }
 }
@@ -2424,7 +2463,6 @@ void ScaTra::OutputScalarsStrategyDomain::print_to_screen()
  *-------------------------------------------------------------------------*/
 std::map<std::string, std::vector<double>> ScaTra::OutputScalarsStrategyDomain::prepare_csv_output()
 {
-  FOUR_C_ASSERT(runtime_csvwriter_.has_value(), "internal error: runtime csv writer not created.");
   std::map<std::string, std::vector<double>> output_data;
   output_data["Integral of entire domain"] = {domainintegral_[dummy_domain_id_]};
 
@@ -2529,34 +2567,29 @@ ScaTra::OutputScalarsStrategyCondition::OutputScalarsStrategyCondition(
     // micro dis has only one dof
     if (output_micro_dis_) micromeanscalars_[condid].resize(1, 0.0);
 
-    FOUR_C_ASSERT(
-        runtime_csvwriter_.has_value(), "internal error: runtime csv writer not created.");
-
     // register all data vectors
-    runtime_csvwriter_->register_data_vector("Integral of domain " + std::to_string(condid), 1, 16);
+    register_csv_column("Integral of domain " + std::to_string(condid), 16);
     for (int k = 0; k < numdofpernodepercondition_[condid]; ++k)
     {
-      runtime_csvwriter_->register_data_vector(
+      register_csv_column(
           "Total value of scalar " + std::to_string(k + 1) + " in domain " + std::to_string(condid),
-          1, 16);
-      runtime_csvwriter_->register_data_vector(
+          16);
+      register_csv_column(
           "Mean value of scalar " + std::to_string(k + 1) + " in domain " + std::to_string(condid),
-          1, 16);
+          16);
     }
     if (output_mean_grad_)
     {
       for (int k = 0; k < numscalpercondition_[condid]; ++k)
       {
-        runtime_csvwriter_->register_data_vector("Mean value of gradient of scalar " +
-                                                     std::to_string(k + 1) + " in domain " +
-                                                     std::to_string(condid),
-            1, 16);
+        register_csv_column("Mean value of gradient of scalar " + std::to_string(k + 1) +
+                                " in domain " + std::to_string(condid),
+            16);
       }
     }
     if (output_micro_dis_)
     {
-      runtime_csvwriter_->register_data_vector(
-          "Mean value of micro scalar in domain " + std::to_string(condid), 1, 16);
+      register_csv_column("Mean value of micro scalar in domain " + std::to_string(condid), 16);
     }
   }
 }
@@ -2630,9 +2663,6 @@ ScaTra::OutputScalarsStrategyCondition::prepare_csv_output()
   {
     // extract condition ID
     const int condid = condition->parameters().get<int>("ConditionID");
-
-    FOUR_C_ASSERT(
-        runtime_csvwriter_.has_value(), "internal error: runtime csv writer not created.");
 
     output_data["Integral of domain " + std::to_string(condid)] = {domainintegral_[condid]};
 

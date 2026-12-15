@@ -14,8 +14,8 @@
 #include "4C_global_data.hpp"
 #include "4C_io.hpp"
 #include "4C_io_control.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_discretization_visualization_writer_mesh.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
 #include "4C_linalg_utils_sparse_algebra_assemble.hpp"
 #include "4C_linalg_utils_sparse_algebra_create.hpp"
 #include "4C_linear_solver_method_linalg.hpp"
@@ -402,7 +402,7 @@ namespace Thermo
       bool output_energy_state = false;
     };
 
-    std::optional<Core::IO::RuntimeCsvWriter> runtime_csv_writer_;
+    std::optional<Core::IO::CsvWriter> runtime_csv_writer_;
     OptionsThermoCSVRuntimeOutput runtime_csv_params_;
 
 
