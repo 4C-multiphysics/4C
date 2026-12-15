@@ -230,7 +230,8 @@ int Discret::Elements::SolidPoroPressureBased<dim>::evaluate(Teuchos::ParameterL
             interface->calculate_stress(*this, this->struct_poro_material(),
                 StressIO{get_io_stress_type(*this, params), get_stress_data(*this, params)},
                 StrainIO{get_io_strain_type(*this, params), get_strain_data(*this, params)},
-                discretization, la[0].lm_, params);
+                discretization, la[0].lm_, params,
+                GaussPointVolumeIO{get_gauss_point_volume_data(*this)});
           },
           *solid_calc_variant_);
 

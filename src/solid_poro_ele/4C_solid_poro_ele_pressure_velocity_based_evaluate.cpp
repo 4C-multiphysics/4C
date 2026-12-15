@@ -266,7 +266,8 @@ int Discret::Elements::SolidPoroPressureVelocityBased<dim>::evaluate(Teuchos::Pa
                     .mutable_data = get_stress_data(*this, params)},
                 StrainIO{.type = get_io_strain_type(*this, params),
                     .mutable_data = get_strain_data(*this, params)},
-                discretization, get_location_array<decltype(interface)>(la), params);
+                discretization, get_location_array<decltype(interface)>(la), params,
+                GaussPointVolumeIO{get_gauss_point_volume_data(*this)});
           },
           *solid_calc_variant_);
 

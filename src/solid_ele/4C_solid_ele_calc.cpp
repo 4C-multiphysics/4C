@@ -44,19 +44,6 @@ FOUR_C_NAMESPACE_OPEN
 
 namespace
 {
-  /// Whether the formulation uses linear kinematics, i.e., does not distinguish the reference and
-  /// the current configuration
-  template <typename SolidFormulation>
-  constexpr bool is_linear_kinematics = false;
-
-  template <Core::FE::CellType celltype>
-  constexpr bool is_linear_kinematics<
-      Discret::Elements::DisplacementBasedLinearKinematicsFormulation<celltype>> = true;
-
-  template <Core::FE::CellType celltype, Discret::Elements::EasType eastype>
-  constexpr bool is_linear_kinematics<
-      Discret::Elements::EASFormulation<celltype, eastype, Solid::KinemType::linear>> = true;
-
   template <typename SolidFormulation>
   constexpr bool is_prestress_updatable = requires(SolidFormulation f) {
     {
@@ -490,12 +477,9 @@ void Discret::Elements::SolidEleCalc<celltype, ElementFormulation>::calculate_st
 
               if (write_gauss_point_volumes)
               {
-                gauss_point_volume_data(gp, 0) = integration_factor;
-                gauss_point_volume_data(gp, 1) =
-                    is_linear_kinematics<ElementFormulation>
-                        ? integration_factor
-                        : evaluate_current_gauss_point_volume(element_properties_, jacobian_mapping,
-                              nodal_coordinates, stress, integration_factor);
+                assemble_gauss_point_volumes_to_matrix_row<celltype, ElementFormulation>(
+                    element_properties_, jacobian_mapping, nodal_coordinates, stress,
+                    integration_factor, gauss_point_volume_data, gp);
               }
             });
       });

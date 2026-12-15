@@ -50,6 +50,7 @@ namespace Discret::Elements
     static constexpr bool has_preparation_data = true;
     static constexpr bool is_prestress_updatable = false;
     static constexpr bool has_condensed_contribution = true;
+    static constexpr bool is_linear_kinematics = kinematic_type == FourC::Solid::KinemType::linear;
 
     using LinearizationContainer = EASKinematics<celltype, eastype>;
     using GlobalHistory = EASHistoryData<celltype, eastype>;

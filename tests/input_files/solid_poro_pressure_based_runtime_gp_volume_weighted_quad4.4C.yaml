@@ -1,0 +1,180 @@
+TITLE:
+  - "Element stress and strain weighted with the Gauss point volumes"
+  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for four distorted SOLIDPORO_PRESSURE_BASED QUAD4 elements"
+  - "with two materials, plane strain and nonlinear kinematics."
+  - "The left edge is fixed and carries the fluid pressure 1, the right edge carries the line load 1"
+  - "in x-direction and the fluid pressure 0."
+  - "The Cauchy stress is weighted with the Gauss point volumes of the current configuration, the"
+  - "Green-Lagrange strain with those of the reference configuration."
+PROBLEM SIZE:
+  DIM: 2
+PROBLEM TYPE:
+  PROBLEMTYPE: "porofluid_pressure_based_elasticity"
+IO:
+  STRUCT_STRESS: "Cauchy"
+  STRUCT_STRAIN: "GL"
+IO/RUNTIME VTK OUTPUT:
+  INTERVAL_STEPS: 1
+  OUTPUT_DATA_FORMAT: ascii
+IO/RUNTIME VTK OUTPUT/STRUCTURE:
+  OUTPUT_STRUCTURE: true
+  DISPLACEMENT: true
+  STRESS_STRAIN: true
+  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+STRUCTURAL DYNAMIC:
+  DYNAMICTYPE: "OneStepTheta"
+  LINEAR_SOLVER: 1
+STRUCTURAL DYNAMIC/ONESTEPTHETA:
+  THETA: 1
+porofluid_elasticity_dynamic:
+  total_simulation_time: 1
+  time_integration:
+    number_of_time_steps: 1
+    time_step_size: 1
+    theta: 1
+  coupling_scheme: twoway_monolithic
+porofluid_elasticity_dynamic/monolithic:
+  nonlinear_solver:
+    linear_solver_id: 1
+    residual:
+      global_tolerance: 1e-10
+    increment:
+      global_tolerance: 1e-10
+porofluid_dynamic:
+  initial_condition:
+    type: by_function
+    function_id: 1
+SOLVER 1:
+  SOLVER: "UMFPACK"
+  NAME: "Solver"
+MATERIALS:
+  - MAT: 1
+    MAT_FluidPoroMultiPhase:
+      LOCAL: false
+      PERMEABILITY: 1
+      NUMMAT: 1
+      MATIDS: [10]
+      NUMFLUIDPHASES_IN_MULTIPHASEPORESPACE: 1
+  - MAT: 10
+    MAT_FluidPoroSinglePhase:
+      DENSITYLAWID: 12
+      DENSITY: 1
+      RELPERMEABILITYLAWID: 14
+      VISCOSITY_LAW_ID: 13
+      DOFTYPEID: 11
+  - MAT: 11
+    MAT_FluidPoroSinglePhaseDofPressure:
+      PHASELAWID: 15
+  - MAT: 12
+    MAT_PoroDensityLawExp:
+      BULKMODULUS: 100
+  - MAT: 13
+    MAT_FluidPoroViscosityLawConstant:
+      VALUE: 1
+  - MAT: 14
+    MAT_FluidPoroRelPermeabilityLawConstant:
+      VALUE: 1
+  - MAT: 15
+    MAT_PhaseLawConstraint: {}
+  - MAT: 2
+    MAT_StructPoro:
+      MATID: 20
+      POROLAWID: 4
+      INITPOROSITY: 0.4
+  - MAT: 20
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 10
+      NUE: 0.3
+      DENS: 0.1
+  - MAT: 3
+    MAT_StructPoro:
+      MATID: 30
+      POROLAWID: 4
+      INITPOROSITY: 0.4
+  - MAT: 30
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 100
+      NUE: 0.2
+      DENS: 0.1
+  - MAT: 4
+    MAT_PoroLawDensityDependent:
+      DENSITYLAWID: 5
+  - MAT: 5
+    MAT_PoroDensityLawExp:
+      BULKMODULUS: 100
+CLONING MATERIAL MAP:
+  - SRC_FIELD: "structure"
+    SRC_MAT: 2
+    TAR_FIELD: "porofluid"
+    TAR_MAT: 1
+  - SRC_FIELD: "structure"
+    SRC_MAT: 3
+    TAR_FIELD: "porofluid"
+    TAR_MAT: 1
+FUNCT1:
+  - COMPONENT: 0
+    SYMBOLIC_FUNCTION_OF_SPACE_TIME: "0.0"
+DESIGN LINE DIRICH CONDITIONS:
+  - E: 1
+    NUMDOF: 2
+    ONOFF: [1, 1]
+    VAL: [0, 0]
+    FUNCT: [0, 0]
+DESIGN LINE NEUMANN CONDITIONS:
+  - E: 2
+    NUMDOF: 6
+    ONOFF: [1, 0, 0, 0, 0, 0]
+    VAL: [1, 0, 0, 0, 0, 0]
+    FUNCT: [0, 0, 0, 0, 0, 0]
+DESIGN LINE PORO DIRICH CONDITIONS:
+  - E: 1
+    NUMDOF: 1
+    ONOFF: [1]
+    VAL: [1]
+    FUNCT: [0]
+  - E: 2
+    NUMDOF: 1
+    ONOFF: [1]
+    VAL: [0]
+    FUNCT: [0]
+DLINE-NODE TOPOLOGY:
+  - "NODE 1 DLINE 1"
+  - "NODE 4 DLINE 1"
+  - "NODE 7 DLINE 1"
+  - "NODE 3 DLINE 2"
+  - "NODE 6 DLINE 2"
+  - "NODE 9 DLINE 2"
+NODE COORDS:
+  - "NODE 1 COORD 0.0 0.0 0.0"
+  - "NODE 2 COORD 0.5 0.0 0.0"
+  - "NODE 3 COORD 1.0 0.0 0.0"
+  - "NODE 4 COORD 0.0 0.5 0.0"
+  - "NODE 5 COORD 0.6 0.45 0.0"
+  - "NODE 6 COORD 1.0 0.5 0.0"
+  - "NODE 7 COORD 0.0 1.0 0.0"
+  - "NODE 8 COORD 0.5 1.0 0.0"
+  - "NODE 9 COORD 1.0 1.0 0.0"
+STRUCTURE ELEMENTS:
+  - "1 SOLIDPORO_PRESSURE_BASED QUAD4 1 2 5 4 MAT 2 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION plane_strain"
+  - "2 SOLIDPORO_PRESSURE_BASED QUAD4 2 3 6 5 MAT 2 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION plane_strain"
+  - "3 SOLIDPORO_PRESSURE_BASED QUAD4 4 5 8 7 MAT 2 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION plane_strain"
+  - "4 SOLIDPORO_PRESSURE_BASED QUAD4 5 6 9 8 MAT 3 KINEM nonlinear THICKNESS 1.0 PLANE_ASSUMPTION plane_strain"
+RESULT DESCRIPTION:
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 9
+      QUANTITY: "dispx"
+      VALUE: 6.17044078272480784e-02
+      TOLERANCE: 1e-10
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 9
+      QUANTITY: "dispy"
+      VALUE: 4.47741110212847206e-03
+      TOLERANCE: 1e-10
+  - POROFLUIDMULTIPHASE:
+      DIS: "porofluid"
+      NODE: 5
+      QUANTITY: "pressure1"
+      VALUE: 3.76179991282060422e-01
+      TOLERANCE: 1e-10

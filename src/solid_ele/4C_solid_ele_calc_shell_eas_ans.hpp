@@ -74,6 +74,7 @@ namespace Discret::Elements
     static constexpr bool has_global_history = true;
     static constexpr bool has_preparation_data = true;
     static constexpr bool has_condensed_contribution = true;
+    static constexpr bool is_linear_kinematics = false;
 
     static constexpr auto ans_sampling_points = SamplingPoints<celltype>::value;
 

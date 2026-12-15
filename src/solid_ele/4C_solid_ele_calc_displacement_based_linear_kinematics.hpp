@@ -43,6 +43,7 @@ namespace Discret::Elements
     static constexpr bool has_global_history = false;
     static constexpr bool has_preparation_data = false;
     static constexpr bool has_condensed_contribution = false;
+    static constexpr bool is_linear_kinematics = true;
 
 
     using LinearizationContainer =

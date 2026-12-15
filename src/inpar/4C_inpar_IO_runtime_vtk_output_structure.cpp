@@ -88,7 +88,8 @@ namespace Inpar
                             "of the Gauss point values weighted with the volume of each Gauss "
                             "point, together with the element volume in the reference and in the "
                             "current configuration. Requires STRESS_STRAIN and is only supported "
-                            "for SOLID elements.",
+                            "for SOLID, SOLIDSCATRA, SOLIDPORO_PRESSURE_BASED, and "
+                            "SOLIDPORO_PRESSURE_VELOCITY_BASED elements.",
                         .default_value = false}),
 
                 // mode to write gauss point data

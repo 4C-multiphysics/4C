@@ -1079,7 +1079,8 @@ void Solid::ModelEvaluator::Structure::output_runtime_structure_postprocess_stre
     const auto volumes = gp_volume_data.find(ele.id());
     FOUR_C_ASSERT_ALWAYS(volumes != gp_volume_data.end(),
         "Element {} does not provide the volumes of its Gauss points. "
-        "STRESS_STRAIN_GP_VOLUME_WEIGHTED is only supported for SOLID elements.",
+        "STRESS_STRAIN_GP_VOLUME_WEIGHTED is only supported for SOLID, SOLIDSCATRA, "
+        "SOLIDPORO_PRESSURE_BASED, and SOLIDPORO_PRESSURE_VELOCITY_BASED elements.",
         ele.id() + 1);
 
     // Column 0 holds the volumes in the reference, column 1 in the current configuration.
