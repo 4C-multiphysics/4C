@@ -4437,7 +4437,7 @@ void Discret::Elements::PoroFluidEvaluator::EvaluatorVolFracBloodLungAddInstatTe
                 (phasemanager.volfrac_blood_lung_parameter_pressure_dependence()) *
                     pow(ratio_pApB,
                         phasemanager.volfrac_blood_lung_parameter_pressure_dependence() - 1.0) *
-                    pow(pB, -1.0) * dpAdt +
+                    pow(pB, -1.0) * dpAdt -
                 (phasemanager.volfrac_blood_lung_parameter_pressure_dependence()) *
                     pow(ratio_pApB,
                         phasemanager.volfrac_blood_lung_parameter_pressure_dependence()) *
@@ -4534,7 +4534,7 @@ Discret::Elements::PoroFluidEvaluator::EvaluatorVolFracBloodLungAddInstatTerms<n
                phasemanager.volfrac_blood_lung_parameter_pressure_dependence() *
                    pow(phi[0] / phi[numfluidphases],
                        phasemanager.volfrac_blood_lung_parameter_pressure_dependence() - 1.0) *
-                   (1.0 / phi[numfluidphases]) * (*variablemanager.phidtnp())[0] +
+                   (1.0 / phi[numfluidphases]) * (*variablemanager.phidtnp())[0] -
                (phasemanager.volfrac_blood_lung_parameter_pressure_dependence()) *
                    pow(phi[0] / phi[numfluidphases],
                        phasemanager.volfrac_blood_lung_parameter_pressure_dependence() - 1.0) *
