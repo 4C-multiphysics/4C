@@ -400,7 +400,12 @@ namespace GeometryPair
     static void set(
         ShapeFunctionData<ElementType>& shape_function_data, const Core::Elements::Element* element)
     {
-      // Per default this is empty, for all shape functions which don't need additional data
+      // Per default this is empty, for all shape functions which don't need additional data.
+      // Ones that need additional data (e.g., Hermite beams) have to specialize this struct and
+      // implement the set function.
+      static_assert(std::is_empty_v<ShapeFunctionData<ElementType>>,
+          "Include the SetShapeFunctionData specialization for this element type before "
+          "initializing its shape function data.");
     }
   };
 
