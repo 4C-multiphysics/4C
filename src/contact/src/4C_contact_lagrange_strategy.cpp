@@ -31,6 +31,8 @@
 
 #include <initializer_list>
 #include <set>
+#include <span>
+#include <vector>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -145,7 +147,7 @@ namespace
   // Sum input row widths as a safe upper bound, allowing one extra column for a diagonal.
   // Shared columns may overreserve space but cannot exceed this bound.
   std::vector<int> sum_matrix_capacities(const Core::LinAlg::Map& row_map, int minimum,
-      std::initializer_list<const Core::LinAlg::SparseMatrix*> terms)
+      std::span<const Core::LinAlg::SparseMatrix* const> terms)
   {
     std::vector<int> capacities(row_map.num_my_elements(), 1);
     for (const auto* term : terms)
@@ -165,7 +167,7 @@ namespace
 
   // Preserve the old allocation for dynamic or FE matrices; size static CRS rows per input.
   std::shared_ptr<Core::LinAlg::SparseMatrix> allocate_sum_matrix(const Core::LinAlg::Map& row_map,
-      int minimum, std::initializer_list<const Core::LinAlg::SparseMatrix*> terms,
+      int minimum, std::span<const Core::LinAlg::SparseMatrix* const> terms,
       bool explicit_dirichlet = true, bool save_graph = false,
       Core::LinAlg::SparseMatrix::MatrixType type = Core::LinAlg::SparseMatrix::CRS_MATRIX)
   {
@@ -178,6 +180,16 @@ namespace
     auto capacities = sum_matrix_capacities(row_map, minimum, terms);
     return std::make_shared<SparseMatrix>(row_map, capacities,
         SparseMatrix::StorageProfile::static_profile, explicit_dirichlet, save_graph, type);
+  }
+
+  std::shared_ptr<Core::LinAlg::SparseMatrix> allocate_sum_matrix(const Core::LinAlg::Map& row_map,
+      int minimum, std::initializer_list<const Core::LinAlg::SparseMatrix*> terms,
+      bool explicit_dirichlet = true, bool save_graph = false,
+      Core::LinAlg::SparseMatrix::MatrixType type = Core::LinAlg::SparseMatrix::CRS_MATRIX)
+  {
+    return allocate_sum_matrix(row_map, minimum,
+        std::span<const Core::LinAlg::SparseMatrix* const>(terms.begin(), terms.size()),
+        explicit_dirichlet, save_graph, type);
   }
 
 }  // namespace
@@ -2768,15 +2780,34 @@ void CONTACT::LagrangeStrategy::evaluate_contact(
     /* (10) Global setup of kteffnew (including contact)                  */
     /**********************************************************************/
 
-    std::shared_ptr<Core::LinAlg::SparseMatrix> kteffnew = allocate_sum_matrix(*problem_dofs(), 81,
-        {knn.get(), knm.get(), source_set ? kns.get() : nullptr, kmnmod.get(), kmmmod.get(),
-            iset ? kmimod.get() : nullptr, aset ? kmamod.get() : nullptr,
-            iset ? kinmod.get() : nullptr, iset ? kimmod.get() : nullptr,
-            iset ? kiimod.get() : nullptr, iset && aset ? kiamod.get() : nullptr,
-            aset ? smatrix_.get() : nullptr, aset ? kanmod.get() : nullptr,
-            aset ? kammod.get() : nullptr, aset && iset ? kaimod.get() : nullptr,
-            aset ? kaamod.get() : nullptr, aset ? tderivmatrix_.get() : nullptr},
-        true, false, kteffmatrix->get_matrixtype());
+    // Keep these terms in the same groups and order as the additions below.
+    std::vector<const Core::LinAlg::SparseMatrix*> summands{knn.get(), knm.get()};
+    if (source_set) summands.push_back(kns.get());
+
+    summands.push_back(kmnmod.get());
+    summands.push_back(kmmmod.get());
+    if (iset) summands.push_back(kmimod.get());
+    if (aset) summands.push_back(kmamod.get());
+
+    if (iset)
+    {
+      summands.push_back(kinmod.get());
+      summands.push_back(kimmod.get());
+      summands.push_back(kiimod.get());
+      if (aset) summands.push_back(kiamod.get());
+    }
+
+    if (aset)
+    {
+      summands.push_back(smatrix_.get());
+      summands.push_back(kanmod.get());
+      summands.push_back(kammod.get());
+      if (iset) summands.push_back(kaimod.get());
+      summands.push_back(kaamod.get());
+      summands.push_back(tderivmatrix_.get());
+    }
+    auto kteffnew = allocate_sum_matrix(
+        *problem_dofs(), 81, summands, true, false, kteffmatrix->get_matrixtype());
     std::shared_ptr<Core::LinAlg::Vector<double>> feffnew =
         std::make_shared<Core::LinAlg::Vector<double>>(*problem_dofs());
 
@@ -5780,19 +5811,44 @@ void CONTACT::LagrangeStrategy::condense_friction(
   /* (10) Global setup of kteffnew (including contact)                */
   /********************************************************************/
 
-  auto kteffnew = allocate_sum_matrix(*problem_dofs(), 81,
-      {knn.get(), knm.get(), source_set ? kns.get() : nullptr, kmnmod.get(), kmmmod.get(),
-          iset ? kmimod.get() : nullptr, aset ? kmamod.get() : nullptr,
-          iset ? kinmod.get() : nullptr, iset ? kimmod.get() : nullptr,
-          iset ? kiimod.get() : nullptr, iset && aset ? kiamod.get() : nullptr,
-          aset ? smatrix_.get() : nullptr, stickset ? kstnmod.get() : nullptr,
-          stickset ? kstmmod.get() : nullptr, stickset && iset ? kstimod.get() : nullptr,
-          stickset && slipset ? kstslmod.get() : nullptr, stickset ? kststmod.get() : nullptr,
-          stickset ? linstickDIS_.get() : nullptr, slipset ? kslnmod.get() : nullptr,
-          slipset ? kslmmod.get() : nullptr, slipset && iset ? kslimod.get() : nullptr,
-          slipset ? kslslmod.get() : nullptr, slipset && stickset ? kslstmod.get() : nullptr,
-          slipset ? linslipDIS_.get() : nullptr},
-      true, false, kteffmatrix->get_matrixtype());
+  // Keep these terms in the same groups and order as the additions below.
+  std::vector<const Core::LinAlg::SparseMatrix*> summands{knn.get(), knm.get()};
+  if (source_set) summands.push_back(kns.get());
+
+  summands.push_back(kmnmod.get());
+  summands.push_back(kmmmod.get());
+  if (iset) summands.push_back(kmimod.get());
+  if (aset) summands.push_back(kmamod.get());
+
+  if (iset)
+  {
+    summands.push_back(kinmod.get());
+    summands.push_back(kimmod.get());
+    summands.push_back(kiimod.get());
+    if (aset) summands.push_back(kiamod.get());
+  }
+
+  if (aset) summands.push_back(smatrix_.get());
+  if (stickset)
+  {
+    summands.push_back(kstnmod.get());
+    summands.push_back(kstmmod.get());
+    if (iset) summands.push_back(kstimod.get());
+    if (slipset) summands.push_back(kstslmod.get());
+    summands.push_back(kststmod.get());
+    summands.push_back(linstickDIS_.get());
+  }
+  if (slipset)
+  {
+    summands.push_back(kslnmod.get());
+    summands.push_back(kslmmod.get());
+    if (iset) summands.push_back(kslimod.get());
+    summands.push_back(kslslmod.get());
+    if (stickset) summands.push_back(kslstmod.get());
+    summands.push_back(linslipDIS_.get());
+  }
+  auto kteffnew = allocate_sum_matrix(
+      *problem_dofs(), 81, summands, true, false, kteffmatrix->get_matrixtype());
   std::shared_ptr<Core::LinAlg::Vector<double>> feffnew =
       std::make_shared<Core::LinAlg::Vector<double>>(*problem_dofs());
 
@@ -6459,15 +6515,34 @@ void CONTACT::LagrangeStrategy::condense_frictionless(
   /* (10) Global setup of kteffnew (including contact)                  */
   /**********************************************************************/
 
-  auto kteffnew = allocate_sum_matrix(*problem_dofs(), 81,
-      {knn.get(), knm.get(), source_set ? kns.get() : nullptr, kmnmod.get(), kmmmod.get(),
-          iset ? kmimod.get() : nullptr, aset ? kmamod.get() : nullptr,
-          iset ? kinmod.get() : nullptr, iset ? kimmod.get() : nullptr,
-          iset ? kiimod.get() : nullptr, iset && aset ? kiamod.get() : nullptr,
-          aset ? smatrix_.get() : nullptr, aset ? kanmod.get() : nullptr,
-          aset ? kammod.get() : nullptr, aset && iset ? kaimod.get() : nullptr,
-          aset ? kaamod.get() : nullptr, aset ? tderivmatrix_.get() : nullptr},
-      true, false, kteffmatrix->get_matrixtype());
+  // Keep these terms in the same groups and order as the additions below.
+  std::vector<const Core::LinAlg::SparseMatrix*> summands{knn.get(), knm.get()};
+  if (source_set) summands.push_back(kns.get());
+
+  summands.push_back(kmnmod.get());
+  summands.push_back(kmmmod.get());
+  if (iset) summands.push_back(kmimod.get());
+  if (aset) summands.push_back(kmamod.get());
+
+  if (iset)
+  {
+    summands.push_back(kinmod.get());
+    summands.push_back(kimmod.get());
+    summands.push_back(kiimod.get());
+    if (aset) summands.push_back(kiamod.get());
+  }
+
+  if (aset)
+  {
+    summands.push_back(smatrix_.get());
+    summands.push_back(kanmod.get());
+    summands.push_back(kammod.get());
+    if (iset) summands.push_back(kaimod.get());
+    summands.push_back(kaamod.get());
+    summands.push_back(tderivmatrix_.get());
+  }
+  auto kteffnew = allocate_sum_matrix(
+      *problem_dofs(), 81, summands, true, false, kteffmatrix->get_matrixtype());
   std::shared_ptr<Core::LinAlg::Vector<double>> feffnew =
       std::make_shared<Core::LinAlg::Vector<double>>(*problem_dofs());
 
