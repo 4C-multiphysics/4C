@@ -598,20 +598,21 @@ namespace ScaTra
     //! return relative errors of scalar fields in L2 and H1 norms
     [[nodiscard]] std::shared_ptr<std::vector<double>> rel_errors() const { return relerrors_; }
 
-    //! output performance statistics associated with linear solver into *.csv file
-    static void output_lin_solver_stats(const Core::LinAlg::Solver& solver,  //!< linear solver
+    //! output performance statistics associated with linear solver into *.csv file. The file is
+    //! created on the first call, which is collective on the communicator of @p solver.
+    void output_lin_solver_stats(const Core::LinAlg::Solver& solver,  //!< linear solver
         const double& time,    //!< solver time maximized over all processors
         const int& step,       //!< time step
         const int& iteration,  //!< Newton-Raphson iteration number
         const int& size        //!< size of the linear system
     );
 
-    //! output performance statistics associated with nonlinear solver into *.csv file
-    static void output_nonlin_solver_stats(
-        const int& iterations,  //!< iteration count of nonlinear solver
-        const double& time,     //!< solver time maximized over all processors
-        const int& step,        //!< time step
-        MPI_Comm comm           //!< communicator
+    //! output performance statistics associated with nonlinear solver into *.csv file. The file is
+    //! created on the first call, which is collective on @p comm.
+    void output_nonlin_solver_stats(const int& iterations,  //!< iteration count of nonlinear solver
+        const double& time,  //!< solver time maximized over all processors
+        const int& step,     //!< time step
+        MPI_Comm comm        //!< communicator
     );
 
     /*========================================================================*/
@@ -1375,6 +1376,12 @@ namespace ScaTra
 
     //! time measurement solve
     double dtsolve_;
+
+    //! csv writer for linear solver statistics, created on first output
+    std::optional<Core::IO::CsvWriter> lin_solver_stats_writer_;
+
+    //! csv writer for nonlinear solver statistics, created on first output
+    std::optional<Core::IO::CsvWriter> nonlin_solver_stats_writer_;
 
     //! number of newton iterations in actual timestep
     int iternum_;

@@ -1037,35 +1037,28 @@ void ScaTra::ScaTraTimIntImpl::evaluate_convective_heat_transfer(
 void ScaTra::ScaTraTimIntImpl::output_lin_solver_stats(const Core::LinAlg::Solver& solver,
     const double& time, const int& step, const int& iteration, const int& size)
 {
-  // extract communicator
-  MPI_Comm comm = solver.get_comm();
-
-  // write performance statistics to file
-  if (Core::Communication::my_mpi_rank(comm) == 0)
+  // the writer is created collectively on the first call (restarts copy the old rows with a
+  // barrier), so all processes of the solver communicator have to reach this function
+  if (!lin_solver_stats_writer_.has_value())
   {
-    // set file name
-    std::string filename(
-        Global::Problem::instance()->output_control_file()->file_name() + ".lin_solver_stats.csv");
-
-    // open file in appropriate mode and write header at beginning
-    std::ofstream file;
-    if (step == 1 and iteration == 1)
-    {
-      file.open(filename.c_str(), std::fstream::trunc);
-      file << "Step,NewtonRaphsonIteration,SystemSize,SolverIterations,SolverTime" << '\n';
-    }
-    else
-    {
-      file.open(filename.c_str(), std::fstream::app);
-    }
-
-    // write results
-    file << step << "," << iteration << "," << size << "," << solver.get_num_iters() << ","
-         << std::setprecision(16) << std::scientific << time << '\n';
-
-    // close file
-    file.close();
+    lin_solver_stats_writer_ = Core::IO::create_csv_writer(solver.get_comm(),
+        *Global::Problem::instance()->output_control_file(), "lin_solver_stats", "Step",
+        {
+            {.name = "Step", .type = Core::IO::CsvValueType::integer},
+            {.name = "NewtonRaphsonIteration", .type = Core::IO::CsvValueType::integer},
+            {.name = "SystemSize", .type = Core::IO::CsvValueType::integer},
+            {.name = "SolverIterations", .type = Core::IO::CsvValueType::integer},
+            {.name = "SolverTime", .type = Core::IO::CsvValueType::scientific, .precision = 16},
+        });
   }
+
+  lin_solver_stats_writer_->write_row({
+      {"Step", std::vector<std::int64_t>{step}},
+      {"NewtonRaphsonIteration", std::vector<std::int64_t>{iteration}},
+      {"SystemSize", std::vector<std::int64_t>{size}},
+      {"SolverIterations", std::vector<std::int64_t>{solver.get_num_iters()}},
+      {"SolverTime", std::vector<double>{time}},
+  });
 }
 
 /*-------------------------------------------------------------------------*
@@ -1073,32 +1066,26 @@ void ScaTra::ScaTraTimIntImpl::output_lin_solver_stats(const Core::LinAlg::Solve
 void ScaTra::ScaTraTimIntImpl::output_nonlin_solver_stats(
     const int& iterations, const double& time, const int& step, MPI_Comm comm)
 {
-  // write performance statistics to file
-  if (Core::Communication::my_mpi_rank(comm) == 0)
+  // the writer is created collectively on the first call, so all processes of comm have to reach
+  // this function
+  if (!nonlin_solver_stats_writer_.has_value())
   {
-    // set file name
-    std::string filename(Global::Problem::instance()->output_control_file()->file_name() +
-                         ".nonlin_solver_stats.csv");
-
-    // open file in appropriate mode and write header at beginning
-    std::ofstream file;
-    if (step == 1)
-    {
-      file.open(filename.c_str(), std::fstream::trunc);
-      file << "Step,NonlinSolverIterations,NonlinSolverTime" << '\n';
-    }
-    else
-    {
-      file.open(filename.c_str(), std::fstream::app);
-    }
-
-    // write results
-    file << step << "," << iterations << "," << std::setprecision(16) << std::scientific << time
-         << '\n';
-
-    // close file
-    file.close();
+    nonlin_solver_stats_writer_ = Core::IO::create_csv_writer(comm,
+        *Global::Problem::instance()->output_control_file(), "nonlin_solver_stats", "Step",
+        {
+            {.name = "Step", .type = Core::IO::CsvValueType::integer},
+            {.name = "NonlinSolverIterations", .type = Core::IO::CsvValueType::integer},
+            {.name = "NonlinSolverTime",
+                .type = Core::IO::CsvValueType::scientific,
+                .precision = 16},
+        });
   }
+
+  nonlin_solver_stats_writer_->write_row({
+      {"Step", std::vector<std::int64_t>{step}},
+      {"NonlinSolverIterations", std::vector<std::int64_t>{iterations}},
+      {"NonlinSolverTime", std::vector<double>{time}},
+  });
 }
 
 /*-------------------------------------------------------------------------*
