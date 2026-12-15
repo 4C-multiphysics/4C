@@ -1699,7 +1699,7 @@ std::unordered_map<Core::Materials::MaterialType, Core::IO::InputSpec> Global::v
         {
             parameter<std::string>("MODE",
                 {.description =
-                        "parameter set: YN (Young's modulus $E$ and Poisson's ration $\\nu$ ; "
+                        "parameter set: YN (Young's modulus $E$ and Poisson's ratio $\\nu$ ; "
                         "default) or Lame ($\\mu$ and $\\lambda$)"}),
             parameter<double>("C1", {.description = "E or $\\mu$"}),
             parameter<double>("C2", {.description = "$\\nu$ or $\\lambda$"}),
@@ -2197,11 +2197,11 @@ std::unordered_map<Core::Materials::MaterialType, Core::IO::InputSpec> Global::v
                 "STR_TENS_ID", {.description = "MAT ID for definition of Structural Tensor"}),
             parameter<int>("INIT",
                 {.description =
-                        "Initialization mode for fiber alignment: "
-                        "0 - Fibers defined by material parameters on element basis;"
-                        "1 - Fibers defined in input file on element basis;"
-                        "4 - Fibers defined in material on gauss point basis, i.e., by nodes;"
-                        "3 - Fibers defined in input file on gauss point basis, i.e., by nodes",
+                        "Initialization mode for fiber alignment:\n\n"
+                        "- 0: Fibers defined by material parameters on element basis\n"
+                        "- 1: Fibers defined in input file on element basis\n"
+                        "- 4: Fibers defined in material on gauss point basis, i.e., by nodes\n"
+                        "- 3: Fibers defined in input file on gauss point basis, i.e., by nodes",
                     .default_value = 1}),
             parameter<bool>("ADAPT_ANGLE",
                 {.description = "adapt angle during remodeling", .default_value = false}),
