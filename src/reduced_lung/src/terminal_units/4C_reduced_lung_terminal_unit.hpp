@@ -11,11 +11,13 @@
 #include "4C_config.hpp"
 
 #include "4C_linalg_map.hpp"
+#include "4C_reduced_lung_dof_layout.hpp"
 #include "4C_reduced_lung_terminal_unit_common.hpp"
 #include "4C_reduced_lung_terminal_unit_elasticity.hpp"
 #include "4C_reduced_lung_terminal_unit_recruitment.hpp"
 #include "4C_reduced_lung_terminal_unit_rheology.hpp"
 
+#include <map>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -23,7 +25,8 @@ FOUR_C_NAMESPACE_OPEN
 namespace ReducedLung::TerminalUnits
 {
   /**
-   * @brief One terminal-unit model block (data + selected constitutive pair + evaluator callbacks).
+   * @brief One terminal-unit model block: the elements sharing a rheological, an elasticity, and a
+   * recruitment model.
    */
   struct TerminalUnitModel
   {
@@ -31,16 +34,24 @@ namespace ReducedLung::TerminalUnits
     RheologicalModel rheological_model;
     ElasticityModel elasticity_model;
     RecruitmentModel recruitment_model;
-    ResidualEvaluator residual_evaluator;
-    JacobianEvaluator jacobian_evaluator;
-    StaticTreeLinearizationEvaluator
-        static_tree_linearization_evaluator;  ///< One-time structured coefficient pattern callback.
-    TreeLinearizationEvaluator
-        tree_linearization_evaluator;  ///< Dynamic structured coefficient refresh callback.
-    InternalStateUpdater internal_state_updater;
-    EndOfTimestepRoutine end_of_timestep_routine;
-    OutputEvaluator output_evaluator;
+    AssemblyScratch scratch;
   };
+
+  /**
+   * @brief Number of dofs of every terminal unit, see ElementDofs: a terminal unit has a single
+   * flow.
+   */
+  constexpr int n_dofs = 3;
+
+  /**
+   * @brief Local dof ids of the terminal unit @p i of the block @p model.
+   */
+  [[nodiscard]] inline LocalElementDofs local_element_dofs(
+      const TerminalUnitModel& model, std::size_t i)
+  {
+    const auto& data = model.data;
+    return {.p_in = data.lid_p1[i], .p_out = data.lid_p2[i], .q_in = data.lid_q[i], .q_out = -1};
+  }
 
   /**
    * @brief Container for all terminal-unit model blocks in the local partition.
@@ -51,43 +62,90 @@ namespace ReducedLung::TerminalUnits
   };
 
   /**
-   * @brief Assemble terminal-unit residual contributions for all local model blocks.
+   * @brief Add the terminal unit @p global_element_id to the block of the selected rheological,
+   * elasticity, and recruitment model, which is created if it does not exist yet.
    */
-  void update_residual_vector(Core::LinAlg::Vector<double>& res_vector,
-      TerminalUnitContainer& terminal_units,
+  void add_terminal_unit(TerminalUnitContainer& terminal_units, int global_element_id,
+      int local_element_id,
+      ReducedLungParameters::LungTree::TerminalUnits::RheologicalModel::RheologicalModelType
+          rheological_type,
+      ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType
+          elasticity_type,
+      ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel::PressureLawType
+          recruitment_type);
+
+  /**
+   * @brief Read the model parameters of all blocks from the input and initialize their state.
+   *
+   * Called once after all elements have been added to their blocks. Seeds the gas volume of each
+   * element with its initial reference volume.
+   */
+  void initialize_models(TerminalUnitContainer& terminal_units,
+      const ReducedLungParameters::LungTree::TerminalUnits& parameters);
+
+  /*
+   * Evaluation of one model block. The container functions below loop over all blocks.
+   */
+
+  /**
+   * @brief Write the residuals of the block @p model into @p residual.
+   */
+  void evaluate_residual(TerminalUnitModel& model, Core::LinAlg::Vector<double>& residual,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Assemble terminal-unit Jacobian contributions for all local model blocks.
+   * @brief Define the fixed pattern of the rows of the block @p model in @p target, see
+   * LinearizationTarget.
    */
-  void update_jacobian(Core::LinAlg::SparseMatrix& jac, TerminalUnitContainer& terminal_units,
+  void initialize_linearization(const TerminalUnitModel& model, LinearizationTarget& target);
+
+  /**
+   * @brief Write the state-dependent entries of the rows of the block @p model into @p target.
+   */
+  void evaluate_linearization(TerminalUnitModel& model, LinearizationTarget& target,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Assemble static terminal-unit structured tree-linearization row patterns.
+   * @brief Bring the block @p model in sync with the current dofs.
    *
-   * Appends p1, p2, and q placeholders consumed by the direct and generic structured tree assembly
-   * paths.
+   * Assembly reads the reference volume from TerminalUnitData::reference_volume_context, so the
+   * solver calls this whenever the dofs change, before any assembler.
    */
-  void update_static_tree_linearization(
-      TreeLinearSolver& target, TerminalUnitContainer& terminal_units);
-
-  /**
-   * @brief Update dynamic terminal-unit structured tree-linearization coefficients.
-   *
-   * Replaces all three coefficients in the row pattern. Coupled recruitment makes the pressure
-   * coefficients state-dependent as well as the q coefficient.
-   */
-  void update_tree_linearization(TreeLinearSolver& target, TerminalUnitContainer& terminal_units,
+  void update_internal_state(TerminalUnitModel& model,
       const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build residual/Jacobian/state callback objects for all model blocks.
-   *
-   * This routine composes elasticity and rheology module callbacks into executable evaluator
-   * functions stored in each @ref TerminalUnitModel.
+   * @brief Advance volume and model history of the block @p model to the accepted solution.
    */
-  void create_evaluators(TerminalUnitContainer& terminal_units);
+  void end_of_timestep(TerminalUnitModel& model,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  /**
+   * @brief Append the runtime output of the block @p model.
+   */
+  void append_output(const TerminalUnitModel& model, RuntimeOutputCollector& collector,
+      ReducedLungParameters::OutputVerbosity verbosity);
+
+  /*
+   * Evaluation of all blocks of the container, in the same order and with the same meaning as the
+   * block functions above.
+   */
+
+  void evaluate_residual(TerminalUnitContainer& terminal_units,
+      Core::LinAlg::Vector<double>& residual,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  void initialize_linearization(
+      const TerminalUnitContainer& terminal_units, LinearizationTarget& target);
+
+  void evaluate_linearization(TerminalUnitContainer& terminal_units, LinearizationTarget& target,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  void update_internal_state(TerminalUnitContainer& terminal_units,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+
+  void end_of_timestep(TerminalUnitContainer& terminal_units,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
    * @brief Assign local row ids for terminal-unit equations.
@@ -95,22 +153,34 @@ namespace ReducedLung::TerminalUnits
   void assign_local_equation_ids(TerminalUnitContainer& terminal_units, int& n_local_equations);
 
   /**
+   * @brief Assign the global dof ids of all terminal units from the dofs of their elements.
+   */
+  void assign_global_dof_ids(
+      TerminalUnitContainer& terminal_units, const std::map<int, ElementDofs>& element_dofs);
+
+  /**
+   * @brief Append the global dof ids of all terminal units to @p dof_ids.
+   */
+  void append_global_dof_ids(
+      const TerminalUnitContainer& terminal_units, std::vector<int>& dof_ids);
+
+  /**
    * @brief Assign local dof ids from the locally relevant dof map.
    */
   void assign_local_dof_ids(
-      const Core::LinAlg::Map& locally_relevant_dof_map, TerminalUnitContainer& terminal_units);
+      TerminalUnitContainer& terminal_units, const Core::LinAlg::Map& locally_relevant_dof_map);
 
   /**
-   * @brief Synchronize model-internal state from converged dofs.
+   * @brief Call @p visit(name, values) for every history vector of the block @p model, i.e. the
+   * state a restart has to restore. The names are part of the restart format.
    */
-  void update_internal_state_vectors(TerminalUnitContainer& terminal_units,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
-
-  /**
-   * @brief Run end-of-step updates, including volume state advancement.
-   */
-  void end_of_timestep_routine(TerminalUnitContainer& terminal_units,
-      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
+  template <typename Visitor>
+  void visit_history(TerminalUnitModel& model, Visitor&& visit)
+  {
+    visit("terminal_unit_volume", model.data.volume_v);
+    Rheology::visit_history(model.rheological_model, visit);
+    Recruitment::visit_history(model.recruitment_model, visit);
+  }
 }  // namespace ReducedLung::TerminalUnits
 
 FOUR_C_NAMESPACE_CLOSE

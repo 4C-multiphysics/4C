@@ -31,7 +31,7 @@ namespace ReducedLung
      */
     ModelContext make_model_context_from_problem(Global::Problem& problem)
     {
-      const ReducedLungParameters parameters =
+      const auto& parameters =
           problem.parameters().get<ReducedLungParameters>("reduced_dimensional_lung");
 
       return ModelContext{
@@ -76,11 +76,10 @@ namespace ReducedLung
    */
   void reduced_lung_main(Global::Problem& problem)
   {
-    const ModelContext context = make_model_context_from_problem(problem);
-    const auto& dynamics = context.parameters.dynamics;
-
-    Model model(context);
-    const MPI_Comm comm = context.comm;
+    const auto& dynamics =
+        problem.parameters().get<ReducedLungParameters>("reduced_dimensional_lung").dynamics;
+    Model model(make_model_context_from_problem(problem));
+    const MPI_Comm comm = problem.get_communicators().local_comm();
     const bool is_rank_zero = Core::Communication::my_mpi_rank(comm) == 0;
 
     const int restart_step = problem.restart();

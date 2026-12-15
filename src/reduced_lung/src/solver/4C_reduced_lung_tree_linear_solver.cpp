@@ -19,7 +19,7 @@
 #include <cmath>
 #include <limits>
 #include <span>
-#include <string>
+#include <utility>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -35,13 +35,6 @@ namespace ReducedLung
       return -residual.local_values_as_span()[static_cast<std::size_t>(local_row)];
     }
 
-    double required_matrix_value(double value, double tolerance, const std::string& context)
-    {
-      FOUR_C_ASSERT(std::abs(value) > tolerance,
-          "TreeLinearSolver missing or near-zero matrix coefficient for {}.", context);
-      return value;
-    }
-
     /**
      * Solve one dense local block for two right-hand sides: constant term and inlet-pressure slope.
      */
@@ -49,14 +42,15 @@ namespace ReducedLung
     void solve_fixed_size_system(std::span<const double> matrix,
         std::span<const double> rhs_constant, std::span<const double> rhs_inlet_pressure,
         std::span<double> intercept, std::span<double> slope, double pivot_tolerance,
-        const std::string& context)
+        int element_id)
     {
       Core::LinAlg::Matrix<n, n> local_matrix(Core::LinAlg::Initialization::uninitialized);
       constexpr int block_size = static_cast<int>(n);
       FOUR_C_ASSERT(matrix.size() == n * n && rhs_constant.size() == n &&
                         rhs_inlet_pressure.size() == n && intercept.size() == n &&
                         slope.size() == n,
-          "TreeLinearSolver fixed-size system has inconsistent span sizes for {}.", context);
+          "TreeLinearSolver fixed-size system has inconsistent span sizes for element {}.",
+          element_id);
       for (int row = 0; row < block_size; ++row)
       {
         for (int col = 0; col < block_size; ++col)
@@ -68,7 +62,8 @@ namespace ReducedLung
 
       const double determinant = local_matrix.invert();
       FOUR_C_ASSERT_ALWAYS(std::abs(determinant) > pivot_tolerance,
-          "TreeLinearSolver found a singular or underconstrained local block for {}.", context);
+          "TreeLinearSolver found a singular or underconstrained local block for element {}.",
+          element_id);
 
       for (int row = 0; row < block_size; ++row)
       {
@@ -88,31 +83,33 @@ namespace ReducedLung
 
     void solve_dense_system(std::span<double> matrix, std::span<double> rhs_constant,
         std::span<double> rhs_inlet_pressure, std::span<double> intercept, std::span<double> slope,
-        double pivot_tolerance, const std::string& context)
+        double pivot_tolerance, int element_id)
     {
       const int n = static_cast<int>(rhs_constant.size());
-      FOUR_C_ASSERT(n > 0, "TreeLinearSolver dense system has invalid size for {}.", context);
+      FOUR_C_ASSERT(
+          n > 0, "TreeLinearSolver dense system has invalid size for element {}.", element_id);
       FOUR_C_ASSERT(rhs_inlet_pressure.size() == rhs_constant.size() &&
                         intercept.size() == rhs_constant.size() &&
                         slope.size() == rhs_constant.size() &&
                         matrix.size() == rhs_constant.size() * rhs_constant.size(),
-          "TreeLinearSolver dense system has inconsistent span sizes for {}.", context);
+          "TreeLinearSolver dense system has inconsistent span sizes for element {}.", element_id);
 
       if (n == 2)
       {
-        solve_fixed_size_system<2>(
-            matrix, rhs_constant, rhs_inlet_pressure, intercept, slope, pivot_tolerance, context);
+        solve_fixed_size_system<2>(matrix, rhs_constant, rhs_inlet_pressure, intercept, slope,
+            pivot_tolerance, element_id);
         return;
       }
 
       if (n == 3)
       {
-        solve_fixed_size_system<3>(
-            matrix, rhs_constant, rhs_inlet_pressure, intercept, slope, pivot_tolerance, context);
+        solve_fixed_size_system<3>(matrix, rhs_constant, rhs_inlet_pressure, intercept, slope,
+            pivot_tolerance, element_id);
         return;
       }
 
-      FOUR_C_THROW("NewtonTree does not support local block size {} for {}.", n, context);
+      FOUR_C_THROW(
+          "NewtonTree does not support local block size {} for element {}.", n, element_id);
     }
 
     int unknown_index_for_global_dof(const std::vector<int>& unknown_global_dof_ids,
@@ -169,7 +166,6 @@ namespace ReducedLung
     child_inlet_pressure_local_dof_.clear();
     child_inlet_flow_local_dof_.clear();
     parent_outlet_pressure_unknown_index_.clear();
-    element_context_.assign(static_cast<std::size_t>(element_count), std::string{});
 
     subtree_relation_g_.assign(static_cast<std::size_t>(element_count), 0.0);
     subtree_relation_h_.assign(static_cast<std::size_t>(element_count), 0.0);
@@ -188,7 +184,6 @@ namespace ReducedLung
       global_element_id_[element_index] = element.global_element_id;
       inlet_pressure_local_dof_[element_index] = element.local_dof_ids[0];
       is_leaf_[element_index] = element.is_leaf() ? 1u : 0u;
-      element_context_[element_index] = "element " + std::to_string(element.global_element_id + 1);
 
       const int unknown_begin = static_cast<int>(unknown_global_dof_ids_.size());
       unknown_offset_[element_index] = unknown_begin;
@@ -251,7 +246,7 @@ namespace ReducedLung
       FOUR_C_ASSERT_ALWAYS(equation_offset_[element_index + 1] - equation_offset_[element_index] ==
                                block_size_[element_index],
           "TreeLinearSolver local block for element {} has {} equations for {} unknowns.",
-          element.global_element_id + 1,
+          element.global_element_id,
           equation_offset_[element_index + 1] - equation_offset_[element_index],
           block_size_[element_index]);
     }
@@ -376,40 +371,35 @@ namespace ReducedLung
           child_flow_coefficients_[i], child_flow_coefficient_values_[i], "child flow coefficient");
     }
 
+    // Sorting by row and dof puts duplicate registrations next to each other and yields the
+    // row-major order of the lookup table.
+    std::ranges::sort(pending_direct_coefficients, {},
+        [](const PendingDirectCoefficientEntry& entry)
+        { return std::pair(entry.local_row, entry.local_dof); });
+    for (std::size_t i = 1; i < pending_direct_coefficients.size(); ++i)
+    {
+      const auto& previous = pending_direct_coefficients[i - 1];
+      const auto& entry = pending_direct_coefficients[i];
+      FOUR_C_ASSERT_ALWAYS(
+          previous.local_row != entry.local_row || previous.local_dof != entry.local_dof,
+          "TreeLinearSolver direct coefficient location row {} dof {} is registered more than "
+          "once ({} and {}).",
+          entry.local_row, entry.local_dof, previous.context, entry.context);
+    }
+
     direct_coefficient_row_offsets_.assign(
         static_cast<std::size_t>(std::max(max_direct_coefficient_row + 2, 1)), 0);
+    direct_coefficient_entries_.clear();
+    direct_coefficient_entries_.reserve(pending_direct_coefficients.size());
     for (const PendingDirectCoefficientEntry& entry : pending_direct_coefficients)
     {
       ++direct_coefficient_row_offsets_[static_cast<std::size_t>(entry.local_row + 1)];
+      direct_coefficient_entries_.push_back(
+          DirectCoefficientEntry{.local_dof = entry.local_dof, .value = entry.value});
     }
     for (std::size_t row = 1; row < direct_coefficient_row_offsets_.size(); ++row)
     {
       direct_coefficient_row_offsets_[row] += direct_coefficient_row_offsets_[row - 1];
-    }
-
-    direct_coefficient_entries_.assign(
-        pending_direct_coefficients.size(), DirectCoefficientEntry{});
-    std::vector<int> row_write_positions = direct_coefficient_row_offsets_;
-    for (const PendingDirectCoefficientEntry& entry : pending_direct_coefficients)
-    {
-      const int insert_position = row_write_positions[static_cast<std::size_t>(entry.local_row)]++;
-      for (int existing_position =
-               direct_coefficient_row_offsets_[static_cast<std::size_t>(entry.local_row)];
-          existing_position < insert_position; ++existing_position)
-      {
-        const DirectCoefficientEntry& existing_entry =
-            direct_coefficient_entries_[static_cast<std::size_t>(existing_position)];
-        FOUR_C_ASSERT_ALWAYS(existing_entry.local_dof != entry.local_dof,
-            "TreeLinearSolver direct coefficient location row {} dof {} is registered more "
-            "than once (existing {}, duplicate {}).",
-            entry.local_row, entry.local_dof, existing_entry.context, entry.context);
-      }
-      direct_coefficient_entries_[static_cast<std::size_t>(insert_position)] =
-          DirectCoefficientEntry{
-              .local_dof = entry.local_dof,
-              .value = entry.value,
-              .context = entry.context,
-          };
     }
 
     std::vector<int> correction_dof_visit_count(
@@ -429,20 +419,6 @@ namespace ReducedLung
       FOUR_C_ASSERT_ALWAYS(correction_dof_visit_count[static_cast<std::size_t>(global_dof_id)] == 1,
           "TreeLinearSolver top-down recovery writes correction dof {} {} times.", global_dof_id,
           correction_dof_visit_count[static_cast<std::size_t>(global_dof_id)]);
-    }
-  }
-
-  void TreeLinearSolver::set_values(std::span<const int> local_row_ids,
-      std::span<const int> local_dof_ids, std::span<const double> values)
-  {
-    FOUR_C_ASSERT(
-        local_row_ids.size() == local_dof_ids.size() && local_row_ids.size() == values.size(),
-        "TreeLinearSolver direct coefficient batch size mismatch: rows {}, dofs "
-        "{}, values {}.",
-        local_row_ids.size(), local_dof_ids.size(), values.size());
-    for (std::size_t i = 0; i < values.size(); ++i)
-    {
-      set_value(local_row_ids[i], local_dof_ids[i], values[i]);
     }
   }
 
@@ -478,31 +454,6 @@ namespace ReducedLung
         "TreeLinearSolver direct coefficient for row {} dof {} has no storage.", local_row_id,
         local_dof_id);
     return entry->value;
-  }
-
-  void TreeCoefficientSlots::bind(TreeLinearSolver& target, std::span<const int> local_row_ids,
-      std::span<const int> local_dof_ids, int row_offset)
-  {
-    FOUR_C_ASSERT(local_row_ids.size() == local_dof_ids.size(),
-        "TreeCoefficientSlots bind size mismatch: rows {}, dofs {}.", local_row_ids.size(),
-        local_dof_ids.size());
-    if (bound_solver_ != nullptr)
-    {
-      FOUR_C_ASSERT(bound_solver_ == &target,
-          "TreeCoefficientSlots are bound to a different TreeLinearSolver. An assembly "
-          "pipeline must be used with a single tree solver.");
-      FOUR_C_ASSERT(slots_.size() == local_row_ids.size(),
-          "TreeCoefficientSlots are bound to {} coefficients but {} were requested.", slots_.size(),
-          local_row_ids.size());
-      return;
-    }
-
-    slots_.resize(local_row_ids.size());
-    for (std::size_t i = 0; i < local_row_ids.size(); ++i)
-    {
-      slots_[i] = target.resolve_slot(local_row_ids[i] + row_offset, local_dof_ids[i]);
-    }
-    bound_solver_ = &target;
   }
 
   void TreeLinearSolver::validate_solve_inputs(
@@ -549,12 +500,38 @@ namespace ReducedLung
     }
   }
 
+  void TreeLinearSolver::validate_constant_coefficients()
+  {
+    if (constant_coefficients_validated_) return;
+
+    const auto is_set = [this](double value) { return std::abs(value) > pivot_tolerance_; };
+    FOUR_C_ASSERT_ALWAYS(is_set(root_boundary_coefficient_value_),
+        "TreeLinearSolver root inlet boundary coefficient of element {} is missing or near zero.",
+        global_element_id_[static_cast<std::size_t>(tree_metadata_.root_element_index)]);
+
+    for (std::size_t parent = 0; parent < global_element_id_.size(); ++parent)
+    {
+      const int child_begin = child_interface_offset_[parent];
+      for (int slot = 0; slot < child_interface_count_[parent]; ++slot)
+      {
+        const auto i = static_cast<std::size_t>(child_begin + slot);
+        FOUR_C_ASSERT_ALWAYS(is_set(child_pressure_parent_coefficient_values_[i]) &&
+                                 is_set(child_pressure_child_coefficient_values_[i]) &&
+                                 is_set(child_flow_coefficient_values_[i]),
+            "TreeLinearSolver junction coefficients between parent element {} and child element "
+            "{} are missing or near zero.",
+            global_element_id_[parent],
+            global_element_id_[static_cast<std::size_t>(child_element_index_[i])]);
+      }
+    }
+    constant_coefficients_validated_ = true;
+  }
+
   double TreeLinearSolver::solve_root_inlet_pressure(
       const Core::LinAlg::Vector<double>& residual) const
   {
     // Prescribed boundary residuals are assembled as unknown - prescribed_value, so this is 1.0.
-    const double root_boundary_coeff = required_matrix_value(
-        root_boundary_coefficient_value_, pivot_tolerance_, "root inlet boundary");
+    const double root_boundary_coeff = root_boundary_coefficient_value_;
     const std::size_t root_element_index_size =
         static_cast<std::size_t>(tree_metadata_.root_element_index);
     const double root_boundary_rhs = rhs_value(residual, root_boundary_row_);
@@ -631,12 +608,10 @@ namespace ReducedLung
         const std::size_t child_element_index =
             static_cast<std::size_t>(child_element_index_[child_interface_index_size]);
 
-        const double pressure_parent_coeff = required_matrix_value(
-            child_pressure_parent_coefficient_values_[child_interface_index_size], pivot_tolerance_,
-            "pressure-continuity parent pressure");
-        const double pressure_child_coeff = required_matrix_value(
-            child_pressure_child_coefficient_values_[child_interface_index_size], pivot_tolerance_,
-            "pressure-continuity child pressure");
+        const double pressure_parent_coeff =
+            child_pressure_parent_coefficient_values_[child_interface_index_size];
+        const double pressure_child_coeff =
+            child_pressure_child_coefficient_values_[child_interface_index_size];
         const double pressure_rhs = rhs_value(residual, pressure_row_[child_interface_index_size]);
 
         const double child_pressure_slope = -pressure_parent_coeff / pressure_child_coeff;
@@ -650,9 +625,7 @@ namespace ReducedLung
             subtree_relation_g_[child_element_index] * child_pressure_intercept +
             subtree_relation_h_[child_element_index];
 
-        const double flow_child_coeff =
-            required_matrix_value(child_flow_coefficient_values_[child_interface_index_size],
-                pivot_tolerance_, "junction flow child-flow coefficient");
+        const double flow_child_coeff = child_flow_coefficient_values_[child_interface_index_size];
 
         const std::size_t parent_outlet_pressure_index = static_cast<std::size_t>(
             parent_outlet_pressure_unknown_index_[child_interface_index_size]);
@@ -681,7 +654,7 @@ namespace ReducedLung
               workspace_intercept_.data() + unknown_begin, static_cast<std::size_t>(block_size)),
           std::span<double>(
               workspace_slope_.data() + unknown_begin, static_cast<std::size_t>(block_size)),
-          pivot_tolerance_, element_context_[element_index_size]);
+          pivot_tolerance_, global_element_id_[element_index_size]);
     };
 
     const auto write_subtree_relation = [&](int element_index)
@@ -725,7 +698,7 @@ namespace ReducedLung
       FOUR_C_ASSERT(inlet_pressure_stamp_[element_index_size] != solve_stamp,
           "TreeLinearSolver inlet-pressure correction for element {} was written more than "
           "once.",
-          global_element_id_[element_index_size] + 1);
+          global_element_id_[element_index_size]);
       inlet_pressure_by_element_[element_index_size] = value;
       inlet_pressure_stamp_[element_index_size] = solve_stamp;
     };
@@ -743,7 +716,7 @@ namespace ReducedLung
       const std::size_t element_index_size = static_cast<std::size_t>(element_index);
       FOUR_C_ASSERT(inlet_pressure_stamp_[element_index_size] == solve_stamp,
           "TreeLinearSolver missing inlet-pressure correction for element {}.",
-          global_element_id_[element_index_size] + 1);
+          global_element_id_[element_index_size]);
       const double inlet_pressure = inlet_pressure_by_element_[element_index_size];
       set_delta_local_value(
           inlet_pressure_correction_local_dof_ids_[element_index_size], inlet_pressure);
@@ -799,6 +772,7 @@ namespace ReducedLung
   {
     validate_solve_inputs(residual, delta);
     initialize_correction_local_dof_ids(delta);
+    validate_constant_coefficients();
 
     solve_with_coefficients(residual, delta);
   }

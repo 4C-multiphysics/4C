@@ -7,9 +7,9 @@
 
 #include <gtest/gtest.h>
 
-#include "4C_reduced_lung_helpers.hpp"
+#include "4C_reduced_lung_system.hpp"
 
-#include "4C_fem_discretization.hpp"
+#include "4C_comm_mpi_utils.hpp"
 #include "4C_io_input_field.hpp"
 #include "4C_linalg_map.hpp"
 #include "4C_rebalance.hpp"
@@ -17,7 +17,6 @@
 
 #include <mpi.h>
 
-#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
@@ -131,30 +130,33 @@ namespace
     return params;
   }
 
-  TEST(ReducedLungHelpersTests, CreateGlobalDofMapsBuildsOffsetsInElementOrder)
+  TEST(ReducedLungSystemTests, NumberElementDofsInElementOrder)
   {
-    const std::map<int, int> local_dof_per_ele{{7, 3}, {1, 4}, {5, 2}};
-    std::map<int, int> global_dof_per_ele;
-    std::map<int, int> first_global_dof_of_ele;
+    auto discretization =
+        ReducedLung::TestUtils::make_chain_discretization("dof_numbering_test", 3);
 
-    create_global_dof_maps(
-        local_dof_per_ele, MPI_COMM_WORLD, global_dof_per_ele, first_global_dof_of_ele);
+    const auto element_dofs = number_element_dofs(*discretization, {{0, 3}, {1, 4}, {2, 3}});
 
-    EXPECT_EQ(global_dof_per_ele, local_dof_per_ele);
-    EXPECT_EQ(first_global_dof_of_ele, (std::map<int, int>{{1, 0}, {5, 4}, {7, 6}}));
+    // Every rank gets the dofs of its own elements, numbered in the order of all elements.
+    const std::map<int, std::pair<int, int>> expected{{0, {0, 3}}, {1, {3, 4}}, {2, {7, 3}}};
+    for (const auto& [element_id, dofs] : element_dofs)
+    {
+      EXPECT_EQ(std::make_pair(dofs.first, dofs.count), expected.at(element_id));
+    }
+    EXPECT_EQ(
+        Core::Communication::sum_all(static_cast<int>(element_dofs.size()), MPI_COMM_WORLD), 3);
   }
 
-  TEST(ReducedLungHelpersTests, AssignGlobalDofIdsToModelsAssignsExpectedLayouts)
+  TEST(ReducedLungSystemTests, AssignGlobalDofIdsAssignsExpectedLayouts)
   {
     Airways::AirwayContainer airways;
     Airways::AirwayModel rigid_airway_model;
     rigid_airway_model.data.global_element_id = {10, 30};
-    rigid_airway_model.data.n_state_equations = 1;
     airways.models.push_back(rigid_airway_model);
 
     Airways::AirwayModel compliant_airway_model;
     compliant_airway_model.data.global_element_id = {20};
-    compliant_airway_model.data.n_state_equations = 2;
+    compliant_airway_model.wall_model = Airways::KelvinVoigtWall{};
     airways.models.push_back(compliant_airway_model);
 
     TerminalUnits::TerminalUnitContainer terminal_units;
@@ -162,12 +164,12 @@ namespace
     terminal_model.data.global_element_id = {40, 50};
     terminal_units.models.push_back(terminal_model);
 
-    const std::map<int, int> first_global_dof_of_ele{{10, 0}, {20, 3}, {30, 7}, {40, 10}, {50, 13}};
+    const std::map<int, ElementDofs> element_dofs{{10, {.first = 0, .count = 3}},
+        {20, {.first = 3, .count = 4}}, {30, {.first = 7, .count = 3}},
+        {40, {.first = 10, .count = 3}}, {50, {.first = 13, .count = 3}}};
 
-    assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
-
-    ASSERT_EQ(airways.models.size(), 2u);
-    ASSERT_EQ(terminal_units.models.size(), 1u);
+    Airways::assign_global_dof_ids(airways, element_dofs);
+    TerminalUnits::assign_global_dof_ids(terminal_units, element_dofs);
 
     const auto& rigid_data = airways.models[0].data;
     EXPECT_EQ(rigid_data.gid_p1, (std::vector<int>{0, 7}));
@@ -187,13 +189,12 @@ namespace
     EXPECT_EQ(terminal_data.gid_q, (std::vector<int>{12, 15}));
   }
 
-  TEST(ReducedLungHelpersTests, AirwaysAssignLocalEquationAndDofIds)
+  TEST(ReducedLungSystemTests, AirwaysAssignLocalEquationAndDofIds)
   {
     Airways::AirwayContainer airways;
 
     Airways::AirwayModel rigid_airway_model;
     rigid_airway_model.data.global_element_id = {10, 30};
-    rigid_airway_model.data.n_state_equations = 1;
     rigid_airway_model.data.gid_p1 = {10, 30};
     rigid_airway_model.data.gid_p2 = {11, 31};
     rigid_airway_model.data.gid_q1 = {12, 32};
@@ -201,7 +202,7 @@ namespace
 
     Airways::AirwayModel compliant_airway_model;
     compliant_airway_model.data.global_element_id = {20};
-    compliant_airway_model.data.n_state_equations = 2;
+    compliant_airway_model.wall_model = Airways::KelvinVoigtWall{};
     compliant_airway_model.data.gid_p1 = {20};
     compliant_airway_model.data.gid_p2 = {21};
     compliant_airway_model.data.gid_q1 = {22};
@@ -218,7 +219,7 @@ namespace
     const std::array<int, 10> global_dofs{20, 21, 22, 23, 10, 11, 12, 30, 31, 32};
     const Core::LinAlg::Map locally_relevant_dof_map(
         -1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    Airways::assign_local_dof_ids(locally_relevant_dof_map, airways);
+    Airways::assign_local_dof_ids(airways, locally_relevant_dof_map);
 
     EXPECT_EQ(airways.models[0].data.lid_p1, (std::vector<int>{4, 7}));
     EXPECT_EQ(airways.models[0].data.lid_p2, (std::vector<int>{5, 8}));
@@ -231,7 +232,7 @@ namespace
     EXPECT_EQ(airways.models[1].data.lid_q2, (std::vector<int>{3}));
   }
 
-  TEST(ReducedLungHelpersTests, TerminalUnitsAssignLocalEquationAndDofIds)
+  TEST(ReducedLungSystemTests, TerminalUnitsAssignLocalEquationAndDofIds)
   {
     TerminalUnits::TerminalUnitContainer terminal_units;
 
@@ -259,7 +260,7 @@ namespace
     const std::array<int, 9> global_dofs{3000, 3001, 3002, 1000, 1001, 1002, 2000, 2001, 2002};
     const Core::LinAlg::Map locally_relevant_dof_map(
         -1, global_dofs.size(), global_dofs.data(), 0, MPI_COMM_WORLD);
-    TerminalUnits::assign_local_dof_ids(locally_relevant_dof_map, terminal_units);
+    TerminalUnits::assign_local_dof_ids(terminal_units, locally_relevant_dof_map);
 
     EXPECT_EQ(terminal_units.models[0].data.lid_p1, (std::vector<int>{3, 6}));
     EXPECT_EQ(terminal_units.models[0].data.lid_p2, (std::vector<int>{4, 7}));
@@ -270,7 +271,7 @@ namespace
     EXPECT_EQ(terminal_units.models[1].data.lid_q, (std::vector<int>{2}));
   }
 
-  TEST(ReducedLungHelpersTests, CreateLocalElementModelsBuildsModelContainers)
+  TEST(ReducedLungSystemTests, CreateLocalElementModelsBuildsModelContainers)
   {
     const auto params = make_setup_model_parameters();
     auto discretization =
@@ -278,18 +279,13 @@ namespace
 
     Airways::AirwayContainer airways;
     TerminalUnits::TerminalUnitContainer terminal_units;
-    std::map<int, int> dof_per_ele;
-    int n_airways = -1;
-    int n_terminal_units = -1;
 
     using ElementType = ReducedLungParameters::LungTree::ElementType;
     const std::vector element_types{
         ElementType::Airway, ElementType::Airway, ElementType::TerminalUnit};
-    create_local_element_models(*discretization, params, element_types, airways, terminal_units,
-        dof_per_ele, n_airways, n_terminal_units);
+    const auto dof_per_ele = create_local_element_models(
+        *discretization, params, element_types, airways, terminal_units);
 
-    EXPECT_EQ(n_airways, 2);
-    EXPECT_EQ(n_terminal_units, 1);
     EXPECT_EQ(dof_per_ele, (std::map<int, int>{{0, 3}, {1, 4}, {2, 3}}));
 
     ASSERT_EQ(airways.models.size(), 2u);
@@ -301,13 +297,13 @@ namespace
       if (std::holds_alternative<Airways::RigidWall>(model.wall_model))
       {
         found_rigid_model = true;
-        EXPECT_EQ(model.data.n_state_equations, 1);
+        EXPECT_EQ(Airways::n_state_equations(model), 1);
         EXPECT_EQ(model.data.global_element_id[0], 0);
       }
       if (std::holds_alternative<Airways::KelvinVoigtWall>(model.wall_model))
       {
         found_kelvin_voigt_model = true;
-        EXPECT_EQ(model.data.n_state_equations, 2);
+        EXPECT_EQ(Airways::n_state_equations(model), 2);
         EXPECT_EQ(model.data.global_element_id[0], 1);
       }
     }
@@ -318,7 +314,7 @@ namespace
     EXPECT_EQ(terminal_units.models[0].data.global_element_id, (std::vector<int>{2}));
   }
 
-  TEST(ReducedLungHelpersTests, CreateLocalElementModelsUsesSelectedModelStateCount)
+  TEST(ReducedLungSystemTests, CreateLocalElementModelsUsesSelectedModelStateCount)
   {
     const auto params = make_revisited_airway_model_parameters();
     auto discretization =
@@ -326,40 +322,42 @@ namespace
 
     Airways::AirwayContainer airways;
     TerminalUnits::TerminalUnitContainer terminal_units;
-    std::map<int, int> dof_per_ele;
-    int n_airways = -1;
-    int n_terminal_units = -1;
 
     using ElementType = ReducedLungParameters::LungTree::ElementType;
     const std::vector element_types(4, ElementType::Airway);
-    create_local_element_models(*discretization, params, element_types, airways, terminal_units,
-        dof_per_ele, n_airways, n_terminal_units);
+    const auto dof_per_ele = create_local_element_models(
+        *discretization, params, element_types, airways, terminal_units);
 
-    EXPECT_EQ(n_airways, 4);
-    EXPECT_EQ(n_terminal_units, 0);
     EXPECT_EQ(dof_per_ele, (std::map<int, int>{{0, 3}, {1, 4}, {2, 3}, {3, 3}}));
 
     ASSERT_EQ(airways.models.size(), 2u);
   }
 
-  TEST(ReducedLungHelpersTests, CreateGlobalEleIdsPerNodeCollectsAdjacency)
+  TEST(ReducedLungSystemTests, CollectAdjacentElementsSeesAllElementsAtANode)
   {
     auto discretization =
-        ReducedLung::TestUtils::make_bifurcation_discretization("global_ele_ids_test");
-    auto global_ele_ids_per_node = create_global_ele_ids_per_node(*discretization, MPI_COMM_WORLD);
+        ReducedLung::TestUtils::make_bifurcation_discretization("adjacent_elements_test");
+    const auto adjacent_elements = collect_adjacent_elements(
+        *discretization, number_element_dofs(*discretization, {{0, 3}, {1, 3}, {2, 4}}));
 
-    ASSERT_EQ(global_ele_ids_per_node.size(), 4u);
-
-    auto sorted_unique = [](std::vector<int> ids)
+    // Every rank sees the nodes of its own elements.
+    for (const auto& [node_id, elements] : adjacent_elements)
     {
-      std::sort(ids.begin(), ids.end());
-      ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-      return ids;
-    };
-
-    EXPECT_EQ(sorted_unique(global_ele_ids_per_node.at(0)), (std::vector<int>{0}));
-    EXPECT_EQ(sorted_unique(global_ele_ids_per_node.at(1)), (std::vector<int>{0, 1, 2}));
-    EXPECT_EQ(sorted_unique(global_ele_ids_per_node.at(2)), (std::vector<int>{1}));
-    EXPECT_EQ(sorted_unique(global_ele_ids_per_node.at(3)), (std::vector<int>{2}));
+      std::vector<int> element_ids;
+      for (const auto& element : elements) element_ids.push_back(element.element_id);
+      if (node_id == 1)
+      {
+        EXPECT_EQ(element_ids, (std::vector<int>{0, 1, 2}));
+        EXPECT_FALSE(elements[0].starts_here);
+        EXPECT_TRUE(elements[1].starts_here);
+        EXPECT_TRUE(elements[2].starts_here);
+        EXPECT_EQ(elements[2].dofs.first, 6);
+        EXPECT_EQ(elements[2].dofs.q_out(), 9);
+      }
+      else
+      {
+        EXPECT_EQ(elements.size(), 1u);
+      }
+    }
   }
 }  // namespace

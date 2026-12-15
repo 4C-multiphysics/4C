@@ -10,10 +10,9 @@
 #include "4C_fem_discretization.hpp"
 #include "4C_fem_general_elementtype.hpp"
 #include "4C_rebalance.hpp"
-#include "4C_reduced_lung_airways_model_registry.hpp"
-#include "4C_reduced_lung_helpers.hpp"
 #include "4C_reduced_lung_input.hpp"
-#include "4C_reduced_lung_terminal_unit_model_registry.hpp"
+#include "4C_reduced_lung_mesh.hpp"
+#include "4C_reduced_lung_system.hpp"
 
 #include <mpi.h>
 
@@ -127,42 +126,7 @@ namespace
 
     Airways::AirwayContainer airways;
     TerminalUnits::TerminalUnitContainer terminal_units;
-    for (const auto& element : discretization.my_row_element_range())
-    {
-      const int element_id = element.global_id();
-      const int local_element_id = discretization.element_row_map()->lid(element_id);
-      const auto element_kind = element_types[element_id];
-      const auto& nodes = element_nodes[element_id];
-      const auto& x_in = node_coordinates[nodes[0]];
-      const auto& x_out = node_coordinates[nodes[1]];
-      const double ref_length =
-          std::hypot(x_in[0] - x_out[0], x_in[1] - x_out[1], x_in[2] - x_out[2]);
-
-      if (element_kind == ReducedLungParameters::LungTree::ElementType::Airway)
-      {
-        const auto flow_model_type =
-            params.lung_tree.airways.flow_model.resistance_type.at(element_id, "resistance_type");
-        const auto wall_model_type =
-            params.lung_tree.airways.wall_model_type.at(element_id, "wall_model_type");
-        Airways::ModelRegistry::add_airway_with_model_selection(airways, element_id,
-            local_element_id, ref_length, params, flow_model_type, wall_model_type);
-      }
-      else
-      {
-        const auto rheological_model_type =
-            params.lung_tree.terminal_units.rheological_model.rheological_model_type.at(
-                element_id, "rheological_model_type");
-        const auto elasticity_model_type =
-            params.lung_tree.terminal_units.elasticity_model.elasticity_model_type.at(
-                element_id, "elasticity_model_type");
-        const auto recruitment_model_type =
-            params.lung_tree.terminal_units.recruitment_model.pressure_law_type.at(
-                element_id, "pressure_law_type");
-        TerminalUnits::ModelRegistry::add_terminal_unit_with_model_selection(terminal_units,
-            element_id, local_element_id, params, rheological_model_type, elasticity_model_type,
-            recruitment_model_type);
-      }
-    }
+    create_local_element_models(discretization, params, element_types, airways, terminal_units);
 
     {
       SCOPED_TRACE("Model creation");
@@ -172,7 +136,7 @@ namespace
       const auto& airway_model = airways.models.front();
       EXPECT_TRUE(std::holds_alternative<Airways::LinearResistive>(airway_model.flow_model));
       EXPECT_TRUE(std::holds_alternative<Airways::RigidWall>(airway_model.wall_model));
-      EXPECT_EQ(airway_model.data.n_state_equations, 1);
+      EXPECT_EQ(Airways::n_state_equations(airway_model), 1);
       EXPECT_EQ(airway_model.data.global_element_id.size(), 3u);
       ASSERT_EQ(airway_model.data.ref_length.size(), 3u);
       ASSERT_EQ(airway_model.data.ref_area.size(), 3u);

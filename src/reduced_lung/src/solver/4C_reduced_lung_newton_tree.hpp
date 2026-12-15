@@ -28,6 +28,7 @@ namespace Core::LinAlg
 namespace ReducedLung
 {
   class TreeLinearSolver;
+  struct System;
 
   /**
    * @brief Context bundling all objects required by @ref NewtonTree.
@@ -37,11 +38,9 @@ namespace ReducedLung
     MPI_Comm comm;                                    ///< MPI communicator used by NOX.
     const ReducedLungParameters::Dynamics& dynamics;  ///< Nonlinear/timestep solver parameters.
     std::shared_ptr<TreeLinearSolver>
-        tree_linear_solver;  ///< Tree linear solver for the Newton corrections.
-    const NonlinearSolverAssemblyPipeline&
-        assembly_pipeline;                                ///< Ordered model assembly callbacks.
-    Core::LinAlg::Vector<double>& locally_relevant_dofs;  ///< Ghosted dof vector.
-    Core::LinAlg::Vector<double>& x;                      ///< Nonlinear solution vector.
+        tree_linear_solver;           ///< Tree linear solver for the Newton corrections.
+    System& system;                   ///< Equations to solve.
+    Core::LinAlg::Vector<double>& x;  ///< Nonlinear solution vector.
   };
 
   /**
@@ -69,13 +68,9 @@ namespace ReducedLung
     ~NewtonTree() override;
 
     /**
-     * @brief Solve the nonlinear system at the given physical time.
-     *
-     * @param time Current physical time for time-dependent boundary conditions.
-     * @param dt Time step size from the last accepted state to @p time.
      * @return Number of Newton corrections applied.
      */
-    unsigned int solve(double time, double dt) override;
+    unsigned int solve(double dt) override;
 
    private:
     struct Implementation;

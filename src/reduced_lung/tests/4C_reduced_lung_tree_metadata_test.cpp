@@ -9,7 +9,6 @@
 
 #include "4C_reduced_lung_tree_metadata.hpp"
 
-#include "4C_io_input_field.hpp"
 #include "4C_linalg_map.hpp"
 #include "4C_reduced_lung_test_utils_test.hpp"
 #include "4C_utils_exceptions.hpp"
@@ -17,10 +16,8 @@
 #include <mpi.h>
 
 #include <array>
-#include <map>
 #include <memory>
 #include <numeric>
-#include <unordered_map>
 #include <vector>
 
 namespace
@@ -81,7 +78,7 @@ namespace
       const int element_id = entry[1];
       const int global_dof_id = entry[2];
       const int local_equation_id = entry[3];
-      model.add_condition(node_id, element_id, static_cast<int>(i), global_dof_id);
+      model.data.add_entry(node_id, element_id, global_dof_id);
       model.data.local_equation_id.back() = local_equation_id;
       model.data.global_equation_id.back() = local_equation_id;
       model.data.local_dof_id.back() = global_dof_id;
@@ -145,7 +142,6 @@ namespace
     Airways::AirwayModel airway_model;
     airway_model.data.global_element_id = {0};
     airway_model.data.local_row_id = {0};
-    airway_model.data.n_state_equations = 1;
     fixture.airways.models.push_back(airway_model);
 
     TerminalUnits::TerminalUnitModel terminal_unit_model;
@@ -154,7 +150,7 @@ namespace
     fixture.terminal_units.models.push_back(terminal_unit_model);
     assign_model_dof_ids(fixture);
 
-    fixture.connections.add_connection(0, 0, 1, {1, 3, 2, 5});
+    fixture.connections.add_connection(0, 1, {1, 3, 2, 5});
     fixture.connections.first_local_equation_id[0] = 2;
     fixture.connections.first_global_equation_id[0] = 2;
     fixture.connections.local_dof_ids[0] = {1, 3, 2, 5};
@@ -179,7 +175,6 @@ namespace
     Airways::AirwayModel airway_model;
     airway_model.data.global_element_id = {0};
     airway_model.data.local_row_id = {0};
-    airway_model.data.n_state_equations = 1;
     fixture.airways.models.push_back(airway_model);
 
     TerminalUnits::TerminalUnitModel terminal_unit_model;
@@ -188,7 +183,7 @@ namespace
     fixture.terminal_units.models.push_back(terminal_unit_model);
     assign_model_dof_ids(fixture);
 
-    fixture.bifurcations.add_bifurcation(0, 0, 1, 2, {1, 3, 6, 2, 5, 8});
+    fixture.bifurcations.add_bifurcation(0, 1, 2, {1, 3, 6, 2, 5, 8});
     fixture.bifurcations.first_local_equation_id[0] = 3;
     fixture.bifurcations.first_global_equation_id[0] = 3;
     fixture.bifurcations.local_dof_ids[0] = {1, 3, 6, 2, 5, 8};
@@ -214,7 +209,6 @@ namespace
     Airways::AirwayModel airway_model;
     airway_model.data.global_element_id = {0, 1, 2};
     airway_model.data.local_row_id = {0, 1, 2};
-    airway_model.data.n_state_equations = 1;
     fixture.airways.models.push_back(airway_model);
     assign_model_dof_ids(fixture);
 
@@ -233,7 +227,6 @@ namespace
     Airways::AirwayModel airway_model;
     airway_model.data.global_element_id = {0, 1, 2, 3};
     airway_model.data.local_row_id = {0, 1, 2, 3};
-    airway_model.data.n_state_equations = 1;
     fixture.airways.models.push_back(airway_model);
     assign_model_dof_ids(fixture);
 
@@ -251,8 +244,6 @@ namespace
     EXPECT_EQ(metadata.root_node_id, 0);
     EXPECT_EQ(metadata.num_global_dofs, 6);
     EXPECT_EQ(metadata.num_global_equations, 6);
-    EXPECT_EQ(metadata.airway_element_indices, (std::vector<int>{0}));
-    EXPECT_EQ(metadata.terminal_unit_element_indices, (std::vector<int>{1}));
 
     EXPECT_EQ(metadata.elements[0].kind, TreeElementKind::Airway);
     EXPECT_EQ(metadata.elements[0].child_count, 1);
@@ -266,7 +257,8 @@ namespace
     EXPECT_EQ(metadata.junctions[0].parent_element_index, 0);
     EXPECT_EQ(metadata.junctions[0].child_element_indices[0], 1);
     EXPECT_EQ(metadata.junctions[0].num_equations, 2);
-    EXPECT_EQ(metadata.junctions[0].global_dof_ids, (std::vector<int>{1, 3, 2, 5}));
+    EXPECT_EQ(metadata.junction_of_element, (std::vector<int>{0, -1}));
+    EXPECT_EQ(metadata.outlet_boundary_of_element, (std::vector<int>{-1, 1}));
 
     EXPECT_EQ(metadata.top_down_layers, (std::vector<std::vector<int>>{{0}, {1}}));
     EXPECT_EQ(metadata.bottom_up_layers, (std::vector<std::vector<int>>{{1}, {0}}));
@@ -278,8 +270,9 @@ namespace
     const auto metadata = fixture.build();
 
     ASSERT_EQ(metadata.elements.size(), 3u);
-    EXPECT_EQ(metadata.airway_element_indices, (std::vector<int>{0}));
-    EXPECT_EQ(metadata.terminal_unit_element_indices, (std::vector<int>{1, 2}));
+    EXPECT_EQ(metadata.elements[0].kind, TreeElementKind::Airway);
+    EXPECT_EQ(metadata.elements[1].kind, TreeElementKind::TerminalUnit);
+    EXPECT_EQ(metadata.elements[2].kind, TreeElementKind::TerminalUnit);
 
     EXPECT_EQ(metadata.elements[0].child_count, 2);
     EXPECT_EQ(metadata.elements[0].child_element_indices, (std::array<int, 2>{1, 2}));
@@ -289,7 +282,7 @@ namespace
     ASSERT_EQ(metadata.junctions.size(), 1u);
     EXPECT_EQ(metadata.junctions[0].kind, TreeJunctionKind::Bifurcation);
     EXPECT_EQ(metadata.junctions[0].num_equations, 3);
-    EXPECT_EQ(metadata.junctions[0].global_dof_ids, (std::vector<int>{1, 3, 6, 2, 5, 8}));
+    EXPECT_EQ(metadata.junction_of_element, (std::vector<int>{0, -1, -1}));
 
     ASSERT_EQ(metadata.boundary_conditions.size(), 3u);
     EXPECT_EQ(metadata.boundary_conditions[0].side, TreeBoundarySide::Inlet);

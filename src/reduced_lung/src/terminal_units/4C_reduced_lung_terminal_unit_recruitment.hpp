@@ -10,10 +10,10 @@
 
 #include "4C_config.hpp"
 
+#include "4C_linalg_vector.hpp"
+#include "4C_reduced_lung_input.hpp"
 #include "4C_reduced_lung_terminal_unit_common.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -44,6 +44,9 @@ namespace ReducedLung::TerminalUnits
    */
   struct NoRecruitment
   {
+    //! The input value that selects this model.
+    static constexpr auto type = PressureLawType::None;
+
     ///< Reference volume of each element, taken from the input and never changed.
     std::vector<double> v0;
   };
@@ -92,6 +95,9 @@ namespace ReducedLung::TerminalUnits
    */
   struct LinearPressureRecruitment
   {
+    //! The input value that selects this model.
+    static constexpr auto type = PressureLawType::LinearPressure;
+
     LinearPressureLaw pressure_law;
     TimeLaw time_law;
 
@@ -114,43 +120,6 @@ namespace ReducedLung::TerminalUnits
 namespace ReducedLung::TerminalUnits::Recruitment
 {
   /**
-   * @brief Human-readable name for recruitment pressure-law enum values.
-   */
-  inline const char* pressure_law_name(const PressureLawType pressure_law_type)
-  {
-    switch (pressure_law_type)
-    {
-      case PressureLawType::None:
-        return "None";
-      case PressureLawType::LinearPressure:
-        return "LinearPressure";
-    }
-    FOUR_C_THROW("Unknown recruitment pressure-law type enum value.");
-  }
-
-  /**
-   * @brief Dispatch a recruitment pressure-law enum value to its concrete C++ model type.
-   *
-   * The callable must provide templated overloads via
-   * `callable.template operator()<NoRecruitment>()` and
-   * `callable.template operator()<LinearPressureRecruitment>()`.
-   */
-  template <typename Callable>
-  void dispatch_pressure_law_type(const PressureLawType pressure_law_type, Callable&& callable)
-  {
-    switch (pressure_law_type)
-    {
-      case PressureLawType::None:
-        std::forward<Callable>(callable).template operator()<NoRecruitment>();
-        return;
-      case PressureLawType::LinearPressure:
-        std::forward<Callable>(callable).template operator()<LinearPressureRecruitment>();
-        return;
-    }
-    FOUR_C_THROW("Unknown recruitment pressure-law type enum value.");
-  }
-
-  /**
    * @brief Reference volume of one element at the last converged time step.
    *
    * Blocks without a recruitment law report their constant input value.
@@ -159,42 +128,65 @@ namespace ReducedLung::TerminalUnits::Recruitment
       const RecruitmentModel& recruitment_model, size_t element_index);
 
   /**
-   * @brief Build internal-state updater callback for the concrete recruitment variant.
+   * @brief Refresh TerminalUnitData::reference_volume_context of all elements in one model block.
    *
-   * The returned callback refreshes TerminalUnitData::reference_volume_context of all elements in
-   * one model block, so that elasticity and rheology can consume the reference volume without
-   * knowing which recruitment law produced it. Everything reading the reference volume runs after
-   * it. Under the frozen linearization the reference volume stays at the last converged value and
-   * the derivatives vanish; under the coupled one it follows the recruitment law within the Newton
-   * step, exactly as the end-of-timestep routine will advance it. Blocks without a recruitment law
-   * report their constant reference volume.
+   * Elasticity and rheology consume the reference volume without knowing which recruitment law
+   * produced it, so everything reading it runs after this. Under the frozen linearization the
+   * reference volume stays at the last converged value and the derivatives vanish; under the
+   * coupled one it follows the recruitment law within the Newton step, exactly as end_of_timestep()
+   * will advance it. Blocks without a recruitment law report their constant reference volume.
    */
-  InternalStateUpdater make_internal_state_updater(const RecruitmentModel& recruitment_model);
+  void update_internal_state(const RecruitmentModel& recruitment_model, TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Build end-of-timestep callback for the concrete recruitment variant.
-   *
-   * The returned callback advances reference volume and hysteresis branch of all elements in one
-   * model block by one time step. Blocks without a recruitment law have no state to advance.
+   * @brief Advance reference volume and hysteresis branch of all elements in one model block by
+   * one time step. Blocks without a recruitment law have no state to advance.
    */
-  EndOfTimestepRoutine make_end_of_timestep_routine(RecruitmentModel& recruitment_model);
+  void end_of_timestep(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      const Core::LinAlg::Vector<double>& locally_relevant_dofs, double dt);
 
   /**
-   * @brief Append element parameters and initialize the recruitment state vectors.
-   *
-   * @p v0 is the reference volume at simulation start: the constant reference volume without a
-   * recruitment law, the initial reference volume state with one.
-   */
-  void append_model_parameters(RecruitmentModel& recruitment_model, int global_element_id,
-      double v0,
-      const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters);
-
-  /**
-   * @brief Build output evaluator callback for the concrete recruitment variant.
+   * @brief Append the runtime output of the recruitment model.
    *
    * Blocks without a recruitment law contribute no output fields.
    */
-  OutputEvaluator make_output_evaluator(const RecruitmentModel& recruitment_model);
+  void append_output(const RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
+
+  /**
+   * @brief Read and check the parameters of all elements of the block and initialize the
+   * recruitment state.
+   *
+   * @p v0 holds the reference volume of each element at simulation start: the constant reference
+   * volume without a recruitment law, the initial reference volume state with one.
+   */
+  void initialize(RecruitmentModel& recruitment_model, const TerminalUnitData& data,
+      const std::vector<double>& v0,
+      const ReducedLungParameters::LungTree::TerminalUnits::RecruitmentModel& parameters);
+
+  /**
+   * @brief Call @p visit(name, values) for every history vector of the recruitment model, i.e.
+   * the state a restart has to restore. The names are part of the restart format.
+   */
+  template <typename Visitor>
+  void visit_history(NoRecruitment& /*model*/, Visitor&& /*visit*/)
+  {
+  }
+
+  template <typename Visitor>
+  void visit_history(LinearPressureRecruitment& model, Visitor&& visit)
+  {
+    visit("terminal_unit_v0_n", model.v0_n);
+    visit("terminal_unit_v0_target", model.v0_target);
+    visit("terminal_unit_active_path_n", model.pressure_law.active_path_n);
+  }
+
+  template <typename Visitor>
+  void visit_history(RecruitmentModel& recruitment_model, Visitor&& visit)
+  {
+    std::visit([&](auto& model) { visit_history(model, visit); }, recruitment_model);
+  }
 }  // namespace ReducedLung::TerminalUnits::Recruitment
 
 FOUR_C_NAMESPACE_CLOSE

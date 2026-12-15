@@ -18,7 +18,6 @@
 
 #include <array>
 #include <cstdint>
-#include <map>
 #include <span>
 #include <vector>
 
@@ -81,14 +80,13 @@ namespace ReducedLung
     std::array<int, 2> child_element_indices{-1, -1};  ///< Child element indices.
     int child_count = 0;  ///< Number of valid entries in @ref child_element_indices.
 
-    int first_global_dof = -1;        ///< First global dof id of the element.
-    int num_dofs = 0;                 ///< Number of dofs associated with the element.
-    std::vector<int> global_dof_ids;  ///< Global dof ids associated with the element.
-    std::vector<int> local_dof_ids;   ///< Local dof ids on the locally relevant dof map.
+    int num_dofs = 0;  ///< Number of dofs associated with the element.
+    //! Global and local dof ids of the element, in the order of ElementDofs.
+    std::vector<int> global_dof_ids;
+    std::vector<int> local_dof_ids;
 
-    int first_local_state_equation_id = -1;   ///< First local state-equation row id.
-    int first_global_state_equation_id = -1;  ///< First global state-equation row id.
-    int num_state_equations = 0;              ///< Number of element state equations.
+    int first_local_state_equation_id = -1;  ///< First local state-equation row id.
+    int num_state_equations = 0;             ///< Number of element state equations.
 
     /**
      * @brief Check whether the element has no child elements.
@@ -108,12 +106,10 @@ namespace ReducedLung
     std::array<int, 2> child_element_indices{-1, -1};      ///< Child element indices.
     int child_count = 0;  ///< Number of valid entries in @ref child_element_indices.
 
-    int first_local_equation_id = -1;   ///< First local junction-equation row id.
-    int first_global_equation_id = -1;  ///< First global junction-equation row id.
-    int num_equations = 0;              ///< Number of junction equations.
-
-    std::vector<int> global_dof_ids;  ///< Global dof ids used by the junction equations.
-    std::vector<int> local_dof_ids;   ///< Local dof ids used by the junction equations.
+    //! First local row of the junction equations: the pressure continuity to every child,
+    //! then the mass balance.
+    int first_local_equation_id = -1;
+    int num_equations = 0;  ///< Number of junction equations.
   };
 
   /**
@@ -128,11 +124,8 @@ namespace ReducedLung
     int node_id = -1;        ///< Global node id of the boundary condition.
     int element_index = -1;  ///< Attached element index.
 
-    int local_equation_id = -1;   ///< Local boundary-equation row id.
-    int global_equation_id = -1;  ///< Global boundary-equation row id.
-
-    int global_dof_id = -1;  ///< Global constrained dof id.
-    int local_dof_id = -1;   ///< Local constrained dof id.
+    int local_equation_id = -1;  ///< Local boundary-equation row id.
+    int local_dof_id = -1;       ///< Local constrained dof id.
   };
 
   /**
@@ -140,25 +133,27 @@ namespace ReducedLung
    */
   struct ReducedLungTreeMetadata
   {
-    std::vector<TreeElementMetadata> elements;    ///< Metadata for all directed tree elements.
+    //! Metadata for all directed tree elements. The index of an element is its global id.
+    std::vector<TreeElementMetadata> elements;
     std::vector<TreeJunctionMetadata> junctions;  ///< Metadata for connection/bifurcation rows.
     std::vector<TreeBoundaryConditionMetadata>
         boundary_conditions;  ///< Metadata for inlet/outlet boundary rows.
 
-    std::map<int, int> element_index_by_global_id;  ///< Global element id to metadata index.
+    //! Index of the junction of every element in @ref junctions, -1 for leaves.
+    std::vector<int> junction_of_element;
+    //! Index of the outlet boundary of every element in @ref boundary_conditions, -1 if none.
+    std::vector<int> outlet_boundary_of_element;
+    //! Index of the root inlet boundary in @ref boundary_conditions.
+    int root_inlet_boundary = -1;
 
     int root_element_index = -1;  ///< Metadata index of the root element.
     int root_node_id = -1;        ///< Global node id of the root inlet.
 
-    std::vector<int> airway_element_indices;         ///< Metadata indices of airway elements.
-    std::vector<int> terminal_unit_element_indices;  ///< Metadata indices of terminal units.
-
     std::vector<std::vector<int>> bottom_up_layers;  ///< Leaf-to-root element traversal layers.
     std::vector<std::vector<int>> top_down_layers;   ///< Root-to-leaf element traversal layers.
 
-    int num_global_dofs = 0;            ///< Total number of global dofs.
-    int num_global_equations = 0;       ///< Total number of global equations.
-    int num_locally_relevant_dofs = 0;  ///< Number of locally relevant dofs on this rank.
+    int num_global_dofs = 0;       ///< Total number of global dofs.
+    int num_global_equations = 0;  ///< Total number of global equations.
   };
 
   /**
@@ -196,20 +191,29 @@ namespace ReducedLung
   /**
    * @brief Return the validated junction metadata for a non-leaf parent element.
    */
-  [[nodiscard]] const TreeJunctionMetadata& tree_junction_for_parent(
-      const ReducedLungTreeMetadata& metadata, int parent_element_index);
+  [[nodiscard]] inline const TreeJunctionMetadata& tree_junction_for_parent(
+      const ReducedLungTreeMetadata& metadata, int parent_element_index)
+  {
+    return metadata.junctions.at(metadata.junction_of_element.at(parent_element_index));
+  }
 
   /**
    * @brief Return the validated outlet boundary metadata for a leaf element.
    */
-  [[nodiscard]] const TreeBoundaryConditionMetadata& tree_outlet_boundary_for_element(
-      const ReducedLungTreeMetadata& metadata, int element_index);
+  [[nodiscard]] inline const TreeBoundaryConditionMetadata& tree_outlet_boundary_for_element(
+      const ReducedLungTreeMetadata& metadata, int element_index)
+  {
+    return metadata.boundary_conditions.at(metadata.outlet_boundary_of_element.at(element_index));
+  }
 
   /**
    * @brief Return the validated root inlet boundary metadata.
    */
-  [[nodiscard]] const TreeBoundaryConditionMetadata& tree_root_inlet_boundary(
-      const ReducedLungTreeMetadata& metadata);
+  [[nodiscard]] inline const TreeBoundaryConditionMetadata& tree_root_inlet_boundary(
+      const ReducedLungTreeMetadata& metadata)
+  {
+    return metadata.boundary_conditions.at(metadata.root_inlet_boundary);
+  }
 }  // namespace ReducedLung
 
 FOUR_C_NAMESPACE_CLOSE

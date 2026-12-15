@@ -10,13 +10,9 @@
 
 #include "4C_config.hpp"
 
+#include "4C_reduced_lung_linearization.hpp"
 #include "4C_reduced_lung_tree_metadata.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <array>
-#include <cstddef>
-#include <span>
-#include <string>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -57,9 +53,9 @@ namespace ReducedLung
    * parent local block, which is the tree-structured Schur-complement/static-condensation step.
    * Once the root boundary equation determines the root inlet-pressure correction, all remaining
    * Newton corrections are recovered top-down. Coefficients are assembled directly into
-   * solver-owned structured storage.
+   * solver-owned structured storage, whose pattern is fixed by the tree metadata at construction.
    */
-  class TreeLinearSolver
+  class TreeLinearSolver final : public LinearizationTarget
   {
    public:
     /**
@@ -70,42 +66,25 @@ namespace ReducedLung
     explicit TreeLinearSolver(const TreeLinearSolverContext& context);
 
     // Coefficient storage is referenced by raw pointers (direct coefficient lookup table and
-    // TreeCoefficientSlots), so the solver must stay at its construction address.
+    // CoefficientSlots), so the solver must stay at its construction address.
     TreeLinearSolver(const TreeLinearSolver&) = delete;
     TreeLinearSolver& operator=(const TreeLinearSolver&) = delete;
     TreeLinearSolver(TreeLinearSolver&&) = delete;
     TreeLinearSolver& operator=(TreeLinearSolver&&) = delete;
 
     /**
-     * @brief Set a structured coefficient value in this solver target.
-     *
-     * @param local_row_id Local residual row id.
-     * @param local_dof_id Local dof id on the locally relevant dof map.
-     * @param value Coefficient value.
+     * @brief Set the coefficient of the entry (@p local_row_id, @p local_dof_id), which must be
+     * part of the tree pattern.
      */
-    void set_value(int local_row_id, int local_dof_id, double value);
+    void set_value(int local_row_id, int local_dof_id, double value) override;
 
     /**
-     * @brief Set a batch of structured coefficient values.
-     *
-     * @param local_row_ids Local residual row ids.
-     * @param local_dof_ids Local dof ids on the locally relevant dof map.
-     * @param values Coefficient values.
-     */
-    void set_values(std::span<const int> local_row_ids, std::span<const int> local_dof_ids,
-        std::span<const double> values);
-
-    /**
-     * @brief Resolve one coefficient location to its storage.
+     * @brief Storage of the coefficient of the entry (@p local_row_id, @p local_dof_id).
      *
      * The returned pointer stays valid for the lifetime of this solver: the symbolic plan and the
      * coefficient storage are built once in the constructor and never reallocated.
-     *
-     * @param local_row_id Local residual row id.
-     * @param local_dof_id Local dof id on the locally relevant dof map.
-     * @return Pointer to the coefficient storage.
      */
-    [[nodiscard]] double* resolve_slot(int local_row_id, int local_dof_id);
+    [[nodiscard]] double* resolve_slot(int local_row_id, int local_dof_id) override;
 
     /**
      * @brief Solve one Newton correction system with the tree algorithm.
@@ -131,6 +110,15 @@ namespace ReducedLung
      * @brief Resolve correction-vector local ids once for repeated tree solves.
      */
     void initialize_correction_local_dof_ids(const Core::LinAlg::Vector<double>& delta);
+
+    /**
+     * @brief Check once that the constant junction and root boundary coefficients are set.
+     *
+     * These coefficients come from the linear junction and boundary condition equations, which
+     * are only written by initialize_linearization(). A near-zero value means an equation was not
+     * assembled, so they are checked on the first solve instead of in every solve.
+     */
+    void validate_constant_coefficients();
 
     /**
      * @brief Execute one tree solve with solver-owned structured coefficients.
@@ -178,6 +166,7 @@ namespace ReducedLung
     std::vector<int> inlet_pressure_correction_local_dof_ids_;
     std::vector<int> unknown_correction_local_dof_ids_;
     bool correction_local_dof_ids_initialized_ = false;
+    bool constant_coefficients_validated_ = false;
 
     // Flattened child-interface data. These arrays connect parent outlet unknowns to child inlet
     // pressure and flow dofs while incorporating child subtree relations into the parent block.
@@ -210,7 +199,6 @@ namespace ReducedLung
     {
       int local_dof = -1;
       double* value = nullptr;
-      const char* context = nullptr;
     };
     std::vector<int> direct_coefficient_row_offsets_;
     std::vector<DirectCoefficientEntry> direct_coefficient_entries_;
@@ -223,7 +211,6 @@ namespace ReducedLung
     std::vector<double> workspace_slope_;
     std::vector<double> child_pressure_slope_;
     std::vector<double> child_pressure_intercept_;
-    std::vector<std::string> element_context_;
 
     // Per-subtree affine relation delta_q_in = G * delta_p_in + h and top-down inlet-pressure
     // corrections. Stamps mark which element corrections are valid in the current solve.
@@ -232,42 +219,6 @@ namespace ReducedLung
     std::vector<double> inlet_pressure_by_element_;
     std::vector<int> inlet_pressure_stamp_;
     int current_solve_stamp_ = 0;
-  };
-
-  /**
-   * @brief Cached storage locations for a fixed set of tree-solver coefficients.
-   *
-   * Dynamic tree-linearization kernels write the same (row, dof) pairs in every Newton iteration.
-   * bind() resolves these pairs once on first use; afterwards values are written directly to the
-   * coefficient storage without repeating the row/dof lookup of
-   * TreeLinearSolver::set_value().
-   *
-   * The slots stay bound to the solver of the first bind() call. Each assembly pipeline, and thus
-   * every TreeCoefficientSlots captured by its kernels, must be used with a single
-   * TreeLinearSolver and always with the same (row, dof) pairs.
-   */
-  class TreeCoefficientSlots
-  {
-   public:
-    /**
-     * @brief Bind the pairs (local_row_ids[i] + row_offset, local_dof_ids[i]) to @p target on the
-     * first call; later calls only check (with assertions enabled) that the binding matches.
-     */
-    void bind(TreeLinearSolver& target, std::span<const int> local_row_ids,
-        std::span<const int> local_dof_ids, int row_offset = 0);
-
-    [[nodiscard]] std::size_t size() const { return slots_.size(); }
-
-    double& operator[](std::size_t i) const
-    {
-      FOUR_C_ASSERT(i < slots_.size(), "TreeCoefficientSlots index {} is out of range [0, {}).", i,
-          slots_.size());
-      return *slots_[i];
-    }
-
-   private:
-    std::vector<double*> slots_;
-    const TreeLinearSolver* bound_solver_ = nullptr;  ///< nullptr while unbound.
   };
 
 }  // namespace ReducedLung

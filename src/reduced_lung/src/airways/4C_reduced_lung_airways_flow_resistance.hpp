@@ -12,11 +12,8 @@
 
 #include "4C_reduced_lung_airways_common.hpp"
 #include "4C_reduced_lung_input.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <functional>
 #include <span>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -29,6 +26,13 @@ namespace ReducedLung::Airways
    */
   struct LinearResistive
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType::Linear;
+
+    //! Flow equations per airway element.
+    static constexpr int n_state_equations = 1;
+
     std::vector<bool> has_inertia;
   };
 
@@ -37,6 +41,13 @@ namespace ReducedLung::Airways
    */
   struct NonLinearResistive
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType::NonLinear;
+
+    //! Flow equations per airway element.
+    static constexpr int n_state_equations = 1;
+
     std::vector<double> turbulence_factor_gamma;
     std::vector<bool> has_inertia;
     std::vector<double> k_turb;
@@ -46,9 +57,6 @@ namespace ReducedLung::Airways
    * @brief Variant containing all supported airway flow resistance models.
    */
   using FlowModel = std::variant<LinearResistive, NonLinearResistive>;
-
-  // Forward declaration: defined in wall mechanics module.
-  struct KelvinVoigtWall;
 }  // namespace ReducedLung::Airways
 
 namespace ReducedLung::Airways::FlowResistance
@@ -58,158 +66,55 @@ namespace ReducedLung::Airways::FlowResistance
    */
   using FlowModelType = ReducedLungParameters::LungTree::Airways::FlowModel::ResistanceType;
 
-  /**
-   * @brief Readable name for airway flow-model enum values.
+  /*
+   * The flow model provides the resistance R and the inertia I of an airway in the state @p state,
+   * i.e. the pressure drop R (q1 + q2) / 2 + I d/dt (q1 + q2) / 2. It knows nothing about the wall:
+   * the wall model owns the equations, chooses the state and applies the chain rule through the
+   * area. All results are written to caller-owned buffers with one entry per element of the block.
    */
-  inline const char* flow_model_name(const FlowModelType flow_model_type)
-  {
-    switch (flow_model_type)
-    {
-      case FlowModelType::Linear:
-        return "Linear";
-      case FlowModelType::NonLinear:
-        return "NonLinear";
-    }
-    FOUR_C_THROW("Unknown airway flow model type enum value.");
-  }
 
   /**
-   * @brief Dispatch a flow-model enum value to its concrete C++ model type.
+   * @brief Resistance R in the state @p state.
    */
-  template <typename Callable>
-  void dispatch_flow_model_type(const FlowModelType flow_model_type, Callable&& callable)
-  {
-    switch (flow_model_type)
-    {
-      case FlowModelType::Linear:
-        std::forward<Callable>(callable).template operator()<LinearResistive>();
-        return;
-      case FlowModelType::NonLinear:
-        std::forward<Callable>(callable).template operator()<NonLinearResistive>();
-        return;
-    }
-    FOUR_C_THROW("Unknown airway flow model type enum value.");
-  }
+  void evaluate_resistance(const FlowModel& flow_model, const AirwayData& data,
+      const FlowState& state, std::span<double> resistance);
 
   /**
-   * @brief Compile-time number of flow state equations per airway element for model type @p F.
+   * @brief Resistance R and its partial derivatives with respect to the area and the flows of
+   * @p state. The turbulence factor is taken from the last update_internal_state().
    */
-  template <typename F>
-  struct FlowModelStateCount
-  {
-  };
-
-  template <>
-  struct FlowModelStateCount<LinearResistive>
-  {
-    static constexpr int value = 1;
-  };
-
-  template <>
-  struct FlowModelStateCount<NonLinearResistive>
-  {
-    static constexpr int value = 1;
-  };
+  void evaluate_resistance_partials(const FlowModel& flow_model, const AirwayData& data,
+      const FlowState& state, std::span<double> resistance, std::span<double> resistance_d_area,
+      std::span<double> resistance_d_q1, std::span<double> resistance_d_q2);
 
   /**
-   * @brief Evaluator type for inertia contributions.
+   * @brief Inertia I at the given @p area; zero for elements without inertia.
    */
-  using InertiaEvaluator = std::function<void(
-      const AirwayData&, const std::vector<double>& area, std::span<double> inertia)>;
+  void evaluate_inertia(const FlowModel& flow_model, const AirwayData& data,
+      std::span<const double> area, std::span<double> inertia);
 
   /**
-   * @brief Evaluator type for flow-resistance values.
-   *
-   * The evaluator writes into caller-owned scratch storage to avoid temporary allocations during
-   * repeated residual/Jacobian/tree assembly.
+   * @brief Inertia I at the given @p area and its derivative with respect to the area.
    */
-  using FlowResistanceEvaluator = std::function<void(const AirwayData&,
-      const Core::LinAlg::Vector<double>&, const std::vector<double>&, std::span<double>)>;
+  void evaluate_inertia_partials(const FlowModel& flow_model, const AirwayData& data,
+      std::span<const double> area, std::span<double> inertia, std::span<double> inertia_d_area);
 
   /**
-   * @brief Evaluator type for flow-resistance derivative in rigid-wall equations.
-   *
-   * Results are written into the supplied span and later used as dynamic q-coefficients in sparse
-   * and structured airway linearizations.
+   * @brief Update the flow-dependent model state, e.g. the turbulence factor, from @p state.
    */
-  using FlowResistanceDerivativeEvaluatorRigid = std::function<void(
-      const AirwayData&, const Core::LinAlg::Vector<double>&, double, std::span<double>)>;
+  void update_internal_state(FlowModel& flow_model, const AirwayData& data, const FlowState& state);
 
   /**
-   * @brief Evaluator type for flow-resistance derivatives in Kelvin-Voigt wall equations.
-   *
-   * Writes q1 and q2 derivatives into caller-owned spans for batched structured coefficient
-   * replacement.
+   * @brief Append the runtime output of the flow model.
    */
-  using FlowResistanceDerivativeEvaluatorKelvinVoigt = std::function<void(const AirwayData&,
-      const Core::LinAlg::Vector<double>&, double, std::span<double>, std::span<double>)>;
+  void append_output(const FlowModel& flow_model, const AirwayData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
-   * @brief Evaluator type for inertia derivatives in Kelvin-Voigt wall equations.
-   *
-   * Writes q1 and q2 inertia derivatives into caller-owned spans for sparse and structured airway
-   * linearization assembly.
+   * @brief Read the parameters of all elements of the block from the input and initialize the
+   * model state.
    */
-  using InertiaDerivativeEvaluatorKelvinVoigt = std::function<void(const AirwayData&,
-      const Core::LinAlg::Vector<double>&, double, std::span<double>, std::span<double>)>;
-
-  /**
-   * @brief Callback type for flow-model internal state updates.
-   */
-  using InternalStateUpdaterFlowModel = FlowModelInternalStateUpdater;
-
-  /**
-   * @brief Build inertia evaluator callback for the concrete flow-model variant.
-   */
-  InertiaEvaluator make_inertia_evaluator(FlowModel& flow_model);
-
-  /**
-   * @brief Build rigid-wall flow-resistance evaluator callback for the concrete flow-model variant.
-   */
-  FlowResistanceEvaluator make_flow_resistance_evaluator_rigid(FlowModel& flow_model);
-
-  /**
-   * @brief Build Kelvin-Voigt flow-resistance evaluator callback for the concrete flow-model
-   * variant.
-   */
-  FlowResistanceEvaluator make_flow_resistance_evaluator_kelvin_voigt(FlowModel& flow_model);
-
-  /**
-   * @brief Build rigid-wall flow-resistance-derivative evaluator callback for the concrete
-   * flow-model variant.
-   */
-  FlowResistanceDerivativeEvaluatorRigid make_flow_resistance_derivative_evaluator_rigid(
-      FlowModel& flow_model);
-
-  /**
-   * @brief Build Kelvin-Voigt flow-resistance-derivative evaluator callback for the concrete
-   * flow-model variant.
-   */
-  FlowResistanceDerivativeEvaluatorKelvinVoigt
-  make_flow_resistance_derivative_evaluator_kelvin_voigt(
-      FlowModel& flow_model, KelvinVoigtWall& kelvin_voigt_wall_model);
-
-  /**
-   * @brief Build Kelvin-Voigt inertia-derivative evaluator callback for the concrete flow-model
-   * variant.
-   */
-  InertiaDerivativeEvaluatorKelvinVoigt make_inertia_derivative_evaluator_kelvin_voigt(
-      FlowModel& flow_model, KelvinVoigtWall& kelvin_voigt_wall_model);
-
-  /**
-   * @brief Build internal-state updater callback for the concrete flow-model variant.
-   */
-  InternalStateUpdaterFlowModel make_internal_state_updater(FlowModel& flow_model);
-
-  /**
-   * @brief Build output evaluator callback for the concrete flow-model variant.
-   */
-  OutputEvaluator make_output_evaluator(FlowModel& flow_model);
-
-  /**
-   * @brief Append element parameters and initialize vectors for a concrete flow model.
-   */
-  void append_model_parameters(FlowModel& flow_model, int global_element_id,
+  void initialize(FlowModel& flow_model, const AirwayData& data,
       const ReducedLungParameters::LungTree::Airways::FlowModel& parameters);
 }  // namespace ReducedLung::Airways::FlowResistance
 

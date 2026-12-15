@@ -12,10 +12,7 @@
 
 #include "4C_reduced_lung_input.hpp"
 #include "4C_reduced_lung_terminal_unit_common.hpp"
-#include "4C_utils_exceptions.hpp"
 
-#include <functional>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -28,6 +25,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct LinearElasticity
   {
+    //! The input value that selects this model.
+    static constexpr auto type = ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::
+        ElasticityModelType::Linear;
+
     std::vector<double> elasticity_E;
     std::vector<double> elastic_pressure_p_el;
     std::vector<double> dp_el_dq;
@@ -39,6 +40,10 @@ namespace ReducedLung::TerminalUnits
    */
   struct OgdenHyperelasticity
   {
+    //! The input value that selects this model.
+    static constexpr auto type =
+        ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType::Ogden;
+
     std::vector<double> bulk_modulus_kappa;
     std::vector<double> nonlinear_stiffening_beta;
     std::vector<double> elastic_pressure_p_el;
@@ -60,49 +65,11 @@ namespace ReducedLung::TerminalUnits::Elasticity
   using ElasticityModelType =
       ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel::ElasticityModelType;
 
-  /**
-   * @brief Human-readable name for elasticity enum values.
+  /*
+   * The elasticity model supplies the elastic pressure p_el(V, v0) and its partial derivatives to
+   * the rheological model, which owns the terminal-unit equation. All functions act on one model
+   * block and read the reference volume from TerminalUnitData::reference_volume_context.
    */
-  inline const char* elasticity_model_name(const ElasticityModelType elasticity_model_type)
-  {
-    switch (elasticity_model_type)
-    {
-      case ElasticityModelType::Linear:
-        return "Linear";
-      case ElasticityModelType::Ogden:
-        return "Ogden";
-    }
-    FOUR_C_THROW("Unknown elasticity model type enum value.");
-  }
-
-  /**
-   * @brief Dispatch an elasticity enum value to its concrete C++ model type.
-   *
-   * The callable must provide templated overloads via
-   * `callable.template operator()<LinearElasticity>()` and
-   * `callable.template operator()<OgdenHyperelasticity>()`.
-   */
-  template <typename Callable>
-  void dispatch_elasticity_model_type(
-      const ElasticityModelType elasticity_model_type, Callable&& callable)
-  {
-    switch (elasticity_model_type)
-    {
-      case ElasticityModelType::Linear:
-        std::forward<Callable>(callable).template operator()<LinearElasticity>();
-        return;
-      case ElasticityModelType::Ogden:
-        std::forward<Callable>(callable).template operator()<OgdenHyperelasticity>();
-        return;
-    }
-    FOUR_C_THROW("Unknown elasticity model type enum value.");
-  }
-
-  /**
-   * @brief Evaluates elastic pressure for one terminal-unit model block.
-   */
-  using ElasticPressureEvaluator = std::function<std::vector<double>&(
-      TerminalUnitData&, const Core::LinAlg::Vector<double>&, double)>;
 
   /**
    * @brief Model-owned elastic-pressure partial derivatives for one terminal-unit block.
@@ -111,32 +78,36 @@ namespace ReducedLung::TerminalUnits::Elasticity
    */
   struct ElasticPressurePartialsView
   {
-    std::vector<double>& dp_el_dq;
-    std::vector<double>& dp_el_dv0;
+    const std::vector<double>& dp_el_dq;
+    const std::vector<double>& dp_el_dv0;
   };
 
-  using ElasticPressurePartialsEvaluator = std::function<ElasticPressurePartialsView(
-      TerminalUnitData&, const Core::LinAlg::Vector<double>&, double)>;
+  /**
+   * @brief Evaluate the elastic pressure of all elements at the current dofs.
+   *
+   * The values are stored in the model, which keeps them for the output.
+   */
+  const std::vector<double>& evaluate_elastic_pressure(ElasticityModel& elasticity_model,
+      const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      double dt);
 
   /**
-   * @brief Build pressure evaluator callback for the concrete elasticity variant in
-   * @p elasticity_model.
+   * @brief Evaluate d(p_el)/dq and d(p_el)/dv0 of all elements at the current dofs.
    */
-  ElasticPressureEvaluator make_elastic_pressure_evaluator(ElasticityModel& elasticity_model);
-
-  ElasticPressurePartialsEvaluator make_elastic_pressure_partials_evaluator(
-      ElasticityModel& elasticity_model);
+  ElasticPressurePartialsView evaluate_elastic_pressure_partials(ElasticityModel& elasticity_model,
+      const TerminalUnitData& data, const Core::LinAlg::Vector<double>& locally_relevant_dofs,
+      double dt);
 
   /**
-   * @brief Build output evaluator callback for the concrete elasticity variant.
+   * @brief Append the runtime output of the elasticity model.
    */
-  OutputEvaluator make_output_evaluator(ElasticityModel& elasticity_model);
+  void append_output(const ElasticityModel& elasticity_model, const TerminalUnitData& data,
+      RuntimeOutputCollector& collector, ReducedLungParameters::OutputVerbosity verbosity);
 
   /**
-   * @brief Append element parameters and initialize internal vectors for a concrete elasticity
-   * model.
+   * @brief Read the parameters of all elements of the block from the input.
    */
-  void append_model_parameters(ElasticityModel& elasticity_model, int global_element_id,
+  void initialize(ElasticityModel& elasticity_model, const TerminalUnitData& data,
       const ReducedLungParameters::LungTree::TerminalUnits::ElasticityModel& parameters);
 }  // namespace ReducedLung::TerminalUnits::Elasticity
 

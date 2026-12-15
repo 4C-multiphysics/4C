@@ -13,8 +13,9 @@
 #include "4C_linear_solver_method.hpp"
 #include "4C_rebalance.hpp"
 #include "4C_reduced_lung_boundary_conditions.hpp"
-#include "4C_reduced_lung_helpers.hpp"
 #include "4C_reduced_lung_junctions.hpp"
+#include "4C_reduced_lung_mesh.hpp"
+#include "4C_reduced_lung_system.hpp"
 #include "4C_reduced_lung_terminal_unit.hpp"
 #include "4C_solver_nonlin_nox_adapter.hpp"
 #include "4C_utils_function_manager.hpp"
@@ -119,66 +120,16 @@ namespace
         discretization, node_coordinates, element_nodes, rebalance_parameters);
     discretization.fill_complete();
 
-    Airways::AirwayContainer airways;
-    TerminalUnits::TerminalUnitContainer terminal_units;
-    std::map<int, int> dof_per_ele;
-    int n_airways = 0;
-    int n_terminal_units = 0;
     const std::vector element_types{ReducedLungParameters::LungTree::ElementType::TerminalUnit};
-    create_local_element_models(discretization, params, element_types, airways, terminal_units,
-        dof_per_ele, n_airways, n_terminal_units);
-
-    std::map<int, int> first_global_dof_of_ele;
-    std::map<int, int> global_dof_per_ele;
-    create_global_dof_maps(
-        dof_per_ele, MPI_COMM_WORLD, global_dof_per_ele, first_global_dof_of_ele);
-    assign_global_dof_ids_to_models(first_global_dof_of_ele, airways, terminal_units);
-
-    TerminalUnits::create_evaluators(terminal_units);
-    Airways::create_evaluators(airways);
-
-    auto global_ele_ids_per_node = create_global_ele_ids_per_node(discretization, MPI_COMM_WORLD);
-
-    BoundaryConditions::BoundaryConditionContainer boundary_conditions;
-    Junctions::ConnectionData connections;
-    Junctions::BifurcationData bifurcations;
-    const auto function_manager = make_function_manager();
-
     const std::map<int, std::vector<int>> bc_nodes{{1, {0}}, {2, {1}}};
-    BoundaryConditions::create_boundary_conditions(discretization, params, bc_nodes,
-        global_ele_ids_per_node, global_dof_per_ele, first_global_dof_of_ele, function_manager,
-        boundary_conditions);
-    BoundaryConditions::create_evaluators(boundary_conditions);
+    const auto function_manager = make_function_manager();
+    System system = build_system(discretization, params, element_types, bc_nodes, function_manager);
+    auto& terminal_units = system.terminal_units;
 
-    Junctions::create_junctions(discretization, global_ele_ids_per_node, global_dof_per_ele,
-        first_global_dof_of_ele, connections, bifurcations);
+    Core::LinAlg::Vector<double> x(*system.row_map, true);
+    Core::LinAlg::SparseMatrix sysmat(*system.row_map, *system.locally_relevant_dof_map, 3);
 
-    int n_local_equations = 0;
-    Airways::assign_local_equation_ids(airways, n_local_equations);
-    TerminalUnits::assign_local_equation_ids(terminal_units, n_local_equations);
-    Junctions::assign_junction_local_equation_ids(connections, bifurcations, n_local_equations);
-    BoundaryConditions::assign_local_equation_ids(boundary_conditions, n_local_equations);
-
-    const Core::LinAlg::Map row_map = create_row_map(
-        MPI_COMM_WORLD, airways, terminal_units, connections, bifurcations, boundary_conditions);
-    const Core::LinAlg::Map locally_relevant_dof_map =
-        create_column_map(MPI_COMM_WORLD, airways, terminal_units, global_dof_per_ele,
-            first_global_dof_of_ele, connections, bifurcations, boundary_conditions);
-
-    Junctions::assign_junction_global_equation_ids(row_map, connections, bifurcations);
-    BoundaryConditions::assign_global_equation_ids(row_map, boundary_conditions);
-
-    Airways::assign_local_dof_ids(locally_relevant_dof_map, airways);
-    TerminalUnits::assign_local_dof_ids(locally_relevant_dof_map, terminal_units);
-    Junctions::assign_junction_local_dof_ids(locally_relevant_dof_map, connections, bifurcations);
-    BoundaryConditions::assign_local_dof_ids(locally_relevant_dof_map, boundary_conditions);
-
-    Core::LinAlg::Vector<double> locally_relevant_dofs(locally_relevant_dof_map, true);
-    Core::LinAlg::Vector<double> x(row_map, true);
-    Core::LinAlg::SparseMatrix sysmat(row_map, locally_relevant_dof_map, 3);
-
-    TerminalUnits::update_internal_state_vectors(terminal_units, locally_relevant_dofs, dt);
-    Airways::update_internal_state_vectors(airways, locally_relevant_dofs, dt);
+    TerminalUnits::update_internal_state(terminal_units, *system.locally_relevant_dofs, dt);
 
     Teuchos::ParameterList solver_params;
     solver_params.set("SOLVER", Core::LinearSolver::SolverType::UMFPACK);
@@ -186,16 +137,12 @@ namespace
     const auto get_solver_params = [&](int) -> const Teuchos::ParameterList&
     { return solver_params; };
 
-    const auto assembly_pipeline = create_default_nonlinear_solver_assembly_pipeline(
-        airways, terminal_units, connections, bifurcations, boundary_conditions);
-
     const NewtonSparseContext newton_sparse_context{
         .comm = MPI_COMM_WORLD,
         .dynamics = params.dynamics,
         .linear_solver_parameters = solver_params,
         .solver_params_callback = get_solver_params,
-        .assembly_pipeline = assembly_pipeline,
-        .locally_relevant_dofs = locally_relevant_dofs,
+        .system = system,
         .x = x,
         .jacobian = sysmat,
     };
@@ -218,10 +165,9 @@ namespace
     for (int n = 1; n <= steps; ++n)
     {
       const double current_time = n * dt;
-      solver.solve(current_time, dt);
-
-      TerminalUnits::end_of_timestep_routine(terminal_units, locally_relevant_dofs, dt);
-      Airways::end_of_timestep_routine(airways, locally_relevant_dofs, dt);
+      prepare_step(system, current_time, MPI_COMM_WORLD);
+      solver.solve(dt);
+      accept_step(system, dt);
 
       if (owns_terminal_unit)
       {
