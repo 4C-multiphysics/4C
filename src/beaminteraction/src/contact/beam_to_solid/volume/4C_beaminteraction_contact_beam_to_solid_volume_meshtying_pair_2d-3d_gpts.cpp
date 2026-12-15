@@ -5,7 +5,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_full.hpp"
+#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_gpts.hpp"
 
 #include "4C_beam3_reissner.hpp"
 #include "4C_beaminteraction_calc_utils.hpp"
@@ -25,13 +25,13 @@ FOUR_C_NAMESPACE_OPEN
  *
  */
 template <typename Beam, typename Solid>
-void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::pre_evaluate()
+void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DGPTS<Beam, Solid>::pre_evaluate()
 {
   // Call pre_evaluate on the geometry Pair.
   if (!this->meshtying_is_evaluated_)
   {
     this->cast_geometry_pair()->pre_evaluate(this->ele1posref_, this->ele2posref_,
-        this->line_to_3D_segments_, &triad_interpolation_scheme_ref_);
+        this->line_to_3D_segments_, &this->triad_interpolation_scheme_ref_);
   }
 }
 
@@ -39,12 +39,19 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::pre_e
  *
  */
 template <typename Beam, typename Solid>
-void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::evaluate_and_assemble(
+void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DGPTS<Beam, Solid>::evaluate_and_assemble(
     const std::shared_ptr<const Core::FE::Discretization>& discret,
     const std::shared_ptr<Core::LinAlg::FEVector<double>>& force_vector,
     const std::shared_ptr<Core::LinAlg::SparseMatrix>& stiffness_matrix,
     const std::shared_ptr<const Core::LinAlg::Vector<double>>& displacement_vector)
 {
+  // Define compile time constants for the pair.
+  static constexpr unsigned int n_nodes_rot_ = 3;
+  static constexpr unsigned int n_dof_rot_ = n_nodes_rot_ * 3;
+  static constexpr unsigned int n_dof_pair_ = Beam::n_dof_ + Solid::n_dof_ + n_dof_rot_;
+  static constexpr unsigned int n_dof_fad_ = Beam::n_dof_ + Solid::n_dof_ + 3;
+  using scalar_type = typename Sacado::Fad::SLFad<double, n_dof_fad_>;
+
   // Call Evaluate on the geometry Pair. Only do this once for mesh tying.
   if (!this->meshtying_is_evaluated_)
   {
@@ -75,55 +82,49 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::evalu
   if (projection_points.size() == 0) return;
 
   // Set the FAD variables for the beam and solid DOFs.
-  auto set_q_fad = [](const auto& q_original, auto& q_fad, unsigned int fad_offset = 0)
-  {
-    for (unsigned int i_dof = 0; i_dof < q_original.num_rows(); i_dof++)
-      q_fad(i_dof) = Core::FADUtils::HigherOrderFadValue<scalar_type_pair>::apply(
-          n_dof_fad_, fad_offset + i_dof, q_original(i_dof));
-  };
   auto q_beam =
-      GeometryPair::InitializeElementData<Beam, scalar_type_pair>::initialize(this->element1());
+      GeometryPair::InitializeElementData<Beam, scalar_type>::initialize(this->element1());
   auto q_solid =
-      GeometryPair::InitializeElementData<Solid, scalar_type_pair>::initialize(this->element2());
-  set_q_fad(this->ele1pos_.element_position_, q_beam.element_position_);
-  set_q_fad(this->ele2pos_.element_position_, q_solid.element_position_, Beam::n_dof_);
+      GeometryPair::InitializeElementData<Solid, scalar_type>::initialize(this->element2());
+  this->set_q_fad(this->ele1pos_.element_position_, q_beam.element_position_, n_dof_fad_);
+  this->set_q_fad(
+      this->ele2pos_.element_position_, q_solid.element_position_, n_dof_fad_, Beam::n_dof_);
 
   // Shape function data for Lagrange functions for rotations
   auto q_rot =
-      GeometryPair::InitializeElementData<GeometryPair::t_line3, scalar_type_pair>::initialize(
-          nullptr);
+      GeometryPair::InitializeElementData<GeometryPair::t_line3, scalar_type>::initialize(nullptr);
 
   // Initialize pair wise vectors and matrices.
   Core::LinAlg::Matrix<n_dof_pair_, 1, double> force_pair(Core::LinAlg::Initialization::zero);
   Core::LinAlg::Matrix<n_dof_pair_, n_dof_pair_, double> stiff_pair(
       Core::LinAlg::Initialization::zero);
-  Core::LinAlg::Matrix<n_dof_pair_, 1, scalar_type_pair> force_pair_local;
+  Core::LinAlg::Matrix<n_dof_pair_, 1, scalar_type> force_pair_local;
   Core::LinAlg::Matrix<n_dof_pair_, 3, double> d_force_d_psi;
   Core::LinAlg::Matrix<n_dof_pair_, n_dof_rot_, double> local_stiffness_rot;
 
   // Shape function matrices.
-  Core::LinAlg::Matrix<3, Solid::n_dof_, scalar_type_pair> N;
-  Core::LinAlg::Matrix<3, Beam::n_dof_, scalar_type_pair> H;
-  Core::LinAlg::Matrix<3, n_dof_rot_, scalar_type_pair> L;
+  Core::LinAlg::Matrix<3, Solid::n_dof_, scalar_type> N;
+  Core::LinAlg::Matrix<3, Beam::n_dof_, scalar_type> H;
+  Core::LinAlg::Matrix<3, n_dof_rot_, scalar_type> L;
   std::vector<Core::LinAlg::Matrix<3, 3, double>> I_tilde_vector;
   Core::LinAlg::Matrix<3, n_dof_rot_, double> I_tilde;
 
   // Initialize vector and matrix variables for the Gauss integration.
   Core::LinAlg::Matrix<3, 1, double> dr_beam_ref;
-  Core::LinAlg::Matrix<3, 1, scalar_type_pair> cross_section_vector_ref;
-  Core::LinAlg::Matrix<3, 1, scalar_type_pair> cross_section_vector_current;
-  Core::LinAlg::Matrix<3, 1, scalar_type_pair> pos_beam;
-  Core::LinAlg::Matrix<3, 1, scalar_type_pair> pos_solid;
+  Core::LinAlg::Matrix<3, 1, scalar_type> cross_section_vector_ref;
+  Core::LinAlg::Matrix<3, 1, scalar_type> cross_section_vector_current;
+  Core::LinAlg::Matrix<3, 1, scalar_type> pos_beam;
+  Core::LinAlg::Matrix<3, 1, scalar_type> pos_solid;
   Core::LinAlg::Matrix<4, 1, double> quaternion_double;
   Core::LinAlg::Matrix<3, 1, double> rotation_vector_double;
-  Core::LinAlg::Matrix<4, 1, scalar_type_pair> quaternion_fad;
-  Core::LinAlg::Matrix<3, 1, scalar_type_pair> rotation_vector_fad;
-  Core::LinAlg::Matrix<3, 3, scalar_type_pair> triad_fad;
+  Core::LinAlg::Matrix<4, 1, scalar_type> quaternion_fad;
+  Core::LinAlg::Matrix<3, 1, scalar_type> rotation_vector_fad;
+  Core::LinAlg::Matrix<3, 3, scalar_type> triad_fad;
   Core::LinAlg::Matrix<3, 3, double> T_beam_double;
   Core::LinAlg::Matrix<3, n_dof_rot_, double> T_times_I_tilde;
-  Core::LinAlg::Matrix<Solid::n_dof_, 1, scalar_type_pair> temp_solid_force;
-  Core::LinAlg::Matrix<Beam::n_dof_, 1, scalar_type_pair> temp_beam_force;
-  Core::LinAlg::Matrix<n_dof_rot_, 1, scalar_type_pair> temp_beam_force_rot;
+  Core::LinAlg::Matrix<Solid::n_dof_, 1, scalar_type> temp_solid_force;
+  Core::LinAlg::Matrix<Beam::n_dof_, 1, scalar_type> temp_beam_force;
+  Core::LinAlg::Matrix<n_dof_rot_, 1, scalar_type> temp_beam_force_rot;
 
   // Initialize scalar variables.
   double eta = 1e10;
@@ -157,7 +158,7 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::evalu
       GeometryPair::evaluate_shape_function_matrix<GeometryPair::t_line3>(
           L, eta, q_rot.shape_function_data_);
 
-      triad_interpolation_scheme_.get_nodal_generalized_rotation_interpolation_matrices_at_xi(
+      this->triad_interpolation_scheme_.get_nodal_generalized_rotation_interpolation_matrices_at_xi(
           I_tilde_vector, eta);
       for (unsigned int i_node = 0; i_node < n_nodes_rot_; i_node++)
         for (unsigned int i_dim_0 = 0; i_dim_0 < 3; i_dim_0++)
@@ -165,10 +166,11 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::evalu
             I_tilde(i_dim_0, i_node * 3 + i_dim_1) = I_tilde_vector[i_node](i_dim_0, i_dim_1);
 
       // Get the rotation vector at this Gauss point.
-      triad_interpolation_scheme_.get_interpolated_quaternion_at_xi(quaternion_double, eta);
+      this->triad_interpolation_scheme_.get_interpolated_quaternion_at_xi(quaternion_double, eta);
       Core::LargeRotations::quaterniontoangle(quaternion_double, rotation_vector_double);
       T_beam_double = Core::LargeRotations::tmatrix(rotation_vector_double);
-      set_q_fad(rotation_vector_double, rotation_vector_fad, Beam::n_dof_ + Solid::n_dof_);
+      this->set_q_fad(
+          rotation_vector_double, rotation_vector_fad, n_dof_fad_, Beam::n_dof_ + Solid::n_dof_);
       Core::LargeRotations::angletoquaternion(rotation_vector_fad, quaternion_fad);
       Core::LargeRotations::quaterniontotriad(quaternion_fad, triad_fad);
     }
@@ -213,7 +215,7 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::evalu
     // Evaluate the force on the rotational beam DOFs.
     // In comparison to the mentioned paper, the relative cross section vector is also contained
     // here, but it cancels out in the cross product with itself.
-    Core::LinAlg::Matrix<3, 1, scalar_type_pair> temp_beam_rot_cross;
+    Core::LinAlg::Matrix<3, 1, scalar_type> temp_beam_rot_cross;
     temp_beam_rot_cross.cross_product(cross_section_vector_current, r_diff);
     temp_beam_force_rot.multiply_tn(L, temp_beam_rot_cross);
     for (unsigned int i_dof = 0; i_dof < n_dof_rot_; i_dof++)
@@ -280,47 +282,17 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::evalu
 }
 
 /**
- *
- */
-template <typename Beam, typename Solid>
-void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::reset_rotation_state(
-    const Core::FE::Discretization& discret,
-    const std::shared_ptr<const Core::LinAlg::Vector<double>>& ia_discolnp)
-{
-  get_beam_triad_interpolation_scheme(discret, *ia_discolnp, this->element1(),
-      triad_interpolation_scheme_, this->triad_interpolation_scheme_ref_);
-}
-
-/**
- *
- */
-template <typename Beam, typename Solid>
-void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DFull<Beam, Solid>::get_triad_at_xi_double(
-    const double xi, Core::LinAlg::Matrix<3, 3, double>& triad, const bool reference) const
-{
-  if (reference)
-  {
-    this->triad_interpolation_scheme_ref_.get_interpolated_triad_at_xi(triad, xi);
-  }
-  else
-  {
-    this->triad_interpolation_scheme_.get_interpolated_triad_at_xi(triad, xi);
-  }
-}
-
-
-/**
  * Explicit template initialization of template class.
  */
 namespace BeamInteraction
 {
   using namespace GeometryPair;
 
-  template class BeamToSolidVolumeMeshtyingPair2D3DFull<t_hermite, t_hex8>;
-  template class BeamToSolidVolumeMeshtyingPair2D3DFull<t_hermite, t_hex20>;
-  template class BeamToSolidVolumeMeshtyingPair2D3DFull<t_hermite, t_hex27>;
-  template class BeamToSolidVolumeMeshtyingPair2D3DFull<t_hermite, t_tet4>;
-  template class BeamToSolidVolumeMeshtyingPair2D3DFull<t_hermite, t_tet10>;
+  template class BeamToSolidVolumeMeshtyingPair2D3DGPTS<t_hermite, t_hex8>;
+  template class BeamToSolidVolumeMeshtyingPair2D3DGPTS<t_hermite, t_hex20>;
+  template class BeamToSolidVolumeMeshtyingPair2D3DGPTS<t_hermite, t_hex27>;
+  template class BeamToSolidVolumeMeshtyingPair2D3DGPTS<t_hermite, t_tet4>;
+  template class BeamToSolidVolumeMeshtyingPair2D3DGPTS<t_hermite, t_tet10>;
 }  // namespace BeamInteraction
 
 FOUR_C_NAMESPACE_CLOSE

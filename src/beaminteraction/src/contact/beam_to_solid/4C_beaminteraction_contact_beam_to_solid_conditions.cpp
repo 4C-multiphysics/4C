@@ -22,7 +22,7 @@
 #include "4C_beaminteraction_contact_beam_to_solid_surface_pair.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_surface_pair_mortar.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_surface_params.hpp"
-#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_full.hpp"
+#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_gpts.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_mortar.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_plane.hpp"
 #include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_gauss_point.hpp"
@@ -479,7 +479,7 @@ BeamInteraction::BeamToSolidConditionVolumeMeshtying::create_contact_pair_intern
     const auto eb_beam = dynamic_cast<const Discret::Elements::Beam3eb*>(ele_ptrs[0]);
     if (sr_beam != nullptr)
       return create_beam_to_solid_volume_pair_shape_no_nurbs<
-          BeamToSolidVolumeMeshtyingPair2D3DFull>(shape_solid);
+          BeamToSolidVolumeMeshtyingPair2D3DGPTS>(shape_solid);
     else if (eb_beam != nullptr)
       return create_beam_to_solid_volume_pair_shape_no_nurbs<
           BeamToSolidVolumeMeshtyingPair2D3DPlane>(shape_solid);

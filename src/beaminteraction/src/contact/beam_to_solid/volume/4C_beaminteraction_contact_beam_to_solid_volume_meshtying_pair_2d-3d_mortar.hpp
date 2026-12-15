@@ -12,7 +12,7 @@
 #include "4C_config.hpp"
 
 #include "4C_beaminteraction_contact_beam_to_solid_input.hpp"
-#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_base.hpp"
+#include "4C_beaminteraction_contact_beam_to_solid_volume_meshtying_pair_2d-3d_full_base.hpp"
 #include "4C_geometry_pair_element.hpp"
 #include "4C_geometry_pair_element_shape_functions.hpp"
 #include "4C_linalg_vector.hpp"
@@ -140,25 +140,15 @@ namespace BeamInteraction
    */
   template <typename Beam, typename Solid, typename Mortar>
   class BeamToSolidVolumeMeshtyingPair2D3DMortar
-      : public BeamToSolidVolumeMeshtyingPair2D3DBase<double, Beam, Solid>
+      : public BeamToSolidVolumeMeshtyingPair2D3DFullBase<Beam, Solid>
   {
    private:
     //! Shortcut to the base class.
-    using base_class = BeamToSolidVolumeMeshtyingPair2D3DBase<double, Beam, Solid>;
+    using base_class = BeamToSolidVolumeMeshtyingPair2D3DFullBase<Beam, Solid>;
 
     //! Rotation representation. Each node has a rotation vector with 3 components.
     static constexpr unsigned int n_nodes_rot_ = 3;
     static constexpr unsigned int n_dof_rot_ = n_nodes_rot_ * 3;
-
-    //! Number of DOFs for the pair.
-    static constexpr unsigned int n_dof_pair_ = Beam::n_dof_ + Solid::n_dof_ + n_dof_rot_;
-
-    //! Number of dependent variables for the pair. The ordering is as follows: first the beam DOFs,
-    //! then the solid DOFs, then the components of the cross section rotation vector.
-    static constexpr unsigned int n_dof_fad_ = Beam::n_dof_ + Solid::n_dof_ + n_dof_rot_ + 3;
-
-    //! FAD type to evaluate the rotational coupling terms and derive them w.r.t. psi.
-    using scalar_type_rotation_vector = typename Sacado::Fad::SLFad<double, 3>;
 
    public:
     /**
@@ -206,12 +196,6 @@ namespace BeamInteraction
         const Core::LinAlg::Vector<double>& displacement_vector) override;
 
     /**
-     * \brief Update state of rotational DoFs of both elements
-     */
-    void reset_rotation_state(const Core::FE::Discretization& discret,
-        const std::shared_ptr<const Core::LinAlg::Vector<double>>& ia_discolnp) override;
-
-    /**
      * \brief Add the visualization of this pair to the beam to solid visualization output writer
      * (derived)
      */
@@ -219,21 +203,7 @@ namespace BeamInteraction
         std::shared_ptr<BeamToSolidVisualizationOutputWriterBase> visualization_writer,
         Teuchos::ParameterList& visualization_params) const override;
 
-   protected:
-    /**
-     * \brief Get the triad of the beam at the parameter coordinate xi (derived)
-     */
-    void get_triad_at_xi_double(const double xi, Core::LinAlg::Matrix<3, 3, double>& triad,
-        const bool reference) const override;
-
    private:
-    //! Reference triad interpolation in the beam element
-    LargeRotations::TriadInterpolationLocalRotationVectors<3, double>
-        triad_interpolation_scheme_ref_;
-
-    //! Current triad interpolation in the beam element
-    LargeRotations::TriadInterpolationLocalRotationVectors<3, double> triad_interpolation_scheme_;
-
     //! Data evaluated along side the mortar matrices, but required for direct stiffness
     //! contributions (due to rotational coupling terms)
     std::array<std::array<std::array<double, n_dof_rot_>, Mortar::n_dof_>, n_dof_rot_>

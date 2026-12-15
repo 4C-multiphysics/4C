@@ -45,7 +45,7 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid, Mort
   if (!this->meshtying_is_evaluated_)
   {
     this->cast_geometry_pair()->pre_evaluate(this->ele1posref_, this->ele2posref_,
-        this->line_to_3D_segments_, &triad_interpolation_scheme_ref_);
+        this->line_to_3D_segments_, &this->triad_interpolation_scheme_ref_);
   }
 }
 
@@ -66,6 +66,9 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
     Core::LinAlg::FEVector<double>& global_lambda_active,
     const std::shared_ptr<const Core::LinAlg::Vector<double>>& displacement_vector)
 {
+  //! Compile time constants for the pair.
+  using scalar_type_rotation_vector = typename Sacado::Fad::SLFad<double, 3>;
+
   // Call Evaluate on the geometry Pair. Only do this once for mesh tying.
   if (!this->meshtying_is_evaluated_)
   {
@@ -102,15 +105,6 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
     for (unsigned int j = 0; j < Mortar::n_dof_; j++)
       for (unsigned int l = 0; l < n_dof_rot_; l++)
         lagrange_shape_times_skew_times_mortar_shape_lin_psi_times_t_times_itilde_[i][j][l] = 0.0;
-
-  // Lambda to set the rotation vector FAD variables
-  auto set_q_fad = [](const Core::LinAlg::Matrix<3, 1, double>& q_original,
-                       Core::LinAlg::Matrix<3, 1, scalar_type_rotation_vector>& q_fad)
-  {
-    for (unsigned int i_dof = 0; i_dof < q_original.num_rows(); i_dof++)
-      q_fad(i_dof) = Core::FADUtils::HigherOrderFadValue<scalar_type_rotation_vector>::apply(
-          3, i_dof, Core::FADUtils::cast_to_double(q_original(i_dof)));
-  };
 
   // Shape function matrices.
   Core::LinAlg::Matrix<3, Solid::n_dof_, double> N;
@@ -171,7 +165,7 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
 
       GeometryPair::evaluate_shape_function_matrix<GeometryPair::t_line3>(L, eta);
 
-      triad_interpolation_scheme_.get_nodal_generalized_rotation_interpolation_matrices_at_xi(
+      this->triad_interpolation_scheme_.get_nodal_generalized_rotation_interpolation_matrices_at_xi(
           I_tilde_vector, eta);
       for (unsigned int i_node = 0; i_node < n_nodes_rot_; i_node++)
         for (unsigned int i_dim_0 = 0; i_dim_0 < 3; i_dim_0++)
@@ -179,9 +173,9 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
             I_tilde(i_dim_0, i_node * 3 + i_dim_1) = I_tilde_vector[i_node](i_dim_0, i_dim_1);
 
       // Get the rotation vector at this Gauss point
-      triad_interpolation_scheme_.get_interpolated_quaternion_at_xi(quaternion_double, eta);
+      this->triad_interpolation_scheme_.get_interpolated_quaternion_at_xi(quaternion_double, eta);
       Core::LargeRotations::quaterniontoangle(quaternion_double, rotation_vector_double);
-      set_q_fad(rotation_vector_double, rotation_vector_fad);
+      this->set_q_fad(rotation_vector_double, rotation_vector_fad, 3);
       Core::LargeRotations::angletoquaternion(rotation_vector_fad, quaternion_fad);
       Core::LargeRotations::quaterniontotriad(quaternion_fad, triad_fad);
       const auto T_beam = Core::LargeRotations::tmatrix(rotation_vector_double);
@@ -396,18 +390,6 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
  */
 template <typename Beam, typename Solid, typename Mortar>
 void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
-    Mortar>::reset_rotation_state(const Core::FE::Discretization& discret,
-    const std::shared_ptr<const Core::LinAlg::Vector<double>>& ia_discolnp)
-{
-  get_beam_triad_interpolation_scheme(discret, *ia_discolnp, this->element1(),
-      triad_interpolation_scheme_, this->triad_interpolation_scheme_ref_);
-}
-
-/**
- *
- */
-template <typename Beam, typename Solid, typename Mortar>
-void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
     Mortar>::get_pair_visualization(std::shared_ptr<BeamToSolidVisualizationOutputWriterBase>
                                         visualization_writer,
     Teuchos::ParameterList& visualization_params) const
@@ -527,8 +509,8 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
             xi(1) = (2.0 * i_circumference_segment + offset_circumference) * 2.0 *
                     std::numbers::pi / (2.0 * (double)mortar_segments_circumference);
 
-            get_triad_at_xi_double(xi(0), triad_ref, true);
-            get_triad_at_xi_double(xi(0), triad, false);
+            this->get_triad_at_xi_double(xi(0), triad_ref, true);
+            this->get_triad_at_xi_double(xi(0), triad, false);
 
             cross_section_vector_material(0) = 0.0;
             cross_section_vector_material(1) = cos(xi(1));
@@ -577,24 +559,6 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
         }
       }
     }
-  }
-}
-
-/**
- *
- */
-template <typename Beam, typename Solid, typename Mortar>
-void BeamInteraction::BeamToSolidVolumeMeshtyingPair2D3DMortar<Beam, Solid,
-    Mortar>::get_triad_at_xi_double(const double xi, Core::LinAlg::Matrix<3, 3, double>& triad,
-    const bool reference) const
-{
-  if (reference)
-  {
-    this->triad_interpolation_scheme_ref_.get_interpolated_triad_at_xi(triad, xi);
-  }
-  else
-  {
-    this->triad_interpolation_scheme_.get_interpolated_triad_at_xi(triad, xi);
   }
 }
 
