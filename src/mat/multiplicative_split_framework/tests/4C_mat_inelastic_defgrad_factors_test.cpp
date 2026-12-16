@@ -180,17 +180,7 @@ namespace
     material_data.group("LOCAL_SUBSTEPPING").add("USE_SUBSTEPPING", setup.use_substepping);
     material_data.group("LOCAL_SUBSTEPPING")
         .add("MAX_SUBSTEPPING_HALVE_NUM", static_cast<int>(setup.max_substepping_halve_num));
-    const auto local_newton_params =
-        Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::LocalNewtonParams{
-            .res_tol = setup.local_newton_params.res_tol,
-            .incr_tol = setup.local_newton_params.incr_tol,
-            .conv_check = setup.local_newton_params.conv_check,
-            .diver_cont = setup.local_newton_params.diver_cont,
-            .max_iter = setup.local_newton_params.max_iter,
-            .max_exceedance_fact_res_tol = setup.local_newton_params.max_exceedance_fact_res_tol,
-            .max_exceedance_fact_incr_tol = setup.local_newton_params.max_exceedance_fact_incr_tol,
-        };
-    material_data.add("LOCAL_NEWTON", local_newton_params);
+    material_data.add("LOCAL_NEWTON", setup.local_newton_params);
     const auto error_registration_settings =
         Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::ErrorRegistrationSettings{
             .register_plastic_strain_incr_overflow = true,
@@ -288,7 +278,8 @@ namespace
     Core::LinAlg::Matrix<6, 1> iCV{Core::LinAlg::Initialization::zero};
   };
 
-  ThermoViscoplastLinearizationComparison set_up_thermo_viscoplast_linearization_comparison()
+  ThermoViscoplastLinearizationComparison set_up_thermo_viscoplast_linearization_comparison(
+      const bool use_reformulated_residual = false)
   {
     const ReformulatedJohnsonCookParameters viscoplastic_law_params{
         .strain_rate_prefac = 1.0,
@@ -308,6 +299,9 @@ namespace
         .max_iter = 100,
         .max_exceedance_fact_res_tol = 1.0e1,
         .max_exceedance_fact_incr_tol = 1.0e1,
+        .use_reformulated_residual = use_reformulated_residual,
+        .flow_stress_residual_scaling =
+            use_reformulated_residual ? std::optional<double>{3.96e-3} : std::nullopt,
     };
 
     ThermoViscoplastLinearizationComparison comparison{
@@ -2977,6 +2971,42 @@ namespace
   TEST_F(InelasticDefgradFactorsTest, ThermoViscoplastAdditionalCmatLinearizationMatchesFD)
   {
     auto comparison = set_up_thermo_viscoplast_linearization_comparison();
+    FOUR_C_EXPECT_NEAR(comparison.iFin_analytic, comparison.iFin_fd, 1.0e-10);
+
+    Core::LinAlg::Matrix<6, 6> cmatadd_analytic(Core::LinAlg::Initialization::zero);
+    Core::LinAlg::Matrix<6, 6> cmatadd_fd(Core::LinAlg::Initialization::zero);
+    comparison.analytic_material.material->evaluate_additional_cmat(&comparison.FM,
+        Core::LinAlg::identity_matrix<3>(), comparison.iFin_analytic, comparison.iCV, dSdiFin_,
+        cmatadd_analytic);
+    comparison.fd_material.material->evaluate_additional_cmat(&comparison.FM,
+        Core::LinAlg::identity_matrix<3>(), comparison.iFin_fd, comparison.iCV, dSdiFin_,
+        cmatadd_fd);
+
+    ASSERT_GT(cmatadd_analytic.norm2(), 0.0);
+    expect_near_relative(cmatadd_analytic, cmatadd_fd, 1.0e-6, 1.0e-9);
+  }
+
+  TEST_F(InelasticDefgradFactorsTest, ReformulatedResidualInverseInelasticDefgradMatchesReference)
+  {
+    // the reformulated residual has the same roots as the classical residual, i.e. both
+    // formulations must yield the same inverse inelastic deformation gradient
+    auto classical = set_up_thermo_viscoplast_linearization_comparison(false);
+    auto reformulated = set_up_thermo_viscoplast_linearization_comparison(true);
+
+    Core::LinAlg::Matrix<3, 3> iFin_ref{Core::LinAlg::Initialization::zero};
+    iFin_ref(0, 0) = 9.99999293009077861e-01;
+    iFin_ref(0, 1) = -1.77224176207841321e-07;
+    iFin_ref(1, 0) = -1.77224176207846350e-07;
+    iFin_ref(1, 1) = 1.00000034492031720e+00;
+    iFin_ref(2, 2) = 1.00000036207101139e+00;
+
+    FOUR_C_EXPECT_NEAR(classical.iFin_analytic, iFin_ref, 1.0e-14);
+    FOUR_C_EXPECT_NEAR(reformulated.iFin_analytic, iFin_ref, 1.0e-14);
+  }
+
+  TEST_F(InelasticDefgradFactorsTest, ReformulatedResidualAdditionalCmatLinearizationMatchesFD)
+  {
+    auto comparison = set_up_thermo_viscoplast_linearization_comparison(true);
     FOUR_C_EXPECT_NEAR(comparison.iFin_analytic, comparison.iFin_fd, 1.0e-10);
 
     Core::LinAlg::Matrix<6, 6> cmatadd_analytic(Core::LinAlg::Initialization::zero);
