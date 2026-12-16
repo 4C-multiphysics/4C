@@ -495,7 +495,7 @@ void TSI::Monolithic::newton_full()
   // do the thermo contact modifications all at once
   if (contact_strategy_lagrange_ != nullptr)
     contact_strategy_lagrange_->evaluate(system_matrix(), rhs_, structure_thermo_coupling_,
-        structure_field()->dispnp(), thermo_field()->tempnp(), dt());
+        structure_field()->dispnp(), thermo_field()->tempnp(), dt(), step(), true);
   apply_dbc();
 
   // initialize with predictor values
@@ -570,7 +570,7 @@ void TSI::Monolithic::newton_full()
       // *********** time measurement ***********
 
       contact_strategy_lagrange_->evaluate(system_matrix(), rhs_, structure_thermo_coupling_,
-          structure_field()->dispnp(), thermo_field()->tempnp(), dt());
+          structure_field()->dispnp(), thermo_field()->tempnp(), dt(), step(), false);
 
       // *********** time measurement ***********
       dtcmt_ = timernewton_.wallTime() - dtcpu;

@@ -6221,19 +6221,11 @@ void CONTACT::Interface::evaluate_relative_movement(
     Core::Nodes::Node* node = discret().g_node(gid);
     if (!node) FOUR_C_THROW("Cannot find node with gid %", gid);
     auto* cnode = dynamic_cast<FriNode*>(node);
-    double cn = get_cn_ref().local_values_as_span()[get_cn_ref().get_map().lid(cnode->id())];
 
     // get some information form the node
     double gap = cnode->data().getg();
 
     const int dim = cnode->num_dof();
-
-    // compute normal part of Lagrange multiplier
-    double nz = 0.0;
-    for (int k = 0; k < 3; ++k)
-    {
-      nz += cnode->mo_data().n()[k] * cnode->mo_data().lm()[k];
-    }
 
     std::vector<double> jump(dim);
     for (int dim = 0; dim < n_dim(); dim++) jump[dim] = 0;
@@ -6253,22 +6245,17 @@ void CONTACT::Interface::evaluate_relative_movement(
         Teuchos::getIntegralValue<CONTACT::SolvingStrategy>(interface_params(), "STRATEGY");
 
     if (contact_strategy == CONTACT::SolvingStrategy::penalty ||
-        contact_strategy == CONTACT::SolvingStrategy::multiscale ||
-        (contact_strategy == CONTACT::SolvingStrategy::lagmult and
-            not interface_params().get<bool>("SEMI_SMOOTH_NEWTON")))
+        contact_strategy == CONTACT::SolvingStrategy::multiscale)
     {
       if (-gap >= 0)
       {
         activeinfuture = true;
       }
     }
-    else if (contact_strategy == CONTACT::SolvingStrategy::lagmult and
-             interface_params().get<bool>("SEMI_SMOOTH_NEWTON"))
+    else if (contact_strategy == CONTACT::SolvingStrategy::lagmult)
     {
-      if ((nz - cn * gap > 0) or cnode->active())
-      {
-        activeinfuture = true;
-      }
+      // The active set has already been updated, see LagrangeStrategy::update_contact_state()
+      activeinfuture = cnode->active();
     }
     else if (contact_strategy == CONTACT::SolvingStrategy::uzawa)
     {
@@ -6957,18 +6944,16 @@ void CONTACT::Interface::evaluate_tangent_norm(double& cnormtan)
 /*----------------------------------------------------------------------*
  |  Update active set and check for convergence (public)      popp 06/08|
  *----------------------------------------------------------------------*/
-bool CONTACT::Interface::update_active_set_semi_smooth()
+bool CONTACT::Interface::update_active_status(const bool use_initial_active_set)
 {
-  // get input parameter ftype
-  auto ftype = Teuchos::getIntegralValue<CONTACT::FrictionType>(interface_params(), "FRICTION");
-
-  // this is the complementarity parameter we use for the decision.
-  // it might be scaled with a mesh-size dependent factor
-  double cn = 0.;
-  double ct = 0.;
+  // adhesion
+  double adhbound = 0.0;
+  if (Teuchos::getIntegralValue<CONTACT::AdhesionType>(interface_params(), "ADHESION") ==
+      CONTACT::AdhesionType::bounded)
+    adhbound = interface_params().get<double>("ADHESION_BOUND");
 
   // assume that active set has converged and check for opposite
-  int localcheck = true;
+  int converged = true;
 
   // loop over all source nodes on the current interface
   for (int j = 0; j < source_row_nodes()->num_my_elements(); ++j)
@@ -6979,9 +6964,9 @@ bool CONTACT::Interface::update_active_set_semi_smooth()
 
     Node* cnode = dynamic_cast<Node*>(node);
 
-    cn = get_cn_ref().local_values_as_span()[get_cn_ref().get_map().lid(cnode->id())];
-    if (friction_)
-      ct = get_ct_ref().local_values_as_span()[get_ct_ref().get_map().lid(cnode->id())];
+    // this is the complementarity parameter we use for the decision.
+    // it might be scaled with a mesh-size dependent factor
+    const double cn = get_cn_ref().local_values_as_span()[get_cn_ref().get_map().lid(cnode->id())];
 
     // get weighted gap
     double wgap = cnode->data().getg();
@@ -6993,49 +6978,6 @@ bool CONTACT::Interface::update_active_set_semi_smooth()
       nz += cnode->mo_data().n()[k] * cnode->mo_data().lm()[k];
     }
 
-    // friction
-    std::vector<double> tz(n_dim() - 1, 0);
-    std::vector<double> tjump(n_dim() - 1, 0);
-    double euclidean = 0.0;
-
-    if (friction_)
-    {
-      // static cast
-      auto* frinode = dynamic_cast<FriNode*>(cnode);
-
-      // compute tangential parts and of Lagrange multiplier and incremental jumps
-      for (int i = 0; i < n_dim(); ++i)
-      {
-        tz[0] += frinode->data().txi()[i] * frinode->mo_data().lm()[i];
-        if (n_dim() == 3) tz[1] += frinode->data().teta()[i] * frinode->mo_data().lm()[i];
-
-        if (not interface_params().get<bool>("GP_SLIP_INCR"))
-        {
-          tjump[0] += frinode->data().txi()[i] * frinode->fri_data().jump()[i];
-          if (n_dim() == 3) tjump[1] += frinode->data().teta()[i] * frinode->fri_data().jump()[i];
-        }
-      }
-
-      if (interface_params().get<bool>("GP_SLIP_INCR"))
-      {
-        tjump[0] = frinode->fri_data().jump_var()[0];
-        if (n_dim() == 3) tjump[1] = frinode->fri_data().jump_var()[1];
-      }
-
-      // evaluate euclidean norm |tz+ct.tjump|
-      std::vector<double> sum(n_dim() - 1, 0);
-      sum[0] = tz[0] + ct * tjump[0];
-      if (n_dim() == 3) sum[1] = tz[1] + ct * tjump[1];
-      if (n_dim() == 2) euclidean = abs(sum[0]);
-      if (n_dim() == 3) euclidean = sqrt(sum[0] * sum[0] + sum[1] * sum[1]);
-    }
-
-    // adhesion
-    double adhbound = 0.0;
-    if (Teuchos::getIntegralValue<CONTACT::AdhesionType>(interface_params(), "ADHESION") ==
-        CONTACT::AdhesionType::bounded)
-      adhbound = interface_params().get<double>("ADHESION_BOUND");
-
     // check nodes of inactive set *************************************
     if (not cnode->active())
     {
@@ -7044,7 +6986,7 @@ bool CONTACT::Interface::update_active_set_semi_smooth()
       // if ((0.5*nz+0.5*nzold) - cn*wgap > 0) // averaging of Lagrange multipliers
       {
         cnode->active() = true;
-        localcheck = false;
+        converged = false;
 
         // friction
         if (friction_)
@@ -7066,133 +7008,142 @@ bool CONTACT::Interface::update_active_set_semi_smooth()
       // if ((0.5*nz+0.5*nzold) - cn*wgap <= 0) // averaging of Lagrange multipliers
       {
         cnode->active() = false;
-        localcheck = false;
+        converged = false;
 
         // friction
         if (friction_) dynamic_cast<FriNode*>(cnode)->fri_data().slip() = false;
       }
+    }
 
-      // only do something for friction
-      else
-      {
-        // friction tresca
-        if (ftype == CONTACT::FrictionType::tresca)
-        {
-          auto* frinode = dynamic_cast<FriNode*>(cnode);
-
-          // CAREFUL: friction bound is now interface-local (popp 08/2012)
-          double frbound = interface_params().get<double>("FRBOUND");
-
-          if (not frinode->fri_data().slip())
-          {
-            // check (euclidean)-frbound <= 0
-            if (euclidean - frbound <= 1e-10)
-            {
-            }
-            // do nothing (stick was correct)
-            else
-            {
-              frinode->fri_data().slip() = true;
-              localcheck = false;
-            }
-          }
-          else
-          {
-            // check (euclidean)-frbound > 0
-            if (euclidean - frbound > -1e-10)
-            {
-            }
-            // do nothing (slip was correct)
-            else
-            {
-              frinode->fri_data().slip() = false;
-              localcheck = false;
-            }
-          }
-        }  // if (fytpe=="tresca")
-
-        // friction coulomb
-        if (ftype == CONTACT::FrictionType::coulomb)
-        {
-          auto* frinode = dynamic_cast<FriNode*>(cnode);
-
-          // CAREFUL: friction coefficient is now interface-local (popp 08/2012)
-          double frcoeff = frinode->fr_coeff(interface_params().get<double>("FRCOEFF"));
-          double frbound;
-          static const bool regularization =
-              interface_params().get<bool>("REGULARIZED_NORMAL_CONTACT");
-          if (!regularization)
-            frbound = frcoeff * (nz - cn * wgap);
-          else
-          {
-            static const double k = 1. / interface_params().get<double>("REGULARIZATION_STIFFNESS");
-            static const double gmax = interface_params().get<double>("REGULARIZATION_THICKNESS");
-            if (cnode->mo_data().get_d().size() != 1)
-            {
-              FOUR_C_THROW(
-                  "we need to have a D-value for active contact nodes\nAnd exactly one due to "
-                  "biorthogonality");
-            }
-            double dval = cnode->mo_data().get_d().at(cnode->id());
-            const double gLM = gmax * (1. - exp(-k / gmax * nz));
-            frbound = frcoeff * std::max(0., nz - cn * (wgap + dval * gLM));
-          }
-
-          if (not frinode->fri_data().slip())
-          {
-            // check (euclidean)-frbound <= 0
-            if (euclidean - frbound <= 1e-10)
-            {
-            }
-            // do nothing (stick was correct)
-            else
-            {
-              frinode->fri_data().slip() = true;
-              localcheck = false;
-            }
-          }
-          else
-          {
-            // check (euclidean)-frbound > 0
-            if (euclidean - frbound > -1e-10)
-            {
-            }
-            // do nothing (slip was correct)
-            else
-            {
-              frinode->fri_data().slip() = false;
-              localcheck = false;
-            }
-          }
-        }  // if (ftype == CONTACT::FrictionType::coulomb)
-      }  // if (nz - cn*wgap <= 0)
-    }  // if (cnode->Active()==false)
+    // nodes that are active according to the input stay active
+    if (use_initial_active_set) set_node_initially_active(*cnode);
   }  // loop over all source nodes
 
   // broadcast convergence status among processors
-  int convcheck = 0;
-  convcheck = Core::Communication::min_all(localcheck, get_comm());
-
-  return convcheck;
+  return Core::Communication::min_all(converged, get_comm());
 }
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
-void CONTACT::Interface::update_active_set_initial_status() const
+bool CONTACT::Interface::update_stick_slip_status()
 {
-  // List of GIDs of all my source row nodes
-  int* my_source_row_node_gids = source_row_nodes()->my_global_elements();
+  if (not friction_) return true;
 
-  // loop over all source nodes on the current interface
+  // adhesion
+  double adhbound = 0.0;
+  if (Teuchos::getIntegralValue<CONTACT::AdhesionType>(interface_params(), "ADHESION") ==
+      CONTACT::AdhesionType::bounded)
+    adhbound = interface_params().get<double>("ADHESION_BOUND");
+
+  int converged = true;
+
+  // get input parameter ftype
+  auto ftype = Teuchos::getIntegralValue<CONTACT::FrictionType>(interface_params(), "FRICTION");
+
+  // loop over all active source nodes on the current interface
   for (int j = 0; j < source_row_nodes()->num_my_elements(); ++j)
   {
-    // Grab the current source node
-    const int gid = my_source_row_node_gids[j];
-    Node* cnode = dynamic_cast<Node*>(discret().g_node(gid));
-    if (!cnode) FOUR_C_THROW("Cannot find node with gid %", gid);
+    int gid = source_row_nodes()->gid(j);
+    Core::Nodes::Node* node = discret().g_node(gid);
+    if (!node) FOUR_C_THROW("Cannot find node with gid %", gid);
 
-    set_node_initially_active(*cnode);
-  }
+    auto* frinode = dynamic_cast<FriNode*>(node);
+    if (not frinode->active()) continue;
+
+    // this is the complementarity parameter we use for the decision.
+    // it might be scaled with a mesh-size dependent factor
+    const double cn =
+        get_cn_ref().local_values_as_span()[get_cn_ref().get_map().lid(frinode->id())];
+    const double ct =
+        get_ct_ref().local_values_as_span()[get_ct_ref().get_map().lid(frinode->id())];
+
+    // get weighted gap
+    double wgap = frinode->data().getg();
+
+    // compute normal part of Lagrange multiplier
+    double nz = 0.0;
+    for (int k = 0; k < 3; ++k)
+    {
+      nz += frinode->mo_data().n()[k] * frinode->mo_data().lm()[k];
+    }
+
+    // adhesion modification
+    nz += adhbound;
+
+    // compute tangential parts of Lagrange multiplier and incremental jumps
+    std::vector<double> tz(n_dim() - 1, 0);
+    std::vector<double> tjump(n_dim() - 1, 0);
+    for (int i = 0; i < n_dim(); ++i)
+    {
+      tz[0] += frinode->data().txi()[i] * frinode->mo_data().lm()[i];
+      if (n_dim() == 3) tz[1] += frinode->data().teta()[i] * frinode->mo_data().lm()[i];
+
+      if (not interface_params().get<bool>("GP_SLIP_INCR"))
+      {
+        tjump[0] += frinode->data().txi()[i] * frinode->fri_data().jump()[i];
+        if (n_dim() == 3) tjump[1] += frinode->data().teta()[i] * frinode->fri_data().jump()[i];
+      }
+    }
+
+    if (interface_params().get<bool>("GP_SLIP_INCR"))
+    {
+      tjump[0] = frinode->fri_data().jump_var()[0];
+      if (n_dim() == 3) tjump[1] = frinode->fri_data().jump_var()[1];
+    }
+
+    // evaluate euclidean norm |tz+ct.tjump|
+    std::vector<double> sum(n_dim() - 1, 0);
+    sum[0] = tz[0] + ct * tjump[0];
+    if (n_dim() == 3) sum[1] = tz[1] + ct * tjump[1];
+    double euclidean = 0.0;
+    if (n_dim() == 2) euclidean = abs(sum[0]);
+    if (n_dim() == 3) euclidean = sqrt(sum[0] * sum[0] + sum[1] * sum[1]);
+
+    // CAREFUL: friction bound and coefficient are interface-local (popp 08/2012)
+    double frbound = 0.0;
+    if (ftype == CONTACT::FrictionType::tresca)
+    {
+      frbound = interface_params().get<double>("FRBOUND");
+    }
+    else if (ftype == CONTACT::FrictionType::coulomb)
+    {
+      double frcoeff = frinode->fr_coeff(interface_params().get<double>("FRCOEFF"));
+      static const bool regularization = interface_params().get<bool>("REGULARIZED_NORMAL_CONTACT");
+      if (!regularization)
+        frbound = frcoeff * (nz - cn * wgap);
+      else
+      {
+        static const double k = 1. / interface_params().get<double>("REGULARIZATION_STIFFNESS");
+        static const double gmax = interface_params().get<double>("REGULARIZATION_THICKNESS");
+        if (frinode->mo_data().get_d().size() != 1)
+        {
+          FOUR_C_THROW(
+              "we need to have a D-value for active contact nodes\nAnd exactly one due to "
+              "biorthogonality");
+        }
+        double dval = frinode->mo_data().get_d().at(frinode->id());
+        const double gLM = gmax * (1. - exp(-k / gmax * nz));
+        frbound = frcoeff * std::max(0., nz - cn * (wgap + dval * gLM));
+      }
+    }
+    else
+    {
+      continue;
+    }
+
+    // The tolerance keeps the current status if the node is at the friction bound up to round-off
+    bool& slip = frinode->fri_data().slip();
+    const double tolerance = slip ? -1e-10 : 1e-10;
+    const bool is_slipping = euclidean - frbound > tolerance;
+    if (is_slipping != slip)
+    {
+      slip = is_slipping;
+      converged = false;
+    }
+  }  // loop over active source nodes
+
+  // broadcast convergence status among processors
+  return Core::Communication::min_all(converged, get_comm());
 }
 
 /*----------------------------------------------------------------------*

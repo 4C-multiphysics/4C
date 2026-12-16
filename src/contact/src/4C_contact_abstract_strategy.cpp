@@ -828,6 +828,16 @@ std::shared_ptr<Core::LinAlg::Map> CONTACT::AbstractStrategy::create_determinist
 
 
 /*----------------------------------------------------------------------*
+ *----------------------------------------------------------------------*/
+bool CONTACT::AbstractStrategy::is_first_contact_predictor(
+    const bool predictor, const int step) const
+{
+  const int last_step_without_contact =
+      params().get<bool>("RESTART_WITH_CONTACT") ? Global::Problem::instance()->restart() : 0;
+  return predictor and step == last_step_without_contact + 1;
+}
+
+/*----------------------------------------------------------------------*
  | global evaluation method called from time integrator      popp 06/09 |
  *----------------------------------------------------------------------*/
 void CONTACT::AbstractStrategy::apply_force_stiff_cmt(
@@ -839,6 +849,7 @@ void CONTACT::AbstractStrategy::apply_force_stiff_cmt(
   // update step and iteration counters
   step_ = timeStep;
   iter_ = nonlinearIteration;
+  const bool use_initial_active_set = is_first_contact_predictor(predictor, timeStep);
 
   // Create timing reports?
   const bool doAccurateTimeMeasurements = data().s_contact().get<bool>("TIMING_DETAILS");
@@ -875,16 +886,9 @@ void CONTACT::AbstractStrategy::apply_force_stiff_cmt(
     Core::Communication::barrier(get_comm());
     const double t_end2 = Teuchos::Time::wallTime() - t_start2;
 
-    // evaluate relative movement for friction
     Core::Communication::barrier(get_comm());
     const double t_start3 = Teuchos::Time::wallTime();
-    if (predictor)
-      predict_relative_movement();
-    else
-      evaluate_relative_movement();
-
-    // update active set
-    if (!predictor) update_active_set_semi_smooth();
+    update_contact_state(use_initial_active_set);
 
     Core::Communication::barrier(get_comm());
     const double t_end3 = Teuchos::Time::wallTime() - t_start3;
@@ -931,14 +935,7 @@ void CONTACT::AbstractStrategy::apply_force_stiff_cmt(
       assemble_mortar();                    // assemble mortar terms into global matrices
     }
 
-    // evaluate relative movement for friction
-    if (predictor)
-      predict_relative_movement();
-    else
-      evaluate_relative_movement();
-
-    // update active set
-    if (!predictor) update_active_set_semi_smooth();
+    update_contact_state(use_initial_active_set);
 
     // apply contact forces and stiffness
     initialize();           // init lin-matrices
