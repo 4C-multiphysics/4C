@@ -11,8 +11,8 @@ PROBLEM TYPE:
 STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   RESEVERYERGY: 1
-  TIMESTEP: 0.1
-  NUMSTEP: 30
+  TIMESTEP: 0.05
+  NUMSTEP: 60
   MAXTIME: 3
   TOLDISP: 1e-08
   UZAWAMAXITER: 20
@@ -1114,5 +1114,34 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 165
       QUANTITY: "dispx"
-      VALUE: -0.019966653107648034
+      VALUE: 0.0007321816625276353
       TOLERANCE: 1e-06
+      NAME: upper beam near symmetry axis
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 115
+      QUANTITY: "dispy"
+      VALUE: -8.281859951590521
+      TOLERANCE: 1e-06
+      NAME: upper beam contact center
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 85
+      QUANTITY: "dispy"
+      VALUE: -6.281858512794706
+      TOLERANCE: 1e-06
+      NAME: lower beam contact center
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 31
+      QUANTITY: "dispx"
+      VALUE: 1.3818906628507879
+      TOLERANCE: 1e-06
+      NAME: lower beam largest bulge
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 259
+      QUANTITY: "reacty"
+      VALUE: 18.4324895084529
+      TOLERANCE: 1e-06
+      NAME: upper beam support

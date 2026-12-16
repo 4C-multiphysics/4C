@@ -13,7 +13,8 @@ IO:
 STRUCTURAL DYNAMIC:
   RESTARTEVERY: 15
   DYNAMICTYPE: "Statics"
-  NUMSTEP: 20
+  TIMESTEP: 0.0125
+  NUMSTEP: 80
   MAXTIME: 1
   TOLDISP: 1e-08
   TOLRES: 1e-05
@@ -1203,9 +1204,32 @@ RESULT DESCRIPTION:
       QUANTITY: "dispx"
       VALUE: 39.99770340524276
       TOLERANCE: 1e-08
+      NAME: ring tied interface near bottom
   - STRUCTURE:
       DIS: "structure"
       NODE: 280
       QUANTITY: "dispy"
       VALUE: -29.938827171413614
       TOLERANCE: 1e-08
+      NAME: ring tied interface near bottom
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 387
+      QUANTITY: "dispx"
+      VALUE: 39.99999999676472
+      TOLERANCE: 1e-08
+      NAME: ring right end
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 387
+      QUANTITY: "dispy"
+      VALUE: -29.99999998938993
+      TOLERANCE: 1e-08
+      NAME: ring right end
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 41
+      QUANTITY: "dispy"
+      VALUE: -9.147550635787548
+      TOLERANCE: 1e-08
+      NAME: plate below ring
