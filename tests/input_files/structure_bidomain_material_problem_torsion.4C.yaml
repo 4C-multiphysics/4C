@@ -67,19 +67,19 @@ DESIGN SURF NEUMANN CONDITIONS:
 RESULT DESCRIPTION: # positive, upper corner (0.5, 0.5, 0.5)
   - STRUCTURE:
       DIS: "structure"
-      NODE: 2926
+      NODE: 2928
       QUANTITY: "dispx"
-      VALUE: -2.23059620942686783e-02
+      VALUE: 4.51776537199701997e-02
       TOLERANCE: 1e-10
   - STRUCTURE:
       DIS: "structure"
-      NODE: 2926
+      NODE: 2928
       QUANTITY: "dispy"
-      VALUE: -4.72372991265758695e-03
+      VALUE: 9.05361132613112518e-03
       TOLERANCE: 1e-10
   - STRUCTURE:
       DIS: "structure"
-      NODE: 2926
+      NODE: 2928
       QUANTITY: "dispz"
-      VALUE: -2.46532815019101931e-02
+      VALUE: -5.37078086133279953e-02
       TOLERANCE: 1e-10
