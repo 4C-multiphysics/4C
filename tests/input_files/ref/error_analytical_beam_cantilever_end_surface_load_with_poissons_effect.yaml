@@ -1,0 +1,5 @@
+number_of_dofs: 132
+reference_volume: 9.999999999999996
+displacement_integral: 0.8348333333333332
+displacement_error_l2_norm: 3.2387483070751944e-15
+displacement_error_h1_semi_norm: 1.0491638056266967e-15

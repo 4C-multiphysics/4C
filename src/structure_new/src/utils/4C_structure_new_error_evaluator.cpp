@@ -8,14 +8,10 @@
 #include "4C_structure_new_error_evaluator.hpp"
 
 #include "4C_comm_mpi_utils.hpp"
-#include "4C_fem_dofset_interface.hpp"
 #include "4C_global_data.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_control.hpp"
+#include "4C_io_yaml.hpp"
 #include "4C_structure_new_model_evaluator_data.hpp"
-#include "4C_utils_function.hpp"
-#include "4C_utils_parameter_list.hpp"
-
-#include <Teuchos_RCPDecl.hpp>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -38,48 +34,48 @@ Solid::ErrorEvaluator::Parameters Solid::ErrorEvaluator::error_evaluator_paramet
 void Solid::ErrorEvaluator::write_error(
     const Results& results, Core::FE::Discretization& discretization)
 {
-  const int csv_precision = 16;
-  Core::IO::RuntimeCsvWriter csv_writer(Core::Communication::my_mpi_rank(discretization.get_comm()),
-      *Global::Problem::instance()->output_control_file(), "error_evaluation_analytical_reference");
+  if (Core::Communication::my_mpi_rank(discretization.get_comm()) != 0) return;
+
+  auto tree = Core::IO::init_yaml_tree_with_exceptions();
+  auto root = tree.rootref();
+  root.set_map();
+
+  const auto write_scalar = [&](ryml::csubstr key, double value)
+  { Core::IO::emit_value_as_yaml(Core::IO::YamlNodeRef{root[key], {}}, value); };
 
   if (results.number_of_degrees_of_freedom)
-    csv_writer.register_data_vector("number_of_dofs", 1, csv_precision);
-  if (results.integrated_volume)
-    csv_writer.register_data_vector("reference_volume", 1, csv_precision);
+    write_scalar("number_of_dofs", *results.number_of_degrees_of_freedom);
+
+  if (results.integrated_volume) write_scalar("reference_volume", *results.integrated_volume);
+
   if (results.integrated_squared_displacements)
-    csv_writer.register_data_vector("displacement_integral", 1, csv_precision);
+    write_scalar("displacement_integral", *results.integrated_squared_displacements);
+
   if (results.integrated_squared_error_displacements)
-    csv_writer.register_data_vector("displacement_error_l2_norm", 1, csv_precision);
+    write_scalar(
+        "displacement_error_l2_norm", std::sqrt(*results.integrated_squared_error_displacements));
+
   if (results.integrated_squared_gradient_error_displacements)
-    csv_writer.register_data_vector("displacement_error_h1_semi_norm", 1, csv_precision);
+    write_scalar("displacement_error_h1_semi_norm",
+        std::sqrt(*results.integrated_squared_gradient_error_displacements));
+
   if (results.number_of_degrees_of_freedom_lagrange_multiplier)
-    csv_writer.register_data_vector("number_of_dofs_lagrange_multiplier", 1, csv_precision);
+    write_scalar("number_of_dofs_lagrange_multiplier",
+        *results.number_of_degrees_of_freedom_lagrange_multiplier);
+
   if (results.integrated_squared_error_lagrange_multipliers)
-    csv_writer.register_data_vector("lagrange_multiplier_error_l2_norm", 1, csv_precision);
+    write_scalar("lagrange_multiplier_error_l2_norm",
+        std::sqrt(*results.integrated_squared_error_lagrange_multipliers));
 
-  csv_writer.reset_time_and_time_step(0.0, 0);
+  const std::string filename = Global::Problem::instance()->output_control_file()->file_name() +
+                               "-error_evaluation_analytical_reference.yaml";
 
-  if (results.number_of_degrees_of_freedom)
-    csv_writer.append_data_vector("number_of_dofs", {*results.number_of_degrees_of_freedom});
-  if (results.integrated_volume)
-    csv_writer.append_data_vector("reference_volume", {*results.integrated_volume});
-  if (results.integrated_squared_displacements)
-    csv_writer.append_data_vector(
-        "displacement_integral", {*results.integrated_squared_displacements});
-  if (results.integrated_squared_error_displacements)
-    csv_writer.append_data_vector(
-        "displacement_error_l2_norm", {std::sqrt(*results.integrated_squared_error_displacements)});
-  if (results.integrated_squared_gradient_error_displacements)
-    csv_writer.append_data_vector("displacement_error_h1_semi_norm",
-        {std::sqrt(*results.integrated_squared_gradient_error_displacements)});
-  if (results.number_of_degrees_of_freedom_lagrange_multiplier)
-    csv_writer.append_data_vector("number_of_dofs_lagrange_multiplier",
-        {*results.number_of_degrees_of_freedom_lagrange_multiplier});
-  if (results.integrated_squared_error_lagrange_multipliers)
-    csv_writer.append_data_vector("lagrange_multiplier_error_l2_norm",
-        {std::sqrt(*results.integrated_squared_error_lagrange_multipliers)});
+  std::ofstream output(filename);
+  if (!output) FOUR_C_THROW("Could not open '{}' for writing.", filename);
 
-  csv_writer.write_collected_data_to_file();
+  output << tree;
+  output.close();
+  if (!output) FOUR_C_THROW("Could not write '{}'.", filename);
 }
 
 FOUR_C_NAMESPACE_CLOSE
