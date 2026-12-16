@@ -12,11 +12,15 @@
 
 #include "4C_fem_general_element.hpp"
 #include "4C_linalg_fixedsizematrix.hpp"
+#include "4C_linalg_serialdensematrix.hpp"
+#include "4C_linalg_serialdensevector.hpp"
 
 FOUR_C_NAMESPACE_OPEN
 
 namespace ReducedLung::PipeFlow1D
 {
+  struct System;
+
   /**
    * Computes and returns element length.
    */
@@ -37,6 +41,14 @@ namespace ReducedLung::PipeFlow1D
   void compute_psi_matrix(Core::LinAlg::Matrix<2, 4>& Psi_matrix,
       const Core::LinAlg::Matrix<2, 4>& N_matrix, const Core::LinAlg::Matrix<2, 4>& dNdxi_matrix,
       const Core::LinAlg::Matrix<2, 2>& flux_jacobian, const double L, const double delta);
+
+  /**
+   * Evaluate the contributions of one element to the mass matrix and the right hand side.
+   * Boundary conditions are not applied here, but collected in System::boundary_node_states.
+   */
+  void evaluate_element(System& system, Core::Elements::Element& element,
+      Core::Elements::LocationArray& la, Core::LinAlg::SerialDenseMatrix& element_matrix,
+      Core::LinAlg::SerialDenseVector& element_rhs, const double time_n, const double dt);
 }  // namespace ReducedLung::PipeFlow1D
 
 FOUR_C_NAMESPACE_CLOSE
