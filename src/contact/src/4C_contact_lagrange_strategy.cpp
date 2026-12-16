@@ -4884,9 +4884,6 @@ void CONTACT::LagrangeStrategy::update_active_set()
  *----------------------------------------------------------------------*/
 void CONTACT::LagrangeStrategy::update_active_set_semi_smooth(const bool firstStepPredictor)
 {
-  // FIXME: Here we do not consider zig-zagging yet!
-  // print_active_set();
-
   // get out gof here if not in the semi-smooth Newton case
   // (but before doing this, check if there are invalid active nodes)
   const bool semismooth = params().get<bool>("SEMI_SMOOTH_NEWTON");
@@ -5072,30 +5069,15 @@ void CONTACT::LagrangeStrategy::update_active_set_semi_smooth(const bool firstSt
   // Output the active-set changes.
   if (!activesetconv_)
   {
-    std::vector<int> active_ids(gactivenodes_->num_my_elements());
-    gactivenodes_->my_global_elements(active_ids);
-
-    const auto previous_owners = [&](const Core::LinAlg::Map& previous_map)
-    {
-      std::vector<int> owners(active_ids.size(), -1);
-      if (previous_map.num_global_elements() > 0)
-      {
-        const int status = previous_map.remote_id_list(active_ids, owners, {});
-        FOUR_C_ASSERT_ALWAYS(status >= 0, "Failed to look up previous contact node IDs.");
-      }
-      return owners;
-    };
-
-    const auto old_active_owners = previous_owners(*gOldActiveSourceNodes_);
-    const auto old_slip_owners = friction_ ? previous_owners(*gOldslipnodes_) : std::vector<int>{};
-
     int local_activated = 0;
     int local_stick_to_slip = 0;
     int local_slip_to_stick = 0;
 
-    for (std::size_t i = 0; i < active_ids.size(); ++i)
+    for (int lid = 0; lid < gactivenodes_->num_my_elements(); ++lid)
     {
-      if (old_active_owners[i] < 0)
+      const int gid = gactivenodes_->gid(lid);
+
+      if (!gOldActiveSourceNodes_->my_gid(gid))
       {
         ++local_activated;
         continue;
@@ -5103,8 +5085,8 @@ void CONTACT::LagrangeStrategy::update_active_set_semi_smooth(const bool firstSt
 
       if (friction_)
       {
-        const bool was_slipping = old_slip_owners[i] >= 0;
-        const bool is_slipping = gslipnodes_->my_gid(active_ids[i]);
+        const bool was_slipping = gOldslipnodes_->my_gid(gid);
+        const bool is_slipping = gslipnodes_->my_gid(gid);
 
         local_stick_to_slip += !was_slipping && is_slipping;
         local_slip_to_stick += was_slipping && !is_slipping;
@@ -5125,10 +5107,13 @@ void CONTACT::LagrangeStrategy::update_active_set_semi_smooth(const bool firstSt
                 << "ACTIVE CONTACT SET HAS CHANGED... CHANGE No. " << active_set_steps() - 1 << '\n'
                 << "Current number of active nodes: " << active_count << '\n'
                 << "Newly active: " << activated << '\n'
-                << "Newly inactive: " << deactivated << '\n'
-                << "Stick -> slip: " << stick_to_slip << '\n'
-                << "Slip -> stick: " << slip_to_stick << '\n'
-                << "Total nodes that changed state: " << changed << std::endl;
+                << "Newly inactive: " << deactivated << '\n';
+      if (friction_)
+      {
+        std::cout << "Stick -> slip: " << stick_to_slip << '\n'
+                  << "Slip -> stick: " << slip_to_stick << '\n';
+      }
+      std::cout << "Total nodes that changed state: " << changed << std::endl;
     }
   }
 

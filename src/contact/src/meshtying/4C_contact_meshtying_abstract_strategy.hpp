@@ -353,12 +353,6 @@ namespace CONTACT::Meshtying
     void print(std::ostream& os) const override;
 
     /*!
-    \brief Print current active set to screen for debugging purposes
-
-    */
-    void print_active_set() const override;
-
-    /*!
     \brief Write results for visualization separately for each meshtying/contact interface
 
     Call each interface, such that each interface can handle its own output of results.

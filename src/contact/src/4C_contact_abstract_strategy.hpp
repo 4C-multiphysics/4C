@@ -891,9 +891,6 @@ namespace CONTACT
     //! Print interfaces
     void print(std::ostream& os) const override;
 
-    //! Print summary of active set status to screen
-    void print_active_set() const override;
-
     /*!
     \brief Append contact quantities to a runtime visualization writer
 

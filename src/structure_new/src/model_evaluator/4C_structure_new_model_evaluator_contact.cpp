@@ -452,9 +452,6 @@ void Solid::ModelEvaluator::Contact::runtime_output_step_state() const
   // no output in nitsche Strategy
   if (strategy().is_nitsche()) return;
 
-  // print summary of active set to screen
-  strategy().print_active_set();
-
   strategy().append_runtime_output(*contact_vtu_writer_ptr_);
 
   contact_vtu_writer_ptr_->write_to_disk(global_state().get_time_n(), global_state().get_step_n());

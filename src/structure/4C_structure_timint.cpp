@@ -2206,17 +2206,6 @@ void Solid::TimInt::output_energy()
   }
 }
 
-/*----------------------------------------------------------------------*/
-/* output active set, energies and momentum for contact */
-void Solid::TimInt::output_contact()
-{
-  // only for contact / meshtying simulations
-  if (have_contact_meshtying())
-  {
-    // print active set
-    cmtbridge_->get_strategy().print_active_set();
-  }
-}
 
 /*----------------------------------------------------------------------*/
 /* evaluate external forces at t_{n+1} */
