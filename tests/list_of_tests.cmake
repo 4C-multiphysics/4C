@@ -567,6 +567,7 @@ four_c_test(TEST_FILE embeddedmesh_two_cubes_nurbs_1_straight_up.4C.yaml NP 1 RE
 __four_c_test_vtk(BASED_ON ${current} PVD_RESULT_FILE xxx-structure.pvd PVD_REFERENCE_FILE ref/embeddedmesh_two_cubes_nurbs_1_straight_up-structure.pvd TOLERANCE 1e-06)
 four_c_test(TEST_FILE error_analytical_beam_cantilever_end_surface_load_with_poissons_effect.4C.yaml NP 2 RETURN_AS current)
 __four_c_test_add_csv_yaml_comparison(BASED_ON ${current} RESULT_FILE xxx-error_evaluation_analytical_reference.csv REFERENCE_FILE ref/error_analytical_beam_cantilever_end_surface_load_with_poissons_effect.csv TOL_R 1e-10 TOL_A 1e-12)
+__four_c_test_add_matrix_comparison(BASED_ON ${current} RESULT_FILE xxx_str_jacobian_step-1_nlniter-1.mm  REFERENCE_FILE ref/error_evaluation_analytical_reference_jacobian_step-1_nlniter-1.mm TOL_R 1.0e-10 TOL_A 1.0e-12)
 four_c_test(TEST_FILE error_analytical_beam_cantilever_with_bodyload_without_poissons_effect.4C.yaml NP 2 RETURN_AS current)
 __four_c_test_add_csv_yaml_comparison(BASED_ON ${current} RESULT_FILE xxx-error_evaluation_analytical_reference.csv REFERENCE_FILE ref/error_analytical_beam_cantilever_with_bodyload_without_poissons_effect.csv TOL_R 1e-10 TOL_A 1e-12)
 four_c_test(TEST_FILE f2_channel_carreauyasuda_genalpha_drt.4C.yaml NP 2)

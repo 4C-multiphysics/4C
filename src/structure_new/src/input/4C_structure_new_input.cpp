@@ -641,7 +641,6 @@ namespace Solid
     /* parameters for error evaluation */
     specs.push_back(group("STRUCTURAL DYNAMIC/ERROR EVALUATION",
         {
-
             parameter<bool>("EVALUATE_ERROR_ANALYTICAL_REFERENCE",
                 {.description = "Calculate error with respect to analytical solution defined by "
                                 "a function",
@@ -652,6 +651,18 @@ namespace Solid
                 {.description = "function ID of the analytical solution", .default_value = -1}),
         },
         {.required = false}));
+
+    specs.push_back(group("STRUCTURAL DYNAMIC/MATRIX ANALYSIS",
+        {parameter<bool>("WRITE_MATRIX",
+             {.description = "Writes the system matrix at a given step and nonlinear iteration.",
+                 .default_value = false}),
+            parameter<std::vector<int>>(
+                "WRITE_STEPS", {.description = "Target load or time steps for matrix output. An "
+                                               "empty list selects all steps.",
+                                   .default_value = std::vector<int>{},
+                                   .size = Core::IO::InputSpecBuilders::dynamic_size})},
+        {.required = false}));
+
     return specs;
   }
 

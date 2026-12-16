@@ -179,13 +179,6 @@ namespace Solid
         return writestate_;
       };
 
-      /// Shall we write the jacobian to MATLAB?
-      bool is_write_jacobian_to_matlab() const
-      {
-        check_init_setup();
-        return writejac2matlab_;
-      }
-
       /// Shall we compute and write the condition number?
       Solid::ConditionNumber condition_number_type() const
       {
@@ -322,9 +315,6 @@ namespace Solid
 
       /// write state on/off
       bool writestate_;
-
-      /// write jacobian to MATLAB
-      bool writejac2matlab_;
 
       /// flag whether this output step is the first one (restarted or not)
       bool firstoutputofrun_;

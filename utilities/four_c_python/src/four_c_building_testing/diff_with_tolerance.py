@@ -66,6 +66,63 @@ def read_csv(path):
     return np.array(data)
 
 
+def read_mm(path):
+    """Read a 4C MATLAB sparse matrix dump as coordinate-value pairs."""
+    entries = {}
+    with open(path, "r", encoding="utf-8") as matrix_file:
+        for line_number, line in enumerate(matrix_file, start=1):
+            fields = line.split()
+            if not fields:
+                continue
+
+            try:
+                row, column, value = fields
+                coordinate = (int(row), int(column))
+                value = float(value)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{path}:{line_number}: expected 'row column value'."
+                ) from exc
+
+            if min(coordinate) < 1 or not np.isfinite(value):
+                raise ValueError(
+                    f"{path}:{line_number}: invalid entry at {coordinate}."
+                )
+            if coordinate in entries:
+                raise ValueError(
+                    f"{path}:{line_number}: duplicate entry at {coordinate}."
+                )
+
+            entries[coordinate] = value
+
+    return entries
+
+
+def compare_matrices(entries, reference, rtol, atol):
+    """Compare stored coordinates exactly and their values within tolerance."""
+    different_coordinates = entries.keys() ^ reference.keys()
+    if different_coordinates:
+        coordinate = min(different_coordinates)
+        difference = "missing" if coordinate in reference else "unexpected"
+        raise ValueError(
+            f"Matrix comparison failed: {difference} entry at {coordinate}."
+        )
+
+    coordinates = list(reference)
+    values = np.array([entries[coordinate] for coordinate in coordinates])
+    reference_values = np.array(list(reference.values()))
+
+    mismatches = np.flatnonzero(
+        ~np.isclose(values, reference_values, rtol=rtol, atol=atol)
+    )
+    if mismatches.size:
+        index = mismatches[0]
+        raise ValueError(
+            f"Matrix comparison failed at {coordinates[index]}: "
+            f"got {values[index]:.17g}, expected {reference_values[index]:.17g}."
+        )
+
+
 def compare_nested_dicts_or_lists(
     obj,
     reference_obj,
@@ -190,6 +247,13 @@ def cli():
         data_b = load_yaml(file_b)
 
         compare_nested_dicts_or_lists(data_a, data_b, r_tol, a_tol)
+
+    elif file_ending_a == ".mm":
+        data_a = read_mm(file_a)
+        data_b = read_mm(file_b)
+
+        compare_matrices(data_a, data_b, r_tol, a_tol)
+        print("Matrix comparison successful!")
 
     else:
         raise ValueError("File ending not recognized!")

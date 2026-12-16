@@ -42,7 +42,6 @@ Solid::TimeInt::BaseDataIO::BaseDataIO()
       printiter_(false),
       writesurfactant_(false),
       writestate_(false),
-      writejac2matlab_(false),
       firstoutputofrun_(false),
       printscreen_(-1),
       outputcounter_(-1),
@@ -79,7 +78,6 @@ void Solid::TimeInt::BaseDataIO::init(const Teuchos::ParameterList& ioparams,
     writerestartevery_ = sdynparams.get<int>("RESTARTEVERY");
     writetimestepoffset_ = sdynparams.get<int>("OUTPUT_STEP_OFFSET");
     writestate_ = ioparams.get<bool>("STRUCT_DISP");
-    writejac2matlab_ = ioparams.get<bool>("STRUCT_JACOBIAN_MATLAB");
     conditionnumbertype_ = ioparams.get<Solid::ConditionNumber>("STRUCT_CONDITION_NUMBER");
     firstoutputofrun_ = true;
     writeresultsevery_ = sdynparams.get<int>("RESULTSEVERY");
