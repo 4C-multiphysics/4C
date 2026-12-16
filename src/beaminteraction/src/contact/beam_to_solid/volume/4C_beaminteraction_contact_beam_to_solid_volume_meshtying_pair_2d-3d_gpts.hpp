@@ -28,6 +28,14 @@ namespace BeamInteraction
   class BeamToSolidVolumeMeshtyingPair2D3DGPTS
       : public BeamToSolidVolumeMeshtyingPair2D3DFullBase<Beam, Solid>
   {
+    // Declare the actual evaluation function as a friend.
+    template <template <typename, typename> class Pair, typename B, typename S>
+    friend void evaluate_surface_coupled_potential(const Pair<B, S>*,
+        const std::shared_ptr<const Core::FE::Discretization>&,
+        const std::shared_ptr<Core::LinAlg::FEVector<double>>&,
+        const std::shared_ptr<Core::LinAlg::SparseMatrix>&,
+        const std::shared_ptr<const Core::LinAlg::Vector<double>>&);
+
    public:
     /**
      * \brief Standard Constructor
