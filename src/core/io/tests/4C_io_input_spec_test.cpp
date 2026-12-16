@@ -1654,13 +1654,13 @@ e: A
       not_allowed,
     };
 
-    const auto spec = parameter<Enum>("e",
-        {
-            .description = "This is an enum parameter",
-            .enum_value_description = [](Enum e) -> std::string
-            { return e == Enum::allowed ? "allowed value" : "not allowed value"; },
-            .validator = Validators::in_set({Enum::allowed}),
-        });
+    const auto spec =
+        parameter<Enum>("e", {
+                                 .description = "This is an enum parameter",
+                                 .enum_value_descriptions = {{Enum::allowed, "allowed value"},
+                                     {Enum::not_allowed, "not allowed value"}},
+                                 .validator = Validators::in_set({Enum::allowed}),
+                             });
 
     {
       SCOPED_TRACE("Only print description for validator values");

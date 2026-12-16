@@ -279,9 +279,18 @@ namespace Solid
 
             parameter<DivContAct>("DIVERCONT",
                 {.description = "Action to be taken in case the nonlinear solver does not "
-                                "converge. If `adapt_step`, the time-step size is adapted "
-                                "according to the `time_step_control` settings. `ignore` ignores "
-                                "the non-convergence and continues anyway.",
+                                "converge.",
+                    .enum_value_descriptions =
+                        {
+                            {DivContAct::stop, "Abort the simulation."},
+                            {DivContAct::ignore, "Ignore the non-convergence and continue anyway."},
+                            {DivContAct::adapt_step,
+                                "Adapt the time-step size according to the `time_step_control` "
+                                "settings."},
+                            {DivContAct::adapt_penaltycontact,
+                                "Slightly adapt the penalty contact parameter and retry the step. "
+                                "Only supported by the old solid time integration."},
+                        },
                     .default_value = DivContAct::stop}),
 
             parameter<bool>("ALLOW_MATERIAL_TIME_STEP_REDUCTION",

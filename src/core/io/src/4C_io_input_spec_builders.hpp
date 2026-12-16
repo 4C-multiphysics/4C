@@ -24,11 +24,15 @@
 #include "4C_utils_string.hpp"
 
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <deque>
 #include <functional>
+#include <initializer_list>
+#include <map>
 #include <optional>
 #include <ostream>
+#include <string_view>
 #include <tuple>
 #include <variant>
 
@@ -767,18 +771,64 @@ namespace Core::IO
         std::conditional_t<OptionalType<T>, RejectTag, std::variant<std::monostate, T>>;
 
     /**
-     * Function type for a function that describes enum values.
+     * Descriptions of the values of the enum type @p Enum. Either no description is given at all
+     * or every enum value has exactly one description. Violating this is a compile-time error.
      */
-    template <typename T>
-    using EnumValueDescriptionFunction = std::function<std::string(T)>;
+    template <typename Enum>
+    class EnumValueDescriptionMap
+    {
+     public:
+      //! No descriptions.
+      constexpr EnumValueDescriptionMap() = default;
+
+      consteval EnumValueDescriptionMap(
+          std::initializer_list<std::pair<Enum, std::string_view>> descriptions)
+      {
+        for (const auto& [value, description] : descriptions)
+        {
+          auto& entry = descriptions_[*EnumTools::enum_index(value)];
+          if (entry.has_value()) given_twice_for_the_same_enum_value();
+          entry = description;
+        }
+
+        // Without duplicates, one description per enum value means that all values are described.
+        if (descriptions.size() != descriptions_.size()) missing_for_some_enum_values();
+      }
+
+      /**
+       * The description of @p value, or an empty optional if no descriptions were given.
+       */
+      std::optional<std::string_view> find(Enum value) const
+      {
+        return descriptions_[*EnumTools::enum_index(value)];
+      }
+
+     private:
+      /*
+       * These are intentionally not constexpr such that compilation fails with a clear error
+       * message if the conditions are violated: calling them makes the consteval constructor
+       * non-constant, and the compiler names the function.
+       */
+      static void missing_for_some_enum_values()
+      {
+        FOUR_C_THROW("Unreachable: each enumerated value must have a description at compile time.");
+      }
+      static void given_twice_for_the_same_enum_value()
+      {
+        FOUR_C_THROW(
+            "Unreachable: each enumerated value may only have one description at compile time.");
+      }
+
+      std::array<std::optional<std::string_view>, EnumTools::enum_count<Enum>()> descriptions_{};
+    };
 
     /**
-     * The type used for the enum value description. If T is not an enum type, this is
+     * The type used for enum value descriptions. If T is not an enum type, this is
      * equal to RejectTag.
      */
     template <typename T>
-    using EnumValueDescription =
-        std::conditional_t<std::is_enum_v<T>, EnumValueDescriptionFunction<T>, RejectTag>;
+    using EnumValueDescriptions =
+        std::conditional_t<std::is_enum_v<T>, EnumValueDescriptionMap<T>, RejectTag>;
 
 
     /**
@@ -800,9 +850,11 @@ namespace Core::IO
       std::string description{};
 
       /**
-       * An optional description of the enum values. This is only possible for enum types.
+       * Optional descriptions for enum values. This is only possible for enum types.
+       * Expands to a map of enum values to string descriptions. If any description is given, every
+       * enum value must have exactly one; otherwise compilation fails.
        */
-      EnumValueDescription<T> enum_value_description{};
+      EnumValueDescriptions<T> enum_value_descriptions{};
 
       /**
        * The default value of the parameter. If this field is set, the parameter does not need to be
@@ -964,7 +1016,7 @@ namespace Core::IO
 
       std::string description{};
 
-      InputSpecBuilders::EnumValueDescriptionFunction<T> enum_value_description{};
+      InputSpecBuilders::EnumValueDescriptions<RemoveOptional<T>> enum_value_descriptions{};
 
       std::variant<std::monostate, StoredType> default_value{};
 
@@ -2031,21 +2083,18 @@ void Core::IO::Internal::ParameterSpec<T>::emit_metadata(
       data.validator->emit_metadata(node);
 
       // Post-process all emitted values and append their descriptions if available
-      if (data.enum_value_description)
+      auto choices_node = node.node["choices"];
+      for (auto choice_node : choices_node.children())
       {
-        auto choices_node = node.node["choices"];
-        for (auto choice_node : choices_node.children())
-        {
-          const auto choice_name = choice_node["name"].val();
-          const auto choice_name_sv = std::string_view{choice_name.data(), choice_name.size()};
-          const auto choice_value = EnumTools::enum_cast<RemoveOptional<T>>(choice_name_sv);
-          FOUR_C_ASSERT(choice_value,
-              "Internal error: emitted enum value '{}' is not a valid enum constant.",
-              choice_name_sv);
+        const auto choice_name = choice_node["name"].val();
+        const auto choice_name_sv = std::string_view{choice_name.data(), choice_name.size()};
+        const auto choice_value = EnumTools::enum_cast<RemoveOptional<T>>(choice_name_sv);
+        FOUR_C_ASSERT(choice_value,
+            "Internal error: emitted enum value '{}' is not a valid enum constant.",
+            choice_name_sv);
 
-          emit_value_as_yaml(
-              node.wrap(choice_node["description"]), data.enum_value_description(*choice_value));
-        }
+        if (const auto description = data.enum_value_descriptions.find(*choice_value))
+          emit_value_as_yaml(node.wrap(choice_node["description"]), std::string(*description));
       }
     }
     else
@@ -2058,11 +2107,8 @@ void Core::IO::Internal::ParameterSpec<T>::emit_metadata(
         auto choice_node = choices_node.append_child();
         choice_node.set_map();
         emit_value_as_yaml(node.wrap(choice_node["name"]), choice);
-        if (data.enum_value_description)
-        {
-          emit_value_as_yaml(
-              node.wrap(choice_node["description"]), data.enum_value_description(choice));
-        }
+        if (const auto description = data.enum_value_descriptions.find(choice))
+          emit_value_as_yaml(node.wrap(choice_node["description"]), std::string(*description));
       }
     }
   }
@@ -2547,7 +2593,7 @@ Core::IO::InputSpec Core::IO::InputSpecBuilders::parameter(
   internal_data.store = data.store ? data.store : in_container<T>(name);
 
   if constexpr (std::is_enum_v<T>)
-    internal_data.enum_value_description = data.enum_value_description;
+    internal_data.enum_value_descriptions = data.enum_value_descriptions;
 
   if (internal_data.default_value.index() == 1 &&
       !Internal::validate_helper(std::get<1>(internal_data.default_value), data.validator))
