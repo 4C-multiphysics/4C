@@ -29,6 +29,21 @@ Tests fall into these categories:
 - If you want to run ctest on a single input file inside the ``tests/input_files`` directory,
   run ``ctest -R <input_file>`` where ``<input_file>`` is the input file name.
 
+Static CRS test copies
+~~~~~~~~~~~~~~~~~~~~~~
+
+After confirming an input-file test passes with static CRS storage, add
+``ALSO_TEST_STATIC_CRS`` to its ``four_c_test()`` entry in ``tests/list_of_tests.cmake``.
+This keeps the normal test and registers a ``-static-crs`` copy with a separate output
+directory and the ``static_crs`` label. The copy sets ``FOUR_C_CRS_STORAGE_PROFILE=static``
+for its MPI processes. Restart tests based on that entry also get a static copy
+that restarts from the static setup run; chained restarts continue from their
+corresponding static predecessor. Run the opted-in cases with
+``ctest -L static_crs --output-on-failure``; they are also run by the minimal-test
+CI job. Tests that have not opted in retain their existing behavior.
+The static-profile core unit test in the same CI selection verifies that the
+runtime setting actually reaches both MPI ranks.
+
 
 Guidelines for |FOURC| input files
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
