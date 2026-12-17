@@ -547,12 +547,8 @@ namespace Solid
 
       std::shared_ptr<Core::IO::DiscretizationVisualizationWriterMesh> vtu_writer_ptr_;
 
-      //! @name Element data of the runtime output weighted with the Gauss point volumes
+      //! @name Element volumes of the runtime output, summed from the Gauss point volumes
       //! @{
-      std::shared_ptr<Core::LinAlg::MultiVector<double>> stress_data_element_gp_volume_weighted_;
-
-      std::shared_ptr<Core::LinAlg::MultiVector<double>> strain_data_element_gp_volume_weighted_;
-
       std::shared_ptr<Core::LinAlg::MultiVector<double>> element_volume_reference_;
 
       std::shared_ptr<Core::LinAlg::MultiVector<double>> element_volume_current_;
