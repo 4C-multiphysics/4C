@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "4C_comm_mpi_utils.hpp"
+#include "4C_linalg_multi_vector.hpp"
 #include "4C_linalg_sparsematrix.hpp"
 #include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linalg_utils_sparse_algebra_math.hpp"
@@ -124,6 +125,35 @@ namespace
               EXPECT_DOUBLE_EQ(diagonal.local_values_as_span()[0], 4.0);
               EXPECT_DOUBLE_EQ(diagonal.local_values_as_span()[1], 9.0);
             }
+  }
+
+  TEST_F(SparseAlgebraStaticProfileTest, OuterProductReservesOutputColumns)
+  {
+    if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() != StorageProfile::static_profile)
+      GTEST_SKIP() << "Requires static CRS by default";
+
+    const int rank = Core::Communication::my_mpi_rank(comm_);
+    const int num_ranks = Core::Communication::num_mpi_ranks(comm_);
+    const int row = rank;
+    const std::array columns = {3 * rank, 3 * rank + 1, 3 * rank + 2};
+    Core::LinAlg::Map row_map(-1, 1, &row, 0, comm_);
+    Core::LinAlg::Map column_map(-1, 3, columns.data(), 0, comm_);
+    Core::LinAlg::MultiVector<double> left(row_map, 1);
+    Core::LinAlg::MultiVector<double> right(column_map, 1);
+    left.replace_global_value(row, 0, 2.0);
+    for (const int column : columns) right.replace_global_value(column, 0, column + 1.0);
+
+    auto product = Core::LinAlg::multiply_multi_vector_multi_vector(left, right, 1, true);
+    EXPECT_FALSE(product.explicit_dirichlet());
+    EXPECT_EQ(product.num_my_entries(0), 3 * num_ranks);
+    std::vector<int> result_columns(3 * num_ranks);
+    std::vector<double> result_values(3 * num_ranks);
+    int count = 0;
+    product.extract_global_row_copy(
+        row, result_columns.size(), count, result_values.data(), result_columns.data());
+    ASSERT_EQ(count, 3 * num_ranks);
+    for (int i = 0; i < count; ++i)
+      EXPECT_DOUBLE_EQ(result_values[i], 2.0 * (result_columns[i] + 1.0));
   }
 
   // A single column in each input row can produce a wide outer product. Reserve only
