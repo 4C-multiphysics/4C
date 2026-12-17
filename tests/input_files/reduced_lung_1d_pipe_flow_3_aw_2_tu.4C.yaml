@@ -55,18 +55,18 @@ RESULT DESCRIPTION:
       DIS: "artery"
       NODE: 1
       QUANTITY: "flow"
-      VALUE: 8.46028280
+      VALUE: 8.460281049
       TOLERANCE: 1e-8
   - ARTNET:
       DIS: "artery"
       NODE: 3
       QUANTITY: "flow"
-      VALUE: 4.19632846
+      VALUE: 4.196325558
       TOLERANCE: 1e-8
   - ARTNET:
       DIS: "artery"
       NODE: 4
       QUANTITY: "flow"
-      VALUE: 4.19444068
+      VALUE: 4.194441842
       TOLERANCE: 1e-8
 

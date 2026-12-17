@@ -65,7 +65,7 @@ namespace ReducedLung::PipeFlow1D
    */
   struct BoundaryConditionData
   {
-    double time_n;
+    double time_np;
     double dt;
     double density_rho;
     double boundary_A;

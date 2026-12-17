@@ -376,7 +376,7 @@ namespace ReducedLung::PipeFlow1D
             system.boundary_node_states.push_back({.node_id = global_node_id,
                 .dof_id_A = la[0].lm_[boundary_A_index],
                 .dof_id_u = la[0].lm_[boundary_A_index + 1],
-                .data = {.time_n = time_n,
+                .data = {.time_np = time_n + dt,
                     .dt = dt,
                     .density_rho = system.density_rho,
                     .boundary_A = boundary_A,
