@@ -20,6 +20,9 @@
 #include <EpetraExt_Transpose_RowMatrix.h>
 #include <Teuchos_SerialQRDenseSolver.hpp>
 
+#include <algorithm>
+#include <unordered_set>
+
 FOUR_C_NAMESPACE_OPEN
 
 namespace Core::LinAlg
@@ -133,6 +136,110 @@ namespace Core::LinAlg
 
       return NumMyRows;
     }
+
+    // A filled static graph cannot accept new columns, and an unfilled static row cannot exceed
+    // its allocated capacity. Rebuild B only when one of those limits would be crossed.
+    void reserve_static_addition_columns(const SparseMatrix& A, SparseMatrix& B)
+    {
+      if (B.storage_profile() != SparseMatrix::StorageProfile::static_profile) return;
+
+      const auto& row_map = B.row_map();
+      bool needs_rebuild = false;
+      if (B.filled())
+      {
+        // Inspect filled row views without copying entries or allocating column sets.
+        for (int i = 0; i < A.row_map().num_my_elements(); ++i)
+        {
+          const int local_row = row_map.lid(A.row_map().gid(i));
+          FOUR_C_ASSERT(local_row >= 0,
+              "Core::LinAlg::Add: The row map of matrix B must contain row {}.",
+              A.row_map().gid(i));
+          if (needs_rebuild) continue;
+
+          int count_a = 0;
+          double* values_a = nullptr;
+          int* columns_a = nullptr;
+          A.extract_my_row_view(i, count_a, values_a, columns_a);
+          if (count_a == 0) continue;
+
+          int count_b = 0;
+          double* values_b = nullptr;
+          int* columns_b = nullptr;
+          B.extract_my_row_view(local_row, count_b, values_b, columns_b);
+          for (int j = 0; j < count_a; ++j)
+          {
+            const int column = B.col_map().lid(A.col_map().gid(columns_a[j]));
+            if (column < 0 || count_b == 0 ||
+                !std::binary_search(columns_b, columns_b + count_b, column))
+            {
+              needs_rebuild = true;
+              break;
+            }
+          }
+        }
+      }
+      else
+      {
+        const int max_a = A.max_num_entries();
+        const int max_b = B.max_num_entries();
+        std::vector<int> columns_a(max_a), columns_b(max_b);
+        std::vector<double> values_a(max_a), values_b(max_b);
+        for (int i = 0; i < A.row_map().num_my_elements(); ++i)
+        {
+          const int row = A.row_map().gid(i);
+          FOUR_C_ASSERT(row_map.lid(row) >= 0,
+              "Core::LinAlg::Add: The row map of matrix B must contain row {}.", row);
+
+          int count_a = 0, count_b = 0;
+          A.extract_global_row_copy(row, max_a, count_a, values_a.data(), columns_a.data());
+          if (count_a == 0 ||
+              B.num_global_entries(row) + count_a <= B.num_allocated_global_entries(row))
+            continue;
+          B.extract_global_row_copy(row, max_b, count_b, values_b.data(), columns_b.data());
+          std::unordered_set<int> columns(columns_b.begin(), columns_b.begin() + count_b);
+          for (int j = 0; j < count_a; ++j) columns.insert(columns_a[j]);
+          if (static_cast<int>(columns.size()) > B.num_allocated_global_entries(row))
+            needs_rebuild = true;
+        }
+      }
+      // Completing a filled replacement is collective, even when only one rank needs more room.
+      if (!Core::Communication::max_all(static_cast<int>(needs_rebuild), B.get_comm())) return;
+
+      std::vector<int> capacities(row_map.num_my_elements());
+      // Unfilled rows may have reservations for later assembly, even on ranks rebuilt only
+      // because another rank needs more space.
+      for (int i = 0; i < row_map.num_my_elements(); ++i)
+        capacities[i] = B.num_allocated_global_entries(row_map.gid(i));
+      for (int i = 0; i < A.row_map().num_my_elements(); ++i)
+        capacities[row_map.lid(A.row_map().gid(i))] += A.num_my_entries(i);
+
+      const int max_a = A.max_num_entries();
+      const int max_b = B.max_num_entries();
+      std::vector<int> columns_a(max_a), columns_b(max_b);
+      std::vector<double> values_a(max_a), values_b(max_b);
+      SparseMatrix expanded(row_map, capacities, SparseMatrix::StorageProfile::static_profile,
+          B.explicit_dirichlet(), B.save_graph(), B.get_matrixtype());
+      for (int i = 0; i < row_map.num_my_elements(); ++i)
+      {
+        const int row = row_map.gid(i);
+        int count = 0;
+        B.extract_global_row_copy(row, max_b, count, values_b.data(), columns_b.data());
+        for (int j = 0; j < count; ++j) expanded.assemble(values_b[j], row, columns_b[j]);
+      }
+      if (B.filled())
+      {
+        // Seed new columns with zeros before completion so do_add can update the filled graph.
+        for (int i = 0; i < A.row_map().num_my_elements(); ++i)
+        {
+          const int row = A.row_map().gid(i);
+          int count = 0;
+          A.extract_global_row_copy(row, max_a, count, values_a.data(), columns_a.data());
+          for (int j = 0; j < count; ++j) expanded.assemble(0.0, row, columns_a[j]);
+        }
+        expanded.complete(B.domain_map(), B.range_map());
+      }
+      B.assign(DataAccess::Share, expanded);
+    }
   }  // namespace
 }  // namespace Core::LinAlg
 
@@ -152,6 +259,7 @@ void Core::LinAlg::matrix_add(const Core::LinAlg::SparseMatrix& A, const bool tr
   else if (scalarB != 1.0)
     B.scale(scalarB);
 
+  reserve_static_addition_columns(*Aprime, B);
   int rowsAdded = do_add(*Aprime, scalarA, B, scalarB);
   int localSuccess = rowsAdded == Aprime->row_map().num_my_elements();
   int globalSuccess = 0;

@@ -402,6 +402,9 @@ namespace Core::LinAlg
     /// Return matrix type
     MatrixType get_matrixtype() const { return matrixtype_; }
 
+    /// Return the selected CRS profile (externally supplied Epetra matrices default to dynamic).
+    StorageProfile storage_profile() const { return storage_profile_; }
+
     //@}
 
     /** \name Utility functions */
@@ -676,6 +679,8 @@ namespace Core::LinAlg
 
     /// matrix type (Epetra_CrsMatrix or Epetra_FECrsMatrix)
     MatrixType matrixtype_;
+
+    StorageProfile storage_profile_ = StorageProfile::dynamic_profile;
   };
 
   //! Cast matrix of type SparseOperator to const SparseMatrix and check in debug mode if cast was
