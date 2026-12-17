@@ -1808,9 +1808,6 @@ void Solid::TimInt::output_step(const bool forced_writerestart)
   {
     output_energy();
   }
-
-  // output active set, energies and momentum for contact
-  output_contact();
 }
 
 /*-----------------------------------------------------------------------------*
