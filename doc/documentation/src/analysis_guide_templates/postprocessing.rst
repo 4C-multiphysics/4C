@@ -29,20 +29,22 @@ For the different discretizations (Fluids, Solids, Beams), specific subsections 
 - :ref:`IO/RUNTIME VTK OUTPUT/FLUID <SECio_runtimevtkoutput_fluid>`.
 
 For solid elements, ``STRESS_STRAIN`` writes the stress and strain at the nodes and one value per element.
-The element value is the plain average of the Gauss point values.
-With ``STRESS_STRAIN_GP_VOLUME_WEIGHTED``, the output additionally contains the element stress and strain
-averaged with the volumes :math:`V_g` of the Gauss points (field names with the suffix ``_gp_volume_weighted``),
+The element value is the average of the Gauss point values weighted with the volumes :math:`V_g` of the Gauss points,
 
 .. math::
 
-   \bar{\sigma}_e = \frac{\sum_g \sigma_g V_g}{\sum_g V_g},
+   \bar{\sigma}_e = \frac{\sum_g \sigma_g V_g}{\sum_g V_g}.
 
-and the element volume :math:`V_e = \sum_g V_g` in the reference and in the current configuration
-(``element_volume_reference`` and ``element_volume_current``).
+With ``ELEMENT_VOLUME``, the output also contains the element volume :math:`V_e = \sum_g V_g` in the reference and in the
+current configuration (``element_volume_reference`` and ``element_volume_current``).
 Quantities of the current configuration (Cauchy stress, Euler-Almansi strain) are averaged with the Gauss point
 volumes of the current configuration, all others with those of the reference configuration.
-The weighted output is available for the elements ``SOLID``, ``SOLIDSCATRA``, ``SOLIDPORO_PRESSURE_BASED``,
+The weighted average is available for the elements ``SOLID``, ``SOLIDSCATRA``, ``SOLIDPORO_PRESSURE_BASED``,
 and ``SOLIDPORO_PRESSURE_VELOCITY_BASED``.
+For membrane, shell, and ``SOLIDPORO_PRESSURE_VELOCITY_BASED_P1`` elements, the element value is the
+arithmetic mean of the Gauss point values.
+These elements do not provide the volumes of their Gauss points, so ``element_volume_reference`` and
+``element_volume_current`` are NaN for them.
 
 
 .. _conversiontoreadableformats:
