@@ -21,9 +21,9 @@
 #include "4C_mat_service.hpp"
 #include "4C_material_base.hpp"
 #include "4C_material_parameter_base.hpp"
-#include "4C_material_step_reduction_request.hpp"
 #include "4C_utils_function.hpp"
 #include "4C_utils_local_newton.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 
 FOUR_C_NAMESPACE_OPEN
@@ -344,7 +344,7 @@ void Mat::PlasticGTN::evaluate(const Core::LinAlg::Tensor<double, 3, 3>* defgrad
 
     if (not local_newton_result.is_converged)
     {
-      Core::Mat::StepReduction::request_or_throw_error("Local Newton did not converge.");
+      Core::Utils::StepReduction::request_or_throw_error("Local Newton did not converge.");
     }
 
     x = local_newton_result.x;

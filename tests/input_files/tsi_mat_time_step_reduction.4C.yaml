@@ -2,7 +2,7 @@ TITLE:
   - "Single HEX8 with a thermo-viscoplastic material under uniaxial tension in monolithic TSI,"
   - "based on mat_iso_thermoviscoplast_refJC_log_timint_tsi_monolithic."
   - "The local Newton of the viscoplastic factor fails for too large time steps and requests a"
-  - "time-step reduction (ALLOW_MATERIAL_TIME_STEP_REDUCTION)."
+  - "time-step reduction (ALLOW_TIME_STEP_REDUCTION_REQUESTS)."
   - "Step 1: dt = 5e-5 (elastic) -> step succeeds"
   - "Step 2: dt = 5e-5"
   - "  -> request in the predictor -> dt = 2.5e-5"
@@ -20,7 +20,7 @@ STRUCTURAL DYNAMIC:
   TOLDISP: 1e-08
   NEGLECTINERTIA: true
   LINEAR_SOLVER: 1
-  ALLOW_MATERIAL_TIME_STEP_REDUCTION: true
+  ALLOW_TIME_STEP_REDUCTION_REQUESTS: true
 THERMAL DYNAMIC:
   DYNAMICTYPE: OneStepTheta
   INITIALFIELD: "field_by_function"

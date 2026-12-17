@@ -361,7 +361,7 @@ namespace TSI
 
     //! @name time-step control
     const TimeStepping::TimeStepControlSettings time_step_control_settings_;
-    const bool allow_material_time_step_reduction_;
+    const bool allow_time_step_reduction_requests_;
     size_t num_steps_at_current_dt_ = 0;
     std::deque<size_t> nonlinear_iterations_per_step_;
     //@}

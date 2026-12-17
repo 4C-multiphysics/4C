@@ -7,7 +7,7 @@
 
 #include <gtest/gtest.h>
 
-#include "4C_material_step_reduction_request.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 #include "4C_comm_mpi_utils.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
@@ -21,7 +21,7 @@
 namespace
 {
   using namespace FourC;
-  using namespace FourC::Core::Mat::StepReduction;
+  using namespace FourC::Core::Utils::StepReduction;
 
   void request_reduction_on_rank_1(const std::string& reason)
   {
@@ -33,7 +33,7 @@ namespace
     run_and_synchronize_requests(MPI_COMM_WORLD, [] {});
   }
 
-  TEST(MaterialStepReductionRequest, NoRequestReturnsFalse)
+  TEST(StepReductionRequest, NoRequestReturnsFalse)
   {
     const bool request_detected =
         run_and_detect_synchronized_request(true, [] { synchronize_without_request(); });
@@ -41,7 +41,7 @@ namespace
     EXPECT_FALSE(request_detected);
   }
 
-  TEST(MaterialStepReductionRequest, RequestOnOneRankAbortsOperationOnEveryRank)
+  TEST(StepReductionRequest, RequestOnOneRankAbortsOperationOnEveryRank)
   {
     bool second_region_entered = false;
     bool operation_continued = false;
@@ -60,7 +60,7 @@ namespace
     EXPECT_FALSE(operation_continued);
   }
 
-  TEST(MaterialStepReductionRequest, RequestOnEveryRankIsDetected)
+  TEST(StepReductionRequest, RequestOnEveryRankIsDetected)
   {
     const bool request_detected = run_and_detect_synchronized_request(true,
         []
@@ -72,7 +72,7 @@ namespace
     EXPECT_TRUE(request_detected);
   }
 
-  TEST(MaterialStepReductionRequest, RequestInLaterSynchronizationRegionIsDetected)
+  TEST(StepReductionRequest, RequestInLaterSynchronizationRegionIsDetected)
   {
     const bool request_detected = run_and_detect_synchronized_request(true,
         []
@@ -85,18 +85,18 @@ namespace
     EXPECT_TRUE(request_detected);
   }
 
-  TEST(MaterialStepReductionRequest, RequestOutsideSynchronizationRegionThrows)
+  TEST(StepReductionRequest, RequestOutsideSynchronizationRegionThrows)
   {
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(std::ignore = run_and_detect_synchronized_request(true,
                                          [] { request_or_throw_error("all ranks requested."); }),
         Core::Exception,
-        "A material requested step reduction in an evaluation path that does not support "
-        "it.\nRun the synchronized element/material evaluation through "
-        "Core::Mat::StepReduction::run_and_synchronize_requests().\nReason:\nall ranks "
+        "A step reduction was requested in an evaluation path that does not support "
+        "it.\nRun the synchronized evaluation through "
+        "Core::Utils::StepReduction::run_and_synchronize_requests().\nReason:\nall ranks "
         "requested.\n");
   }
 
-  TEST(MaterialStepReductionRequest, RequestOutsideDetectionRegionThrows)
+  TEST(StepReductionRequest, RequestOutsideDetectionRegionThrows)
   {
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         {
@@ -104,16 +104,16 @@ namespace
               MPI_COMM_WORLD, [] { request_or_throw_error("all ranks requested."); });
         },
         Core::Exception,
-        "A material requested step reduction but the calling algorithm does not support it.\n"
+        "A step reduction was requested, but the calling algorithm does not support it.\n"
         "Run the operation through "
-        "Core::Mat::StepReduction::run_and_detect_synchronized_request().\n"
+        "Core::Utils::StepReduction::run_and_detect_synchronized_request().\n"
         "Reason:\nall ranks requested.");
 
     // A synchronization region outside a detection region is allowed if no request is made.
     EXPECT_NO_THROW(synchronize_without_request());
   }
 
-  TEST(MaterialStepReductionRequest, RequestInDisabledDetectionRegionThrows)
+  TEST(StepReductionRequest, RequestInDisabledDetectionRegionThrows)
   {
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(std::ignore = run_and_detect_synchronized_request(false,
                                          []
@@ -122,7 +122,7 @@ namespace
                                                { request_or_throw_error("all ranks requested."); });
                                          }),
         Core::Exception,
-        "A material requested step reduction, but the calling algorithm disabled handling of these "
+        "A step reduction was requested, but the calling algorithm disabled handling of these "
         "requests.\nReason:\nall ranks requested.");
 
     // The diagnostic uses the detailed reason if given.
@@ -136,7 +136,7 @@ namespace
         Core::Exception, "Reason:\ndetailed reason on all ranks.");
   }
 
-  TEST(MaterialStepReductionRequest, NestedRegionsThrow)
+  TEST(StepReductionRequest, NestedRegionsThrow)
   {
 #ifndef FOUR_C_ENABLE_ASSERTIONS
     GTEST_SKIP() << "Nested regions are only checked when assertions are enabled.";
@@ -145,19 +145,19 @@ namespace
         std::ignore = run_and_detect_synchronized_request(
             true, [] { std::ignore = run_and_detect_synchronized_request(true, [] {}); }),
         Core::Exception,
-        "Nested Core::Mat::StepReduction::run_and_detect_synchronized_request() calls are not "
+        "Nested Core::Utils::StepReduction::run_and_detect_synchronized_request() calls are not "
         "supported");
 
     FOUR_C_EXPECT_THROW_WITH_MESSAGE(
         std::ignore = run_and_detect_synchronized_request(true,
             [] { run_and_synchronize_requests(MPI_COMM_WORLD, synchronize_without_request); }),
         Core::Exception,
-        "Nested Core::Mat::StepReduction::run_and_synchronize_requests() calls are not "
+        "Nested Core::Utils::StepReduction::run_and_synchronize_requests() calls are not "
         "supported");
 #endif
   }
 
-  TEST(MaterialStepReductionRequest, UnrelatedExceptionPropagatesAndResetsRegions)
+  TEST(StepReductionRequest, UnrelatedExceptionPropagatesAndResetsRegions)
   {
     // The exception must be thrown on all ranks: a rank throwing alone would skip the
     // synchronization collective, leaving the other ranks blocked in it. Since the test catches the

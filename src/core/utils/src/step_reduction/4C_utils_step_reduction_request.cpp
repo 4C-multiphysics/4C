@@ -5,7 +5,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "4C_material_step_reduction_request.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 #include "4C_comm_mpi_utils.hpp"
 #include "4C_utils_exceptions.hpp"
@@ -29,7 +29,7 @@ namespace
   /// i.e. inside a \ref run_and_detect_synchronized_request() call.
   bool request_detection_active = false;
 
-  /// True while material step-reduction requests are enabled,
+  /// True while step-reduction requests are enabled,
   /// i.e. inside an enabled \ref run_and_detect_synchronized_request() call.
   bool requests_enabled = false;
 
@@ -46,7 +46,7 @@ namespace
 
     [[nodiscard]] const char* what() const noexcept override
     {
-      return "rank-local material step-reduction request";
+      return "rank-local step-reduction request";
     }
 
     /// Return the reason for the request, as provided through the public API.
@@ -68,7 +68,7 @@ namespace
    public:
     [[nodiscard]] const char* what() const noexcept override
     {
-      return "synchronized material step-reduction request";
+      return "synchronized step-reduction request";
     }
   };
 
@@ -78,7 +78,7 @@ namespace
     explicit RequestSynchronizationGuard()
     {
       FOUR_C_ASSERT(not request_synchronization_active,
-          "Nested Core::Mat::StepReduction::run_and_synchronize_requests() calls are not "
+          "Nested Core::Utils::StepReduction::run_and_synchronize_requests() calls are not "
           "supported.");
 
       request_synchronization_active = true;
@@ -95,7 +95,7 @@ namespace
     explicit SynchronizedRequestDetectionGuard(const bool enabled)
     {
       FOUR_C_ASSERT(not request_detection_active,
-          "Nested Core::Mat::StepReduction::run_and_detect_synchronized_request() calls are "
+          "Nested Core::Utils::StepReduction::run_and_detect_synchronized_request() calls are "
           "not supported.");
 
       request_detection_active = true;
@@ -114,25 +114,25 @@ namespace
 
 }  // namespace
 
-void Core::Mat::StepReduction::request_or_throw_error(
+void Core::Utils::StepReduction::request_or_throw_error(
     const std::string& reason, const std::optional<std::string>& detailed_reason)
 {
   FOUR_C_ASSERT_ALWAYS(request_synchronization_active,
-      "A material requested step reduction in an evaluation path that does not support it.\n"
-      "Run the synchronized element/material evaluation through "
-      "Core::Mat::StepReduction::run_and_synchronize_requests().\n"
+      "A step reduction was requested in an evaluation path that does not support it.\n"
+      "Run the synchronized evaluation through "
+      "Core::Utils::StepReduction::run_and_synchronize_requests().\n"
       "Reason:\n{}",
       detailed_reason.value_or(reason));
 
   FOUR_C_ASSERT_ALWAYS(request_detection_active,
-      "A material requested step reduction but the calling algorithm does not support it.\n"
+      "A step reduction was requested, but the calling algorithm does not support it.\n"
       "Run the operation through "
-      "Core::Mat::StepReduction::run_and_detect_synchronized_request().\n"
+      "Core::Utils::StepReduction::run_and_detect_synchronized_request().\n"
       "Reason:\n{}",
       detailed_reason.value_or(reason));
 
   FOUR_C_ASSERT_ALWAYS(requests_enabled,
-      "A material requested step reduction, but the calling algorithm disabled handling of these "
+      "A step reduction was requested, but the calling algorithm disabled handling of these "
       "requests.\n"
       "Reason:\n{}",
       detailed_reason.value_or(reason));
@@ -141,7 +141,7 @@ void Core::Mat::StepReduction::request_or_throw_error(
   throw RankLocalRequestSignal(reason);
 }
 
-void Core::Mat::StepReduction::run_and_synchronize_requests(
+void Core::Utils::StepReduction::run_and_synchronize_requests(
     MPI_Comm comm, const std::function<void()>& evaluation)
 {
   const RequestSynchronizationGuard request_synchronization_guard;
@@ -166,8 +166,8 @@ void Core::Mat::StepReduction::run_and_synchronize_requests(
     // Print a message to the console indicating the rank-local request reason.
     std::ostringstream message;
     message << std::string(72, '*') << "\n"
-            << "A material requested a step reduction on rank "
-            << Core::Communication::my_mpi_rank(comm) << ".\n"
+            << "A step reduction was requested on rank " << Core::Communication::my_mpi_rank(comm)
+            << ".\n"
             << "Reason: " << request.reason() << "\n"
             << std::string(72, '*') << "\n";
     std::cout << message.str() << std::flush;
@@ -183,7 +183,7 @@ void Core::Mat::StepReduction::run_and_synchronize_requests(
   }
 }
 
-[[nodiscard]] bool Core::Mat::StepReduction::run_and_detect_synchronized_request(
+[[nodiscard]] bool Core::Utils::StepReduction::run_and_detect_synchronized_request(
     const bool enable_requests, const std::function<void()>& operation)
 {
   const SynchronizedRequestDetectionGuard synchronized_request_detection_guard(enable_requests);

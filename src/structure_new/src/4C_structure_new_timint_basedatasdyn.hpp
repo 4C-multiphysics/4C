@@ -252,11 +252,11 @@ namespace Solid
       /// Returns the initial pseudo time step for the PTC method
       double get_initial_ptc_pseudo_time_step() const { return ptc_delta_init_; }
 
-      /// Returns whether the material-triggered time-step reduction is allowed
-      [[nodiscard]] bool allow_material_time_step_reduction() const
+      /// Returns whether requests for a time-step reduction are allowed
+      [[nodiscard]] bool allow_time_step_reduction_requests() const
       {
         check_init_setup();
-        return allow_material_time_step_reduction_;
+        return allow_time_step_reduction_requests_;
       }
       ///@}
 
@@ -624,8 +624,8 @@ namespace Solid
       /// action to be performed when the non-linear solver diverges
       Solid::DivContAct divergenceaction_;
 
-      /// whether material-requested evaluation failures reduce and retry the time step
-      bool allow_material_time_step_reduction_;
+      /// whether requests for a step reduction during the evaluation reduce and retry the time step
+      bool allow_time_step_reduction_requests_;
 
       /// mid-time energy type
       Solid::MidAverageEnum mid_time_energy_type_;
