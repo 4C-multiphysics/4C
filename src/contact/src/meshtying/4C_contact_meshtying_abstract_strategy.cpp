@@ -829,10 +829,6 @@ void CONTACT::Meshtying::AbstractStrategy::print(std::ostream& os) const
   return;
 }
 
-/*----------------------------------------------------------------------*
- | print active set information                               popp 06/08|
- *----------------------------------------------------------------------*/
-void CONTACT::Meshtying::AbstractStrategy::print_active_set() const { return; }
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/

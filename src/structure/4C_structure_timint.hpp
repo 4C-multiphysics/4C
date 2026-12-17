@@ -424,8 +424,6 @@ namespace Solid
     //! Energy output
     void output_energy();
 
-    //! Active set, energy and momentum output for contact
-    void output_contact();
 
     //! Write internal and external forces (if necessary for restart)
     virtual void write_restart_force(std::shared_ptr<Core::IO::DiscretizationWriter> output) = 0;

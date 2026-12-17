@@ -302,7 +302,6 @@ namespace Mortar
         std::shared_ptr<Teuchos::ParameterList> outputParams) const = 0;
 
     virtual void print(std::ostream& os) const = 0;
-    virtual void print_active_set() const = 0;
     virtual void recover(std::shared_ptr<Core::LinAlg::Vector<double>> disi) = 0;
     virtual bool redistribute_contact(std::shared_ptr<const Core::LinAlg::Vector<double>> dis,
         std::shared_ptr<const Core::LinAlg::Vector<double>> vel, double dt) = 0;
