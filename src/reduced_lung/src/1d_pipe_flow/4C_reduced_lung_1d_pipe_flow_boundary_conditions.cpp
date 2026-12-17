@@ -143,9 +143,7 @@ namespace ReducedLung::PipeFlow1D
   {
     double A_condition = data.boundary_A;
     double u_condition = data.boundary_u;
-    const double characteristic_W_outgoing =
-        data.characteristic_W_outgoing +
-        data.dt * (-data.viscous_resistance_K_R * data.boundary_u / data.boundary_A);
+    const double characteristic_W_outgoing = data.characteristic_W_outgoing;
 
     switch (condition.bc_type)
     {

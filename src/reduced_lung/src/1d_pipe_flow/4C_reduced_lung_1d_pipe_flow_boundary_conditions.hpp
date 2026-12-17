@@ -76,7 +76,6 @@ namespace ReducedLung::PipeFlow1D
     double characteristic_W_outgoing;
     double c_0;
     int normal;
-    double viscous_resistance_K_R;
   };
 
   using BoundaryNodes = decltype(ReducedLung::LungMesh::bc_nodes);
