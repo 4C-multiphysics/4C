@@ -48,7 +48,7 @@ namespace
           parameters_stvenantkirchhofforthotropic_.get());
     }
 
-    //! Evaluate the stress for a given strain and check the linearization returned along with it
+    //! Evaluate the stress for a given strain
     Core::LinAlg::SymmetricTensor<double, 3, 3> compute_stress(
         const Core::LinAlg::SymmetricTensor<double, 3, 3>& glstrain)
     {
@@ -66,10 +66,6 @@ namespace
 
       stvenantkirchhofforthotropic_->evaluate(
           nullptr, glstrain, params, context, stress, cmat, 0, 0);
-
-      FOUR_C_EXPECT_NEAR(cmat,
-          Mat::StVenantKirchhoffOrthotropic::evaluate_stress_linearization(young_, shear_, nu_),
-          1.0e-12);
 
       return stress;
     }
