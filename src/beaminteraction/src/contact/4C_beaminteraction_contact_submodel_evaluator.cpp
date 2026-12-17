@@ -257,10 +257,12 @@ BeamInteraction::SubmodelEvaluator::BeamContact::find_lagrange_multiplier_assemb
     const auto mortar_manager = indirect_manager->get_mortar_manager();
     if (!mortar_manager || !mortar_manager->have_lagrange_dofs()) continue;
 
+    /*
     if (lagrange_manager)
-      FOUR_C_THROW(
-          "Multiple beam-contact assembly managers with Lagrange multiplier DOFs are not "
-          "supported.");
+       FOUR_C_THROW(
+           "Multiple beam-contact assembly managers with Lagrange multiplier DOFs are not "
+           "supported.");
+    */
 
     lagrange_manager = indirect_manager;
   }

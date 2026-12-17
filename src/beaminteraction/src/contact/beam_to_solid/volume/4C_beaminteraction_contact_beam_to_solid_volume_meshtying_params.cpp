@@ -46,6 +46,15 @@ void BeamInteraction::BeamToSolidVolumeMeshtyingParams::init()
   // Set the common beam-to-solid parameters.
   set_base_params(beam_to_solid_contact_params_list);
 
+  if (get_lagrange_formulation() ==
+          BeamToSolid::BeamToSolidLagrangeFormulation::continuous_augmented &&
+      (get_constraint_enforcement() != BeamToSolid::BeamToSolidConstraintEnforcement::lagrange ||
+          get_contact_discretization() !=
+              BeamToSolid::BeamToSolidContactDiscretization::mortar_cross_section))
+    FOUR_C_THROW(
+        "A continuous augmented constraint enforcement requires Lagrange multipliers and a mortar "
+        "cross section discretization.");
+
   // Get parameters form input file.
   {
     // Number of integrations points along the circumference of the cross section.

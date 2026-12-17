@@ -140,7 +140,7 @@ namespace BeamInteraction
    */
   template <typename Beam, typename Solid, typename Mortar>
   class BeamToSolidVolumeMeshtyingPair2D3DMortar
-      : public BeamToSolidVolumeMeshtyingPair2D3DBase<double, Beam, Solid>
+      : public virtual BeamToSolidVolumeMeshtyingPair2D3DBase<double, Beam, Solid>
   {
    private:
     //! Shortcut to the base class.
