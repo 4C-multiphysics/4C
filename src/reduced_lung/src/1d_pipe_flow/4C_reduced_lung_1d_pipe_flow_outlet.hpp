@@ -12,12 +12,16 @@
 
 #include "4C_reduced_lung_1d_pipe_flow_input.hpp"
 #include "4C_reduced_lung_1d_pipe_flow_structured_tree.hpp"
-#include "4C_utils_function.hpp"
 
-#include <functional>
 #include <variant>
 
 FOUR_C_NAMESPACE_OPEN
+
+namespace Core::Utils
+{
+  class FunctionManager;
+}  // namespace Core::Utils
+
 namespace ReducedLung::PipeFlow1D
 {
   namespace OutletModels
@@ -171,8 +175,7 @@ namespace ReducedLung::PipeFlow1D
           const double beta, const double density_rho, const double characteristic_W_outgoing);
     };
 
-    Outlet create_outlet_model(const std::function<const Core::Utils::FunctionOfAnything&(int)>&
-                                   function_of_anything_by_id,
+    Outlet create_outlet_model(const Core::Utils::FunctionManager& function_manager,
         const Parameters& parameters, const Parameters::BoundaryConditions::Outlet& definition,
         int global_id, int outlet_element_id, double root_radius);
 

@@ -9,6 +9,7 @@
 
 #include "4C_utils_exceptions.hpp"
 #include "4C_utils_function.hpp"
+#include "4C_utils_function_manager.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -322,10 +323,8 @@ namespace ReducedLung::PipeFlow1D
 
     StructuredTreeOutlet create_structured_tree_model(
         const Parameters::BoundaryConditions::Outlet::StructuredTree& st_model,
-        const std::function<const Core::Utils::FunctionOfAnything&(int)>&
-            function_of_anything_by_id,
-        int outlet_element_id, double root_radius, double density_rho, double viscosity_mu,
-        double dt, double period)
+        const Core::Utils::FunctionManager& function_manager, int outlet_element_id,
+        double root_radius, double density_rho, double viscosity_mu, double dt, double period)
     {
       StructuredTreeOutlet model;
 
@@ -342,7 +341,8 @@ namespace ReducedLung::PipeFlow1D
       model.length_coefficient =
           st_model.length_coefficient.at(outlet_element_id, "length_coefficient");
       model.length_exponent = st_model.length_exponent.at(outlet_element_id, "length_exponent");
-      const auto* eh_over_r_function = &function_of_anything_by_id(stiffness_function_id);
+      const auto* eh_over_r_function =
+          &function_manager.function_by_id<Core::Utils::FunctionOfAnything>(stiffness_function_id);
       std::function<double(double)> evaluate_eh_over_r = [eh_over_r_function](double r)
       { return eh_over_r_function->evaluate({{"r", r}}, {}, 0); };
 

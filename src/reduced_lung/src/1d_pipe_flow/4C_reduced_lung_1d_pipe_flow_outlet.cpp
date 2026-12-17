@@ -423,8 +423,7 @@ namespace ReducedLung::PipeFlow1D
       }
     }
 
-    Outlet create_outlet_model(const std::function<const Core::Utils::FunctionOfAnything&(int)>&
-                                   function_of_anything_by_id,
+    Outlet create_outlet_model(const Core::Utils::FunctionManager& function_manager,
         const Parameters& parameters, const Parameters::BoundaryConditions::Outlet& definition,
         int global_id, int outlet_element_id, double root_radius)
     {
@@ -454,10 +453,9 @@ namespace ReducedLung::PipeFlow1D
           const double dt = parameters.dynamics.time_increment;
           const double final_time = dt * parameters.dynamics.number_of_steps;
           const double period = definition.structured_tree.cardiac_period.value_or(final_time);
-          outlet.model =
-              create_structured_tree_model(definition.structured_tree, function_of_anything_by_id,
-                  outlet_element_id, root_radius, parameters.fluid_properties.density,
-                  parameters.fluid_properties.dynamic_viscosity, dt, period);
+          outlet.model = create_structured_tree_model(definition.structured_tree, function_manager,
+              outlet_element_id, root_radius, parameters.fluid_properties.density,
+              parameters.fluid_properties.dynamic_viscosity, dt, period);
           return outlet;
         }
         case Type::Reflection:
