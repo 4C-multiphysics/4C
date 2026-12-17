@@ -1,6 +1,6 @@
 TITLE:
   - "Element stress and strain weighted with the Gauss point volumes"
-  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for four distorted SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4"
+  - "for four distorted SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4"
   - "elements with two materials, plane strain and nonlinear kinematics."
   - "The left edge is fixed, the right edge carries the line load 1 in x-direction."
   - "Element 1 has a scalar transport type (TYPE Poro) and therefore evaluates its stress with the"
@@ -21,7 +21,7 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
-  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+  ELEMENT_VOLUME: true
 STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "OneStepTheta"
   DAMPING: "Material"

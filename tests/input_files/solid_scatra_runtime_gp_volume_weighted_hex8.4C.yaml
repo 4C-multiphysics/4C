@@ -1,6 +1,6 @@
 TITLE:
   - "Element stress and strain weighted with the Gauss point volumes"
-  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for two distorted SOLIDSCATRA HEX8 elements with two"
+  - "for two distorted SOLIDSCATRA HEX8 elements with two"
   - "materials and nonlinear kinematics in a monolithic thermo-structure interaction."
   - "The Cauchy stress is weighted with the Gauss point volumes of the current configuration, the"
   - "Green-Lagrange strain with those of the reference configuration."
@@ -16,7 +16,7 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
-  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+  ELEMENT_VOLUME: true
 STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   TIMESTEP: 1

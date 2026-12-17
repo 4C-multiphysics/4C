@@ -1,6 +1,6 @@
 TITLE:
   - "Element stress and strain weighted with the Gauss point volumes"
-  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for four distorted SOLIDPORO_PRESSURE_BASED QUAD4 elements"
+  - "for four distorted SOLIDPORO_PRESSURE_BASED QUAD4 elements"
   - "with two materials, plane strain and nonlinear kinematics."
   - "The left edge is fixed and carries the fluid pressure 1, the right edge carries the line load 1"
   - "in x-direction and the fluid pressure 0."
@@ -20,7 +20,7 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
-  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+  ELEMENT_VOLUME: true
 STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "OneStepTheta"
   LINEAR_SOLVER: 1

@@ -1,11 +1,11 @@
 TITLE:
   - "Element stress and strain weighted with the Gauss point volumes"
-  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for four distorted QUAD4 elements with two materials,"
+  - "for four distorted QUAD4 elements with two materials,"
   - "plane strain and linear kinematics."
   - "The left edge is fixed, the right edge carries the line load 1 in x-direction. With the edge"
   - "length 1 and the thickness 1, the volume average of stress_xx over the body is exactly 1. The"
-  - "output gives this value as sum(weighted element stress * element volume) / sum(element volume)."
-  - "The plain element stress gives 1.0001 instead."
+  - "output gives this value as sum(element stress * element volume) / sum(element volume)."
+  - "The arithmetic mean of the Gauss point values would give 1.0001 instead."
 PROBLEM TYPE:
   PROBLEMTYPE: "Structure"
 IO:
@@ -18,7 +18,7 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
-  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+  ELEMENT_VOLUME: true
 STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   TIMESTEP: 1

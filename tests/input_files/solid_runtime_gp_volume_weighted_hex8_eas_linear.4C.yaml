@@ -1,6 +1,6 @@
 TITLE:
   - "Element stress and strain weighted with the Gauss point volumes"
-  - "(STRESS_STRAIN_GP_VOLUME_WEIGHTED) for two distorted HEX8 elements with two materials, EAS"
+  - "for two distorted HEX8 elements with two materials, EAS"
   - "and linear kinematics."
   - "With linear kinematics, the element volumes of the reference and of the current configuration"
   - "are equal. The left face is fixed, the right face carries the load 1 in x-direction, so the"
@@ -17,7 +17,7 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
-  STRESS_STRAIN_GP_VOLUME_WEIGHTED: true
+  ELEMENT_VOLUME: true
 STRUCTURAL DYNAMIC:
   DYNAMICTYPE: "Statics"
   TIMESTEP: 1

@@ -70,15 +70,9 @@
   </PointData>
   <CellData>
         <DataArray type="Float64" Name="element_GL_strains_xyz" NumberOfComponents="6" format="ascii">
-1.381769389420415e-01 1.232180743879701e-01 1.231392541418815e-01 5.508031487265475e-06 1.528134754406624e-07 -2.681087083534297e-04
-        </DataArray>
-        <DataArray type="Float64" Name="element_GL_strains_xyz_gp_volume_weighted" NumberOfComponents="6" format="ascii">
 1.378711012399430e-01 1.233393674109912e-01 1.233694649361036e-01 2.708549380641942e-05 -6.542781252723629e-07 2.957924054951142e-04
         </DataArray>
         <DataArray type="Float64" Name="element_cauchy_stresses_xyz" NumberOfComponents="6" format="ascii">
-1.076458637331579e+00 -2.242888050873265e-01 -2.288014147130997e-01 2.955776577047986e-03 3.453843370832450e-03 -5.012019863430611e-03
-        </DataArray>
-        <DataArray type="Float64" Name="element_cauchy_stresses_xyz_gp_volume_weighted" NumberOfComponents="6" format="ascii">
 7.977049601497483e-01 -2.606363057069229e-01 -2.582680012254425e-01 4.162706216737117e-03 -3.269129965996932e-03 2.738211843520302e-02
         </DataArray>
         <DataArray type="Float64" Name="element_volume_current" format="ascii">
