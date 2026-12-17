@@ -141,16 +141,17 @@ namespace Mat
      * \f$G_{12},G_{23},G_{13}\f$, and Poisson's ratios
      * \f$\nu_{12},\nu_{23},\nu_{13}\f$.
      *
-     * The tensor is populated via a 6x6 stress-like Voigt view:
+     * The tensor is populated via a 6x6 stress-like Voigt view with the component order 11, 22, 33,
+     * 12, 23, 13:
      * \f[
      *   \mathbf{C}_\text{Voigt} =
      *   \begin{bmatrix}
      *     C_{11} & C_{12} & C_{13} & 0      & 0      & 0 \\
      *     C_{21} & C_{22} & C_{23} & 0      & 0      & 0 \\
      *     C_{31} & C_{32} & C_{33} & 0      & 0      & 0 \\
-     *     0      & 0      & 0      & G_{23} & 0      & 0 \\
-     *     0      & 0      & 0      & 0      & G_{13} & 0 \\
-     *     0      & 0      & 0      & 0      & 0      & G_{12}
+     *     0      & 0      & 0      & G_{12} & 0      & 0 \\
+     *     0      & 0      & 0      & 0      & G_{23} & 0 \\
+     *     0      & 0      & 0      & 0      & 0      & G_{13}
      *   \end{bmatrix}.
      * \f]
      *
@@ -212,9 +213,9 @@ namespace Mat
       cmat_view(2, 1) = E3 * (nu23 + nu21 * nu13) * inverse_factor;
       cmat_view(2, 2) = E3 * (1 - nu12 * nu21) * inverse_factor;
       // ~~~
-      cmat_view(3, 3) = G23;
-      cmat_view(4, 4) = G13;
-      cmat_view(5, 5) = G12;
+      cmat_view(3, 3) = G12;
+      cmat_view(4, 4) = G23;
+      cmat_view(5, 5) = G13;
 
       return cmat;
     }
