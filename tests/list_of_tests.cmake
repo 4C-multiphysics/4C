@@ -230,7 +230,7 @@ four_c_test(TEST_FILE contact2D_lin_petrovgalerkin_new_struct.4C.yaml NP 2 REQUI
 four_c_test(TEST_FILE contact2D_lin_stdlagr_new_struc.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact2D_lin_uzawa.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact2D_meshtying.4C.yaml NP 2 RETURN_AS current REQUIRED_DEPENDENCIES ArborX)
-__four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 15)
+__four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 60)
 four_c_test(TEST_FILE contact2D_multibody.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact2D_nurbs9_dual_consistent.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
 four_c_test(TEST_FILE contact2D_nurbs9_dual_consistent_new_struct.4C.yaml NP 2 REQUIRED_DEPENDENCIES ArborX)
