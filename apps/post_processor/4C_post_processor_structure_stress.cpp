@@ -285,7 +285,8 @@ void StructureFilter::write_stress(
     }
     else if (stresskind == elementbased)
     {
-      name = "element_" + name;
+      // The element value is the arithmetic mean of the Gauss point values.
+      name = "element_" + name + "_arithmetic_mean";
       WriteElementCenterStressStep stresses(*this);
       writer_->write_special_field(
           stresses, result, elementbased, groupname, std::vector<std::string>(1, name), out);
