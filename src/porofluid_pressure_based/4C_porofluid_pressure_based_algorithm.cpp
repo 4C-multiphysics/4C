@@ -326,13 +326,19 @@ void PoroPressureBased::PorofluidAlgorithm::init(bool isale, int nds_disp, int n
   if (num_domainint_funct_ > 0)
   {
     // setup csv writer for domain integrals
-    runtime_csvwriter_domain_integrals_.emplace(
-        myrank_, *algorithm_deps_.output_control_file, "domain_integrals");
+    std::vector<Core::IO::CsvColumn> columns = {
+        {.name = "step", .type = Core::IO::CsvValueType::integer},
+        {.name = "time", .type = Core::IO::CsvValueType::scientific, .precision = 14},
+    };
     for (int funct_i = 0; funct_i < num_domainint_funct_; funct_i++)
     {
-      runtime_csvwriter_domain_integrals_->register_data_vector(
-          "Function ID " + std::to_string(domainint_funct_[funct_i]), 1, 14);
+      columns.push_back({.name = "Function ID " + std::to_string(domainint_funct_[funct_i]),
+          .type = Core::IO::CsvValueType::scientific,
+          .precision = 14});
     }
+    Core::IO::sort_csv_columns_by_name(columns, 2);
+    runtime_csvwriter_domain_integrals_ = Core::IO::create_csv_writer(discret_->get_comm(),
+        *algorithm_deps_.output_control_file, "domain_integrals", "step", std::move(columns));
   }
 
   set_element_general_parameters();
@@ -1742,12 +1748,16 @@ void PoroPressureBased::PorofluidAlgorithm::evaluate_domain_integrals()
       "internal error: runtime csv writer not created.");
 
   // fill csv-output with functions
-  std::map<std::string, std::vector<double>> output_data;
+  std::map<std::string, Core::IO::CsvValues> row = {
+      {"step", std::vector<std::int64_t>{step()}},
+      {"time", std::vector<double>{time()}},
+  };
   for (int i = 0; i < num_domainint_funct_; i++)
   {
-    output_data["Function ID " + std::to_string(domainint_funct_[i])] = {(*domain_integrals_)[i]};
+    row["Function ID " + std::to_string(domainint_funct_[i])] =
+        std::vector<double>{(*domain_integrals_)[i]};
   }
-  runtime_csvwriter_domain_integrals_->write_data_to_file(time(), step(), output_data);
+  runtime_csvwriter_domain_integrals_->write_row(row);
 
   discret_->clear_state();
 }

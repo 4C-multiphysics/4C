@@ -11,7 +11,7 @@
 #include "4C_global_data.hpp"
 #include "4C_io.hpp"
 #include "4C_io_control.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_visualization_manager.hpp"
 #include "4C_particle_input.hpp"
 
@@ -52,16 +52,33 @@ void Particle::InteractionWriter::register_specific_runtime_output_writer(
   runtime_visualization_managers_[fieldname] = runtime_visualization_manager;
 }
 
-void Particle::InteractionWriter::register_specific_runtime_csv_writer(const std::string& fieldname)
+void Particle::InteractionWriter::register_specific_runtime_csv_writer(
+    const std::string& fieldname, std::vector<Core::IO::CsvColumn> data_columns)
 {
   // safety check
   if (runtime_csvwriters_.contains(fieldname))
     FOUR_C_THROW("a runtime csv writer for field '{}' is already stored!", fieldname);
 
+  std::vector<Core::IO::CsvColumn> columns = {
+      {.name = "step", .type = Core::IO::CsvValueType::integer},
+      {.name = "time", .precision = 6},
+  };
+  columns.insert(columns.end(), data_columns.begin(), data_columns.end());
+  Core::IO::sort_csv_columns_by_name(columns, 2);
+
   // set the csv writer object
-  runtime_csvwriters_[fieldname] =
-      std::make_shared<Core::IO::RuntimeCsvWriter>(Core::Communication::my_mpi_rank(comm_),
-          *Global::Problem::instance()->output_control_file(), fieldname);
+  runtime_csvwriters_[fieldname] = std::make_shared<Core::IO::CsvWriter>(
+      Core::IO::create_csv_writer(comm_, *Global::Problem::instance()->output_control_file(),
+          fieldname, "step", std::move(columns)));
+}
+
+void Particle::InteractionWriter::set_specific_runtime_csv_values(
+    const std::string& fieldname, std::map<std::string, Core::IO::CsvValues> values)
+{
+  if (!runtime_csvwriters_.contains(fieldname))
+    FOUR_C_THROW("no runtime csv writer for field '{}' stored!", fieldname);
+
+  runtime_csv_values_[fieldname] = std::move(values);
 }
 
 void Particle::InteractionWriter::write_particle_interaction_runtime_output(
@@ -81,15 +98,16 @@ void Particle::InteractionWriter::write_particle_interaction_runtime_output(
   // iterate over csv writer objects
   for (auto& writerIt : runtime_csvwriters_)
   {
-    std::shared_ptr<Core::IO::RuntimeCsvWriter> runtime_csvwriter = writerIt.second;
+    const auto values_it = runtime_csv_values_.find(writerIt.first);
+    if (values_it == runtime_csv_values_.end()) continue;
 
-    // reset time and time step of the writer object
-    runtime_csvwriter->reset_time_and_time_step(time, step);
+    // data preset in particle interaction evaluation, step and time are added here
+    std::map<std::string, Core::IO::CsvValues> row = values_it->second;
+    row["step"] = std::vector<std::int64_t>{step};
+    row["time"] = std::vector<double>{time};
 
-    // data to be written preset in particle interaction evaluation
-
-    // write file to filesystem
-    runtime_csvwriter->write_collected_data_to_file();
+    // write line to file
+    writerIt.second->write_row(row);
   }
 }
 

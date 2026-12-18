@@ -16,7 +16,7 @@
 #include "4C_fem_condition.hpp"
 #include "4C_fem_general_element.hpp"
 #include "4C_fem_general_utils_local_connectivity_matrices.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_linalg_fevector.hpp"
 #include "4C_linalg_serialdensevector.hpp"
 #include "4C_scatra_input.hpp"
@@ -228,7 +228,7 @@ namespace ScaTra
     void collect_output_data() const override;
 
     //! output solution for post-processing
-    void output() const override;
+    void output() override;
 
     void write_restart() const override;
 
@@ -294,7 +294,7 @@ namespace ScaTra
     void update() const override;
 
     //! write integrated interface flux on slave side of s2i kintetics condition to csv file
-    void output_interface_flux() const;
+    void output_interface_flux();
 
    protected:
     void equip_extended_solver_with_null_space_info() const override;
@@ -485,7 +485,7 @@ namespace ScaTra
     std::shared_ptr<Core::LinAlg::Equilibration> equilibration_;
 
     //! output csv writer for interface flux for each slave side s2i condition
-    std::optional<Core::IO::RuntimeCsvWriter> runtime_csvwriter_;
+    std::optional<Core::IO::CsvWriter> runtime_csvwriter_;
 
     //! write integrated interface flux on slave side of s2i kintetics condition to csv file
     const bool output_interface_flux_;

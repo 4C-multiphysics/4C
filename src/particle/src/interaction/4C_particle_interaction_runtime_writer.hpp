@@ -13,10 +13,12 @@
  *---------------------------------------------------------------------------*/
 #include "4C_config.hpp"
 
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_visualization_manager.hpp"
 #include "4C_utils_exceptions.hpp"
 #include "4C_utils_parameter_list.fwd.hpp"
 
+#include <map>
 #include <memory>
 #include <unordered_map>
 
@@ -28,7 +30,6 @@ FOUR_C_NAMESPACE_OPEN
 namespace Core::IO
 {
   class DiscretizationReader;
-  class RuntimeCsvWriter;
 }  // namespace Core::IO
 
 /*---------------------------------------------------------------------------*
@@ -48,8 +49,15 @@ namespace Particle
     //! register specific runtime output writer
     void register_specific_runtime_output_writer(const std::string& fieldname);
 
-    //! register specific runtime csv writer
-    void register_specific_runtime_csv_writer(const std::string& fieldname);
+    //! register specific runtime csv writer with the given data columns. The columns "step" and
+    //! "time" are added automatically in front of @p data_columns.
+    void register_specific_runtime_csv_writer(
+        const std::string& fieldname, std::vector<Core::IO::CsvColumn> data_columns);
+
+    //! stage the values of the next row of the csv writer @p fieldname. They are written by
+    //! write_particle_interaction_runtime_output().
+    void set_specific_runtime_csv_values(
+        const std::string& fieldname, std::map<std::string, Core::IO::CsvValues> values);
 
     //! set current write result flag
     void set_current_write_result_flag(bool writeresultsthisstep)
@@ -72,17 +80,6 @@ namespace Particle
       return runtime_visualization_managers_[fieldname].get();
     }
 
-    //! get specific runtime csv writer
-    inline Core::IO::RuntimeCsvWriter* get_specific_runtime_csv_writer(const std::string& fieldname)
-    {
-#ifdef FOUR_C_ENABLE_ASSERTIONS
-      if (not runtime_csvwriters_.contains(fieldname))
-        FOUR_C_THROW("no runtime csv writer for field '{}' stored!", fieldname);
-#endif
-
-      return runtime_csvwriters_[fieldname].get();
-    }
-
     // write particle interaction runtime output
     void write_particle_interaction_runtime_output(const int step, const double time) const;
 
@@ -101,8 +98,10 @@ namespace Particle
         runtime_visualization_managers_;
 
     //! holds all csv writer objects
-    std::unordered_map<std::string, std::shared_ptr<Core::IO::RuntimeCsvWriter>>
-        runtime_csvwriters_;
+    std::unordered_map<std::string, std::shared_ptr<Core::IO::CsvWriter>> runtime_csvwriters_;
+
+    //! staged values of the next row, key: field name
+    std::unordered_map<std::string, std::map<std::string, Core::IO::CsvValues>> runtime_csv_values_;
   };
 
 }  // namespace Particle

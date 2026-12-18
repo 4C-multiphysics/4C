@@ -10,7 +10,7 @@
 
 #include "4C_config.hpp"
 
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_visualization_parameters.hpp"
 #include "4C_structure_new_elements_paramsinterface.hpp"  // interface to the element evaluation
 #include "4C_structure_new_error_evaluator.hpp"
@@ -523,7 +523,7 @@ namespace Solid
       double* dt_ele_ptr_;
 
       //! csv writer for per rank per timestep evaluation times
-      std::unique_ptr<Core::IO::RuntimeCsvWriter> runtime_csvwriter_rank_eval_times_;
+      std::unique_ptr<Core::IO::CsvWriter> runtime_csvwriter_rank_eval_times_;
 
       //! mass linearization type
       Solid::MassLin masslin_type_;

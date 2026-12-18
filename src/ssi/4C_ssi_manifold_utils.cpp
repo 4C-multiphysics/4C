@@ -14,7 +14,7 @@
 #include "4C_fem_condition_utils.hpp"
 #include "4C_fem_general_assemblestrategy.hpp"
 #include "4C_global_data.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linalg_utils_sparse_algebra_math.hpp"
 #include "4C_scatra_ele_action.hpp"
@@ -191,25 +191,36 @@ SSI::ScaTraManifoldScaTraFluxEvaluator::ScaTraManifoldScaTraFluxEvaluator(
   // Prepare runtime csv writer
   if (do_output())
   {
-    runtime_csvwriter_.emplace(Core::Communication::my_mpi_rank(ssi_mono.get_comm()),
-        *SSI::Utils::problem_from_instance()->output_control_file(), "manifold_inflow");
-
+    std::vector<Core::IO::CsvColumn> columns = {
+        {.name = "step", .type = Core::IO::CsvValueType::integer},
+        {.name = "time", .precision = 6},
+    };
     for (const auto& condition_manifold : conditions_manifold)
     {
       const std::string manifold_string =
           "manifold " + std::to_string(condition_manifold->parameters().get<int>("ConditionID"));
 
-      runtime_csvwriter_->register_data_vector("Integral of " + manifold_string, 1, 16);
+      columns.push_back({.name = "Integral of " + manifold_string,
+          .type = Core::IO::CsvValueType::scientific,
+          .precision = 16});
 
       for (int k = 0; k < ssi_mono.scatra_manifold()->num_dof_per_node(); ++k)
       {
-        runtime_csvwriter_->register_data_vector(
-            "Total flux of scalar " + std::to_string(k + 1) + " into " + manifold_string, 1, 16);
-
-        runtime_csvwriter_->register_data_vector(
-            "Mean flux of scalar " + std::to_string(k + 1) + " into " + manifold_string, 1, 16);
+        columns.push_back(
+            {.name = "Total flux of scalar " + std::to_string(k + 1) + " into " + manifold_string,
+                .type = Core::IO::CsvValueType::scientific,
+                .precision = 16});
+        columns.push_back(
+            {.name = "Mean flux of scalar " + std::to_string(k + 1) + " into " + manifold_string,
+                .type = Core::IO::CsvValueType::scientific,
+                .precision = 16});
       }
     }
+
+    Core::IO::sort_csv_columns_by_name(columns, 2);
+    runtime_csvwriter_ = Core::IO::create_csv_writer(ssi_mono.get_comm(),
+        *SSI::Utils::problem_from_instance()->output_control_file(), "manifold_inflow", "step",
+        std::move(columns));
   }
 }
 
@@ -735,11 +746,14 @@ void SSI::ScaTraManifoldScaTraFluxEvaluator::pre_evaluate(
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
-void SSI::ScaTraManifoldScaTraFluxEvaluator::output() const
+void SSI::ScaTraManifoldScaTraFluxEvaluator::output()
 {
   FOUR_C_ASSERT(runtime_csvwriter_.has_value(), "internal error: runtime csv writer not created.");
 
-  std::map<std::string, std::vector<double>> output_data;
+  std::map<std::string, Core::IO::CsvValues> row = {
+      {"step", std::vector<std::int64_t>{scatra_manifold_->scatra_field()->step()}},
+      {"time", std::vector<double>{scatra_manifold_->scatra_field()->time()}},
+  };
   for (const auto& inflow_comp : inflow_)
   {
     const std::string manifold_string = "manifold " + std::to_string(inflow_comp.first);
@@ -748,18 +762,17 @@ void SSI::ScaTraManifoldScaTraFluxEvaluator::output() const
     const auto domainintegral_cond = domainintegral_.find(inflow_comp.first);
     const double domainint = domainintegral_cond->second;
 
-    output_data["Integral of " + manifold_string] = {domainint};
+    row["Integral of " + manifold_string] = std::vector<double>{domainint};
 
     for (int i = 0; i < static_cast<int>(inflow_comp.second.size()); ++i)
     {
-      output_data["Total flux of scalar " + std::to_string(i + 1) + " into " + manifold_string] = {
-          inflow_comp.second[i]};
-      output_data["Mean flux of scalar " + std::to_string(i + 1) + " into " + manifold_string] = {
-          inflow_comp.second[i] / domainint};
+      row["Total flux of scalar " + std::to_string(i + 1) + " into " + manifold_string] =
+          std::vector<double>{inflow_comp.second[i]};
+      row["Mean flux of scalar " + std::to_string(i + 1) + " into " + manifold_string] =
+          std::vector<double>{inflow_comp.second[i] / domainint};
     }
   }
-  runtime_csvwriter_->write_data_to_file(scatra_manifold_->scatra_field()->time(),
-      scatra_manifold_->scatra_field()->step(), output_data);
+  runtime_csvwriter_->write_row(row);
 }
 
 /*----------------------------------------------------------------------*
