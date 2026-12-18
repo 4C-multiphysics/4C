@@ -1635,6 +1635,9 @@ namespace CONTACT
      */
     std::shared_ptr<Core::LinAlg::Vector<double>>& forcetangential_;
 
+    //! Global Lagrange multiplier interface scaling vector \f$W\f$
+    std::shared_ptr<Core::LinAlg::Vector<double>> interface_scaling_;
+
     //! @name Counters and indices
     //!@{
 

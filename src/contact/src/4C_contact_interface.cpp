@@ -1308,6 +1308,7 @@ void CONTACT::Interface::initialize()
     cnode->data().getgltl()[1] = 1.0e12;
     cnode->data().getgltl()[2] = 1.0e12;
     cnode->mo_data().get_dscale() = 0.0;
+    cnode->mo_data().interface_weight() = 0.0;
     (cnode->data().get_deriv_g()).clear();
     (cnode->data().get_deriv_gnts()).clear();
     (cnode->data().get_deriv_glts()).clear();
