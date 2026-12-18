@@ -1,5 +1,5 @@
 TITLE:
-  - "Element stress and strain weighted with the Gauss point volumes"
+  - "Element volume and element stress and strain weighted with the Gauss point volumes"
   - "for two distorted HEX8 elements with two materials and"
   - "nonlinear kinematics."
   - "The Cauchy stress is weighted with the Gauss point volumes of the current configuration, the"

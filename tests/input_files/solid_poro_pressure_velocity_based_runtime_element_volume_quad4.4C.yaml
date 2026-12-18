@@ -1,5 +1,5 @@
 TITLE:
-  - "Element stress and strain weighted with the Gauss point volumes"
+  - "Element volume and element stress and strain weighted with the Gauss point volumes"
   - "for four distorted SOLIDPORO_PRESSURE_VELOCITY_BASED QUAD4"
   - "elements with two materials, plane strain and nonlinear kinematics."
   - "The left edge is fixed, the right edge carries the line load 1 in x-direction."
