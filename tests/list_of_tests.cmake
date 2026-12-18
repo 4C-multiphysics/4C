@@ -1781,6 +1781,7 @@ four_c_test(TEST_FILE shell7p_pseudo_orthopressure_ans_eas_new_struc.4C.yaml NP 
 __four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 5)
 four_c_test(TEST_FILE shell7p_pseudo_orthopressure_ans_eas_new_struc_ost.4C.yaml NP 2 RETURN_AS current)
 __four_c_test_restart(BASED_ON ${current} SAME_FILE NP 2 RESTART_STEP 5)
+four_c_test(TEST_FILE shell7p_quad4_displacement_based.4C.yaml NP 2)
 four_c_test(TEST_FILE shell7p_slit_annual_plate_line_end_force.4C.yaml NP 3)
 four_c_test(TEST_FILE shell7p_thin_nonlinear_pinched_hemisphere.4C.yaml NP 2)
 four_c_test(TEST_FILE sohex20_patchtest_nl_cost_drt.4C.yaml NP 2)
