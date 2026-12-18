@@ -41,8 +41,7 @@ Quantities of the current configuration (Cauchy stress, Euler-Almansi strain) ar
 volumes of the current configuration, all others with those of the reference configuration.
 The weighted average is available for the elements ``SOLID``, ``SOLIDSCATRA``, ``SOLIDPORO_PRESSURE_BASED``,
 and ``SOLIDPORO_PRESSURE_VELOCITY_BASED``.
-For membrane, shell, and ``SOLIDPORO_PRESSURE_VELOCITY_BASED_P1`` elements, the element value is the
-arithmetic mean of the Gauss point values.
+For membrane and shell elements, the element value is the arithmetic mean of the Gauss point values.
 These elements do not provide the volumes of their Gauss points, so ``element_volume_reference`` and
 ``element_volume_current`` are NaN for them.
 

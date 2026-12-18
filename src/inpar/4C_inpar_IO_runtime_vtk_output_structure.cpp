@@ -80,16 +80,15 @@ namespace Inpar
                             "Write nodal and element stress and / or strain data. The type of "
                             "stress / strain has to be selected in the --IO input section. For "
                             "solid elements, the element value is the average of the Gauss point "
-                            "values weighted with the Gauss point volumes. For membrane, shell, "
-                            "and P1 solid-poro elements, it is the arithmetic mean.",
+                            "values weighted with the Gauss point volumes. For membrane and shell "
+                            "elements, it is the arithmetic mean.",
                         .default_value = false}),
 
                 // whether to write the element volumes
                 parameter<bool>("ELEMENT_VOLUME",
                     {.description =
                             "Write the element volume in the reference and in the current "
-                            "configuration. The volumes are NaN for membrane, shell, and P1 "
-                            "solid-poro elements.",
+                            "configuration. The volumes are NaN for membrane and shell elements.",
                         .default_value = false}),
 
                 // mode to write gauss point data
