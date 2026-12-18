@@ -84,10 +84,13 @@ Testing static CRS storage profile
 
 Set ``FOUR_C_ENABLE_STATIC_CRS_PROFILE_BY_DEFAULT=ON`` to exercise static row storage for
 default-constructed CRS matrices and the matching safe output path for sparse matrix
-multiplication. The option is ``OFF`` by default. Explicitly requested dynamic or static
-profiles still take precedence; ``FE_MATRIX`` matrices, backed by ``Epetra_FECrsMatrix``,
-retain dynamic storage. Both ``matrix_multiply``
-overloads build a static product through a growable temporary, then size each static output
+multiplication. The option is ``OFF`` by default. To override this default for a single
+|FOURC| process without rebuilding, set ``FOUR_C_CRS_STORAGE_PROFILE=static`` or
+``FOUR_C_CRS_STORAGE_PROFILE=dynamic``. Other values are rejected. The setting is read
+once per process; when unset, the CMake option determines the default. Explicitly requested
+dynamic or static profiles still take precedence; ``FE_MATRIX`` matrices, backed by
+``Epetra_FECrsMatrix``, retain dynamic storage. Both ``matrix_multiply`` overloads build a
+static product through a growable temporary, then size each static output
 row from the actual product. Thus an input-row-width estimate cannot overflow the static
 *multiplication output*. Inputs and other static CRS matrices still need sufficient capacity
 during assembly, and callers cannot add new column entries to the exactly sized static result,
