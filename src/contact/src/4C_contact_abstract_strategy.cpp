@@ -2086,9 +2086,11 @@ void CONTACT::AbstractStrategy::do_read_restart(Core::IO::DiscretizationReader& 
   // store restart Mortar quantities
   store_dm("old");
 
+  // the restart state is the last converged state, which a repeated step resets to
+  store_nodal_quantities(Mortar::StrategyBase::activeold);
   if (friction_)
   {
-    store_nodal_quantities(Mortar::StrategyBase::activeold);
+    store_nodal_quantities(Mortar::StrategyBase::slipold);
     store_to_old(Mortar::StrategyBase::dm);
   }
 
