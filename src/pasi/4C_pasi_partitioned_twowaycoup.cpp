@@ -18,7 +18,10 @@
 #include "4C_particle_wall_datastate.hpp"
 #include "4C_particle_wall_interface.hpp"
 #include "4C_structure_aux.hpp"
+#include "4C_structure_new_impl_genalpha.hpp"
+#include "4C_structure_new_input.hpp"
 
+#include <Teuchos_StandardParameterEntryValidators.hpp>
 #include <Teuchos_TimeMonitor.hpp>
 
 FOUR_C_NAMESPACE_OPEN
@@ -511,11 +514,27 @@ void PaSI::PasiPartTwoWayCoup::save_particle_states()
   }
 }
 
-PaSI::PasiPartTwoWayCoupDispRelax::PasiPartTwoWayCoupDispRelax(
-    Global::Problem& problem, MPI_Comm comm, const Teuchos::ParameterList& params)
-    : PasiPartTwoWayCoup(problem, comm, params), omega_(params.get<double>("STARTOMEGA"))
+PaSI::PasiPartTwoWayCoupDispRelax::PasiPartTwoWayCoupDispRelax(Global::Problem& problem,
+    MPI_Comm comm, const Teuchos::ParameterList& pasi_params,
+    const Teuchos::ParameterList& structural_dynamic_params)
+    : PasiPartTwoWayCoup(problem, comm, pasi_params), omega_(pasi_params.get<double>("STARTOMEGA"))
 {
-  // empty constructor
+  // Newmark parameters of the structural time integrator, needed to compute relaxed interface
+  // velocity and acceleration consistent with the relaxed interface displacement
+  if (Teuchos::getIntegralValue<Solid::DynamicType>(structural_dynamic_params, "DYNAMICTYPE") !=
+      Solid::DynamicType::GenAlpha)
+    FOUR_C_THROW("interface relaxation in pasi requires DYNAMICTYPE GenAlpha!");
+
+  const Teuchos::ParameterList& genalpha = structural_dynamic_params.sublist("GENALPHA");
+  Solid::IMPLICIT::GenAlpha::Coefficients coeffs;
+  coeffs.beta_ = genalpha.get<double>("BETA");
+  coeffs.gamma_ = genalpha.get<double>("GAMMA");
+  coeffs.alphaf_ = genalpha.get<double>("ALPHA_F");
+  coeffs.alpham_ = genalpha.get<double>("ALPHA_M");
+  coeffs.rhoinf_ = genalpha.get<double>("RHO_INF");
+  Solid::compute_generalized_alpha_parameters(coeffs);
+  beta_ = coeffs.beta_;
+  gamma_ = coeffs.gamma_;
 }
 
 void PaSI::PasiPartTwoWayCoupDispRelax::init()
@@ -621,18 +640,32 @@ void PaSI::PasiPartTwoWayCoupDispRelax::perform_relaxation_interface_states()
 {
   relaxintfdispnp_->update(omega_, *intfdispincnp_, 1.0);
 
-  relaxintfvelnp_->update(1.0, *intfdispnp_, 0.0);
-  relaxintfvelnp_->update(1.0 / dt(), *relaxintfdispnp_, -1.0 / dt());
+  // interface states of the last converged time step t^n
+  std::shared_ptr<Core::LinAlg::Vector<double>> intfdispn =
+      interface_->extract_pasi_cond_vector(*structurefield_->dispn());
+  std::shared_ptr<Core::LinAlg::Vector<double>> intfveln =
+      interface_->extract_pasi_cond_vector(*structurefield_->veln());
+  std::shared_ptr<Core::LinAlg::Vector<double>> intfaccn =
+      interface_->extract_pasi_cond_vector(*structurefield_->accn());
 
-  relaxintfaccnp_->update(1.0, *intfvelnp_, 0.0);
-  relaxintfaccnp_->update(1.0 / dt(), *relaxintfvelnp_, -1.0 / dt());
+  const double dt = this->dt();
+
+  // Newmark: a^{n+1} = (d^{n+1} - d^n - dt v^n) / (beta dt^2) - (1 / (2 beta) - 1) a^n
+  relaxintfaccnp_->update(
+      1.0 / (beta_ * dt * dt), *relaxintfdispnp_, -1.0 / (beta_ * dt * dt), *intfdispn, 0.0);
+  relaxintfaccnp_->update(-1.0 / (beta_ * dt), *intfveln, -(0.5 / beta_ - 1.0), *intfaccn, 1.0);
+
+  // Newmark: v^{n+1} = v^n + dt ((1 - gamma) a^n + gamma a^{n+1})
+  relaxintfvelnp_->update(1.0, *intfveln, 0.0);
+  relaxintfvelnp_->update(dt * (1.0 - gamma_), *intfaccn, dt * gamma_, *relaxintfaccnp_, 1.0);
 }
 
-PaSI::PasiPartTwoWayCoupDispRelaxAitken::PasiPartTwoWayCoupDispRelaxAitken(
-    Global::Problem& problem, MPI_Comm comm, const Teuchos::ParameterList& params)
-    : PasiPartTwoWayCoupDispRelax(problem, comm, params),
-      maxomega_(params.get<double>("MAXOMEGA")),
-      minomega_(params.get<double>("MINOMEGA"))
+PaSI::PasiPartTwoWayCoupDispRelaxAitken::PasiPartTwoWayCoupDispRelaxAitken(Global::Problem& problem,
+    MPI_Comm comm, const Teuchos::ParameterList& pasi_params,
+    const Teuchos::ParameterList& structural_dynamic_params)
+    : PasiPartTwoWayCoupDispRelax(problem, comm, pasi_params, structural_dynamic_params),
+      maxomega_(pasi_params.get<double>("MAXOMEGA")),
+      minomega_(pasi_params.get<double>("MINOMEGA"))
 {
   // empty constructor
 }

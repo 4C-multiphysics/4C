@@ -226,10 +226,12 @@ namespace PaSI
      *
      *
      * \param[in] comm   communicator
-     * \param[in] params particle structure interaction parameter list
+     * \param[in] pasi_params particle structure interaction parameter list
+     * \param[in] structural_dynamic_params structural dynamic parameter list
      */
-    explicit PasiPartTwoWayCoupDispRelax(
-        Global::Problem& problem, MPI_Comm comm, const Teuchos::ParameterList& params);
+    explicit PasiPartTwoWayCoupDispRelax(Global::Problem& problem, MPI_Comm comm,
+        const Teuchos::ParameterList& pasi_params,
+        const Teuchos::ParameterList& structural_dynamic_params);
 
     /*!
      * \brief init pasi algorithm
@@ -267,6 +269,10 @@ namespace PaSI
     //! relaxation parameter
     double omega_;
 
+    //! Newmark parameters of the structural time integrator
+    double beta_ = -1.0;
+    double gamma_ = -1.0;
+
    private:
     /*!
      * \brief init relaxation of interface states
@@ -298,10 +304,12 @@ namespace PaSI
      *
      *
      * \param[in] comm   communicator
-     * \param[in] params particle structure interaction parameter list
+     * \param[in] pasi_params particle structure interaction parameter list
+     * \param[in] structural_dynamic_params structural dynamic parameter list
      */
-    PasiPartTwoWayCoupDispRelaxAitken(
-        Global::Problem& problem, MPI_Comm comm, const Teuchos::ParameterList& params);
+    PasiPartTwoWayCoupDispRelaxAitken(Global::Problem& problem, MPI_Comm comm,
+        const Teuchos::ParameterList& pasi_params,
+        const Teuchos::ParameterList& structural_dynamic_params);
 
     /*!
      * \brief init pasi algorithm

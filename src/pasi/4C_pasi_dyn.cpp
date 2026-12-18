@@ -62,12 +62,14 @@ void pasi_dyn(Global::Problem& problem)
     }
     case PaSI::partitioned_twowaycoup_disprelax:
     {
-      algo = std::make_shared<PaSI::PasiPartTwoWayCoupDispRelax>(problem, comm, params);
+      algo = std::make_shared<PaSI::PasiPartTwoWayCoupDispRelax>(
+          problem, comm, params, problem.structural_dynamic_params());
       break;
     }
     case PaSI::partitioned_twowaycoup_disprelaxaitken:
     {
-      algo = std::make_shared<PaSI::PasiPartTwoWayCoupDispRelaxAitken>(problem, comm, params);
+      algo = std::make_shared<PaSI::PasiPartTwoWayCoupDispRelaxAitken>(
+          problem, comm, params, problem.structural_dynamic_params());
       break;
     }
     default:
