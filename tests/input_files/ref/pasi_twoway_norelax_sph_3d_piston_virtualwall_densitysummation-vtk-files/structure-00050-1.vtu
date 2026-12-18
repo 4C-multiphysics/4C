@@ -13,28 +13,28 @@
     <Piece NumberOfPoints="32" NumberOfCells="4" >
       <Points>
         <DataArray type="Float64" NumberOfComponents="3" format="binary">
-AQAAAAADAAAAAwAAZAAAAA==eNq9kdENgDAQQnEyXLMu4yodxTRVm3JH+qX8XPI+KAWgqZ6471Gath3C+4XwV4HPPo/Uf/DZJyjwPKfnec5Kx/Oc7l8up/oP/nM/NPvS7EvTG1c9fNOPe3eVM+xL9b8ANuhtYQ==
+AQAAAAADAAAAAwAAiAAAAA==eAG1kdEVgCAMA+tksqYu4yqMIkgOXgt8yoehMZylmtWVn0+K3lddR6L2asFvb8tz8j2HXOQPXztx8LtOvufTv9nOF0kc8vnc+Z6jVJGd7znkI3/4a85v89E9I5/+mEf/j8yFhlPbkN/PYX0vMPCpO0/84XtOz4X5D18nxcFH+S51PuG/NuhtYQ==
         </DataArray>
       </Points>
 
       <Cells>
         <DataArray type="Int32" Name="connectivity" format="binary">
-AQAAAIAAAACAAAAAPAAAAA==eNoNwwUOg0AAALCD4Q7DZfv/L2mThhBCZOzHxNTM3MLSytrG1s7ewdHJr7OLq5u7h6eXt48//75VwAHx
+AQAAAIAAAACAAAAAPAAAAA==eAENwwUOg0AAALCD4Q7DZfv/L2mThhBCZOzHxNTM3MLSytrG1s7ewdHJr7OLq5u7h6eXt48//75VwAHx
 
         </DataArray>
         <DataArray type="Int32" Name="offsets" format="binary">
-AQAAABAAAAAQAAAAEwAAAA==eNrjYGBgEABiCSBWAGIAApAAUQ==
+AQAAABAAAAAQAAAAEwAAAA==eAHjYGBgEABiCSBWAGIAApAAUQ==
 
         </DataArray>
         <DataArray type="UInt8" Name="types" format="binary">
-AQAAAAQAAAAEAAAADAAAAA==eNrj4eHhAQAAfAAx
+AQAAAAQAAAAEAAAADAAAAA==eAHj4eHhAQAAfAAx
 
         </DataArray>
       </Cells>
 
   <PointData>
         <DataArray type="Float64" Name="displacement" NumberOfComponents="3" format="binary">
-AQAAAAADAAAAAwAAGAAAAA==eNpjYEAFTGBywn6GUfFR8REgDgB68yoh
+AQAAAAADAAAAAwAAHgAAAA==eAFjYEAFTGDuhP2oogwMo+KQEBkNh+EVDgB68yoh
         </DataArray>
       </PointData>
 
