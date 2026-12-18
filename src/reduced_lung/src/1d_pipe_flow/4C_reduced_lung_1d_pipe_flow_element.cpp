@@ -342,8 +342,10 @@ namespace ReducedLung::PipeFlow1D
         double u_l = N1 * boundary_u + N2 * inner_u;
         double c_l = std::sqrt(beta_element * std::sqrt(A_l) / (2 * system.density_rho));
 
-        // defining outgoing characteristic at dt*lambda
-        double characteristic_W_outgoing = u_l + normal_in_out[boundary_local_index] * 4 * c_l;
+        // Outgoing characteristic at x = lambda * dt with viscous correction
+        const double characteristic_W_outgoing =
+            u_l + normal_in_out[boundary_local_index] * 4 * c_l +
+            dt * (-system.viscous_resistance_K_R * boundary_u / boundary_A);
         // characteristics in reference state
         double c_0 =
             std::sqrt(beta_element * std::sqrt(reference_area_element) / (2 * system.density_rho));
@@ -376,7 +378,7 @@ namespace ReducedLung::PipeFlow1D
             system.boundary_node_states.push_back({.node_id = global_node_id,
                 .dof_id_A = la[0].lm_[boundary_A_index],
                 .dof_id_u = la[0].lm_[boundary_A_index + 1],
-                .data = {.time_n = time_n,
+                .data = {.time_np = time_n + dt,
                     .dt = dt,
                     .density_rho = system.density_rho,
                     .boundary_A = boundary_A,
@@ -386,8 +388,7 @@ namespace ReducedLung::PipeFlow1D
                     .boundary_Pext = boundary_Pext,
                     .characteristic_W_outgoing = characteristic_W_outgoing,
                     .c_0 = c_0,
-                    .normal = normal_in_out[boundary_local_index],
-                    .viscous_resistance_K_R = system.viscous_resistance_K_R}});
+                    .normal = normal_in_out[boundary_local_index]}});
           }
         }  // boundary
       }  // boundary || junction
