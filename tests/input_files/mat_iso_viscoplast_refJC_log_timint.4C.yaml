@@ -23,6 +23,8 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
+IO/MONITOR STRUCTURE DBC:
+  INTERVAL_STEPS: 1
 IO/RUNTIME VTK OUTPUT:
   INTERVAL_STEPS: 100
   OUTPUT_DATA_FORMAT: ascii
@@ -57,8 +59,8 @@ MATERIALS:
       LOCAL_NEWTON:
         CONV_CHECK: residual_and_increment_ratio
         MAX_ITER: 100
-        RES_TOL: 1e-8
-        INCR_TOL: 1e-8
+        RES_TOL: 1e-12
+        INCR_TOL: 1e-12
         MAX_EXCEEDANCE_FACT_RES_TOL: 10
         MAX_EXCEEDANCE_FACT_INCR_TOL: 10
         DIVER_CONT: stop_and_request_step_reduction
@@ -151,6 +153,7 @@ DESIGN POINT DIRICH CONDITIONS:
     ONOFF: [1, 1, 1]
     VAL: [0, 0, 1]
     FUNCT: [null, null, 1]
+    TAG: monitor_reaction
 DESIGN LINE DIRICH CONDITIONS:
   - E: 1
     NUMDOF: 3

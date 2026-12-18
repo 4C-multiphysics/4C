@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -130,9 +131,10 @@ namespace Mat
     /// Reinterpolation, substepping, line search, global time-step reduction)
     enum class ErrorType
     {
-      no_errors,                ///< no errors
-      negative_plastic_strain,  ///< negative plastic strain which does not allow for evaluations
-                                ///< inside the viscoplasticity laws
+      no_errors,               ///< no errors
+      invalid_plastic_strain,  ///< negative plastic strain or negative plastic strain increment,
+                               ///< which does not allow for evaluations inside the
+                               ///< viscoplasticity laws
       overflow_error,  ///< overflow error of the term \f$ \Delta t \dot{\varepsilon}^{\text{p}} \f$
                        ///< (and \f$ \boldsymbol{E}^{\text{p}}  = \exp(- \Delta t
                        ///< \dot{\varepsilon}^{\text{p}} \boldsymbol{N}^{\text{p}}) \f$)
@@ -511,11 +513,11 @@ namespace Mat
       //! plastic flow direction tensor
       Core::LinAlg::Matrix<3, 3> curr_NpM{Core::LinAlg::Initialization::zero};
 
-      //! plastic stretching tensor
-      Core::LinAlg::Matrix<3, 3> curr_dpM{Core::LinAlg::Initialization::zero};
-
       //! plastic velocity gradient tensor
       Core::LinAlg::Matrix<3, 3> curr_lpM{Core::LinAlg::Initialization::zero};
+
+      //! direction of the plastic velocity gradient tensor. Always has zero trace.
+      Core::LinAlg::Matrix<3, 3> curr_lp_directionM{Core::LinAlg::Initialization::zero};
 
       //! plastic update tensor
       Core::LinAlg::Matrix<3, 3> curr_EpM{Core::LinAlg::Initialization::zero};
@@ -537,6 +539,8 @@ namespace Mat
                                         ///< evaluated
       equiv_stress_derivs_only,  ///< return in evaluate_state_quantities once the derivatives of
                                  ///< the equivalent stress has been evaluated
+      local_newton_jacobian,  ///< only the derivatives required for the local Newton Jacobian (no
+                              ///< derivatives w.r.t. right CG and temperature)
     };
 
 
@@ -581,18 +585,6 @@ namespace Mat
       //! derivative of the plastic strain rate w.r.t. the temperature
       double curr_dpsr_dT{0.0};
 
-      //! derivative of the plastic stretching tensor w.r.t. the inverse inelastic deformation
-      //! gradient (Voigt stress form)
-      Core::LinAlg::Matrix<6, 9> curr_ddpdiFin{Core::LinAlg::Initialization::zero};
-      //! derivative of the plastic stretching tensor w.r.t. the equivalent plastic strain (Voigt
-      //! stress form)
-      Core::LinAlg::Matrix<6, 1> curr_ddpdepsp{Core::LinAlg::Initialization::zero};
-      //! derivative of the plastic stretching tensor w.r.t. the right Cauchy-Green deformation
-      //! tensor (Voigt stress-stress form)
-      Core::LinAlg::Matrix<6, 6> curr_ddpdC{Core::LinAlg::Initialization::zero};
-      //! derivative of the plastic stretching tensor w.r.t. the temperature (Voigt stress form)
-      Core::LinAlg::Matrix<6, 1> curr_ddpdT{Core::LinAlg::Initialization::zero};
-
       //! derivative of the plastic velocity gradient tensor w.r.t. the inverse inelastic
       //! deformation gradient (Voigt notation)
       Core::LinAlg::Matrix<9, 9> curr_dlpdiFin{Core::LinAlg::Initialization::zero};
@@ -605,6 +597,18 @@ namespace Mat
       //! derivative of the plastic velocity gradient tensor w.r.t. the temperature
       //! (Voigt notation)
       Core::LinAlg::Matrix<9, 1> curr_dlpdT{Core::LinAlg::Initialization::zero};
+
+      //! derivative of the direction of the plastic velocity gradient tensor w.r.t. the inverse
+      //! inelastic deformation gradient (Voigt notation)
+      Core::LinAlg::Matrix<9, 9> curr_dlp_direction_diFin{Core::LinAlg::Initialization::zero};
+      //! derivative of the direction of the plastic velocity gradient tensor w.r.t. the right
+      //! Cauchy-Green deformation tensor (Voigt stress form)
+      Core::LinAlg::Matrix<9, 6> curr_dlp_direction_dC{Core::LinAlg::Initialization::zero};
+
+      //! derivative of the inverse flow rule residual w.r.t. the equivalent stress
+      double curr_dflow_stress_residual_dequiv_stress{0.0};
+      //! derivative of the inverse flow rule residual w.r.t. the equivalent plastic strain
+      double curr_dflow_stress_residual_depsp{0.0};
 
       //! derivative of the plastic update tensor w.r.t. the inverse inelastic deformation
       //! gradient (Voigt notation)
@@ -885,6 +889,14 @@ namespace Mat
       //! employing the divergence management strategy for continuation with
       //! safeguard)
       double max_exceedance_fact_incr_tol;
+
+      //! use the reformulated residual (requires logarithmic time integration), which does not
+      //! evaluate the stiff plastic strain rate
+      bool use_reformulated_residual{false};
+
+      //! scaling of the flow stress residual, e.g. the ratio of yield stress to elastic stiffness
+      //! (required if use_reformulated_residual is true)
+      std::optional<double> flow_stress_residual_scaling{};
     };
 
     //! class for managing the Local Newton loop, containing the utilized parameters and iteration
