@@ -35,10 +35,10 @@
 #include "4C_mat_par_bundle.hpp"
 #include "4C_mat_so3_material.hpp"
 #include "4C_mat_vplast_law.hpp"
-#include "4C_material_step_reduction_request.hpp"
 #include "4C_utils_enum.hpp"
 #include "4C_utils_exceptions.hpp"
 #include "4C_utils_function_of_time.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 #include <Teuchos_ParameterList.hpp>
 #include <Teuchos_StandardParameterEntryValidators.hpp>
@@ -2729,7 +2729,7 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_additional_cmat
 
   if (err_status != ViscoplastUtils::ErrorType::no_errors)
   {
-    Core::Mat::StepReduction::request_or_throw_error(
+    Core::Utils::StepReduction::request_or_throw_error(
         std::format("Could not evaluate additional stiffness matrix: {}",
             ViscoplastUtils::get_detailed_error_message_for_error_type(err_status)));
   }
@@ -2770,13 +2770,13 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_history_variables_wr
     jacMat = evaluate_local_newton_jacobian(local_integration_input, current_sol, err_status);
     if (err_status != ViscoplastUtils::ErrorType::no_errors)
     {
-      Core::Mat::StepReduction::request_or_throw_error(
+      Core::Utils::StepReduction::request_or_throw_error(
           "Could not evaluate Jacobian in off-diagonal stiffness evaluation!");
     }
     // Assert that jacobian is not singular
     if (abs(jacMat.determinant()) <= 1.0e-10)
     {
-      Core::Mat::StepReduction::request_or_throw_error(std::format(
+      Core::Utils::StepReduction::request_or_throw_error(std::format(
           "Singular Jacobian in off-diagonal stiffness evaluation! Jacobian determinant: {}",
           abs(jacMat.determinant())));
     }
@@ -2834,7 +2834,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_history_variables_wr
     if ((err != 0) || (err2 != 0))
     {
       err_status = ViscoplastUtils::ErrorType::failed_solution_analytic_linearization;
-      Core::Mat::StepReduction::request_or_throw_error(
+      Core::Utils::StepReduction::request_or_throw_error(
           std::format("Evaluation of linear system for off-diagonal stiffness has failed: {}",
               get_detailed_error_message_for_error_type(err_status)));
     }
@@ -2894,7 +2894,7 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_od_stiff_mat(
 
   if (err_status != ViscoplastUtils::ErrorType::no_errors)
   {
-    Core::Mat::StepReduction::request_or_throw_error(
+    Core::Utils::StepReduction::request_or_throw_error(
         std::format("Could not evaluate off-diagonal stiffness matrix: {}",
             ViscoplastUtils::get_detailed_error_message_for_error_type(err_status)));
   }
@@ -2953,7 +2953,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
       evaluate_history_variables_wrt_cauchy_green(local_integration_input, err_status);
   if (err_status != ViscoplastUtils::ErrorType::no_errors)
   {
-    Core::Mat::StepReduction::request_or_throw_error(std::format(
+    Core::Utils::StepReduction::request_or_throw_error(std::format(
         "Could not evaluate history variable derivatives for mechanical dissipation evaluation! "
         "Error: {}",
         ViscoplastUtils::get_detailed_error_message_for_error_type(err_status)));
@@ -2963,7 +2963,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
       evaluate_history_variables_wrt_temperature(local_integration_input, err_status);
   if (err_status != ViscoplastUtils::ErrorType::no_errors)
   {
-    Core::Mat::StepReduction::request_or_throw_error(std::format(
+    Core::Utils::StepReduction::request_or_throw_error(std::format(
         "Could not evaluate history variable derivatives for mechanical dissipation evaluation! "
         "Error: {}",
         ViscoplastUtils::get_detailed_error_message_for_error_type(err_status)));
@@ -2973,7 +2973,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
       evaluate_thermo_mechanical_coupling_state(local_integration_input, err_status);
   if (err_status != ViscoplastUtils::ErrorType::no_errors)
   {
-    Core::Mat::StepReduction::request_or_throw_error(
+    Core::Utils::StepReduction::request_or_throw_error(
         std::format("Could not evaluate thermo-mechanical coupling state for mechanical "
                     "dissipation evaluation! "
                     "Error: {}",
@@ -2983,7 +2983,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
       evaluate_thermo_mechanical_coupling_state_derivatives(local_integration_input, err_status);
   if (err_status != ViscoplastUtils::ErrorType::no_errors)
   {
-    Core::Mat::StepReduction::request_or_throw_error(
+    Core::Utils::StepReduction::request_or_throw_error(
         std::format("Could not evaluate thermo-mechanical coupling state derivatives for "
                     "mechanical dissipation "
                     "evaluation! Error: {}",
@@ -3785,7 +3785,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::viscoplastic_correction(
           const std::string base_error_string =
               std::format("Maximum halving number for substepping was reached! Error status: {}",
                   EnumTools::enum_name(err_status));
-          Core::Mat::StepReduction::request_or_throw_error(
+          Core::Utils::StepReduction::request_or_throw_error(
               base_error_string, get_error_warning_info(base_error_string));
         }
       }
@@ -3854,7 +3854,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::local_newton_loop(
     {
       const std::string base_error_string =
           "Could not compute initial estimate for the local Newton!";
-      Core::Mat::StepReduction::request_or_throw_error(
+      Core::Utils::StepReduction::request_or_throw_error(
           base_error_string, get_error_warning_info(base_error_string));
     }
   }
@@ -4064,7 +4064,7 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::verify_local_newton_exit
     {
       const std::string base_error_string =
           ViscoplastUtils::get_detailed_error_message_for_error_type(err_status);
-      Core::Mat::StepReduction::request_or_throw_error(
+      Core::Utils::StepReduction::request_or_throw_error(
           base_error_string, get_error_warning_info(base_error_string));
     }
     case FourC::Mat::InelasticDefgradTransvIsotropElastViscoplastUtils::LocalNewtonDiverCont::
@@ -4112,7 +4112,7 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::verify_local_newton_exit
                   local_newton_manager_.params().res_tol,
                   local_newton_manager_.params().max_exceedance_fact_res_tol,
                   EnumTools::enum_name(err_status));
-              Core::Mat::StepReduction::request_or_throw_error(
+              Core::Utils::StepReduction::request_or_throw_error(
                   base_error_string, get_error_warning_info(base_error_string));
             }
 
@@ -4131,7 +4131,7 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::verify_local_newton_exit
                   local_newton_manager_.params().incr_tol,
                   local_newton_manager_.params().max_exceedance_fact_incr_tol,
                   EnumTools::enum_name(err_status));
-              Core::Mat::StepReduction::request_or_throw_error(
+              Core::Utils::StepReduction::request_or_throw_error(
                   base_error_string, get_error_warning_info(base_error_string));
             }
 
@@ -4151,7 +4151,7 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::verify_local_newton_exit
                   local_newton_manager_.params().max_exceedance_fact_res_tol,
                   local_newton_manager_.params().max_exceedance_fact_incr_tol,
                   EnumTools::enum_name(err_status));
-              Core::Mat::StepReduction::request_or_throw_error(
+              Core::Utils::StepReduction::request_or_throw_error(
                   base_error_string, get_error_warning_info(base_error_string));
             }
 
@@ -4531,7 +4531,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::manage_evaluation(
         }
         const std::string base_error_string =
             std::format("The re-estimation procedure has failed! Error status: {}", err_status);
-        Core::Mat::StepReduction::request_or_throw_error(
+        Core::Utils::StepReduction::request_or_throw_error(
             base_error_string, get_error_warning_info(base_error_string));
       }
 
@@ -4551,7 +4551,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::manage_evaluation(
           "The Local Newton evaluation has failed and there is no evaluation management strategy "
           "selected! Error status: {}",
           EnumTools::enum_name(err_status));
-      Core::Mat::StepReduction::request_or_throw_error(
+      Core::Utils::StepReduction::request_or_throw_error(
           base_error_string, get_error_warning_info(base_error_string));
     }
   }

@@ -1,7 +1,7 @@
 TITLE:
   - "Single HEX8 with GTN material under uniaxial tension."
   - "Same as the mat_gtn_single_hex8_time_step_constant.4C.yaml test,"
-  - "but with a larger initial time-step size and ALLOW_MATERIAL_TIME_STEP_REDUCTION enabled."
+  - "but with a larger initial time-step size and ALLOW_TIME_STEP_REDUCTION_REQUESTS enabled."
   - "The mesh is partitioned such that all step reduction requests are rank-local."
   - "Step 1: dt = 5"
   - "  -> predictor fails -> dt = 2.5"
@@ -39,7 +39,7 @@ STRUCTURAL DYNAMIC:
   MAXTIME: 5
   LINEAR_SOLVER: 1
   PREDICT: TangDis
-  ALLOW_MATERIAL_TIME_STEP_REDUCTION: true
+  ALLOW_TIME_STEP_REDUCTION_REQUESTS: true
   time_step_control:
     steps_to_increase: 3
 

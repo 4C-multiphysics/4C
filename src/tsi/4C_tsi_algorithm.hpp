@@ -75,7 +75,7 @@ namespace TSI
   {
     no_errors,                      //!< operation succeeded
     nonlinear_solver_failed,        //!< nonlinear solver did not converge
-    time_step_reduction_requested,  //!< a material requested a smaller time step
+    time_step_reduction_requested,  //!< an element or material requested a smaller time step
   };
 
   //! action taken by the time loop after a time step operation

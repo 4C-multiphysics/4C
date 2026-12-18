@@ -49,7 +49,7 @@ Solid::TimeInt::BaseDataSDyn::BaseDataSDyn()
       predtype_(Solid::PredictorType::constdis),
       nlnsolvertype_(Solid::soltech_vague),
       divergenceaction_(Solid::DivContAct::stop),
-      allow_material_time_step_reduction_(false),
+      allow_time_step_reduction_requests_(false),
       mid_time_energy_type_(Solid::midavg_vague),
       noxparams_(nullptr),
       ptc_delta_init_(0.0),
@@ -178,8 +178,8 @@ void Solid::TimeInt::BaseDataSDyn::init(const std::shared_ptr<Core::FE::Discreti
     predtype_ = Teuchos::getIntegralValue<Solid::PredictorType>(sdynparams, "PREDICT");
     nlnsolvertype_ = Teuchos::getIntegralValue<Solid::NonlinSolTech>(sdynparams, "NLNSOL");
     divergenceaction_ = Teuchos::getIntegralValue<Solid::DivContAct>(sdynparams, "DIVERCONT");
-    allow_material_time_step_reduction_ =
-        sdynparams.get<bool>("ALLOW_MATERIAL_TIME_STEP_REDUCTION");
+    allow_time_step_reduction_requests_ =
+        sdynparams.get<bool>("ALLOW_TIME_STEP_REDUCTION_REQUESTS");
     mid_time_energy_type_ =
         Teuchos::getIntegralValue<Solid::MidAverageEnum>(sdynparams, "MIDTIME_ENERGY_TYPE");
     noxparams_ = std::make_shared<Teuchos::ParameterList>(xparams.sublist("NOX"));

@@ -12,7 +12,6 @@
 #include "4C_io_control.hpp"
 #include "4C_linalg_blocksparsematrix.hpp"
 #include "4C_linalg_utils_sparse_algebra_io.hpp"
-#include "4C_material_step_reduction_request.hpp"
 #include "4C_solver_nonlin_nox_group.hpp"
 #include "4C_solver_nonlin_nox_linearsystem.hpp"
 #include "4C_solver_nonlin_nox_vector.hpp"
@@ -28,6 +27,7 @@
 #include "4C_timestepping_time_step_control.hpp"
 #include "4C_utils_enum.hpp"
 #include "4C_utils_exceptions.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 #include <NOX_Abstract_Group.H>
 
@@ -124,9 +124,9 @@ Solid::StepStatus Solid::TimeInt::Implicit::prepare_time_step_with_status()
 
   const auto predict = [&] { predictor().predict(grp); };
 
-  const bool allow_requests = get_data_sdyn().allow_material_time_step_reduction();
+  const bool allow_requests = get_data_sdyn().allow_time_step_reduction_requests();
   const bool request_detected =
-      Core::Mat::StepReduction::run_and_detect_synchronized_request(allow_requests, predict);
+      Core::Utils::StepReduction::run_and_detect_synchronized_request(allow_requests, predict);
   if (request_detected) return Solid::StepStatus::time_step_reduction_requested;
 
   return Solid::StepStatus::no_errors;
@@ -167,9 +167,9 @@ Solid::StepStatus Solid::TimeInt::Implicit::solve()
   auto step_status = Solid::StepStatus::no_errors;
   const auto solve = [&] { step_status = nln_solver().solve(); };
 
-  const bool allow_requests = get_data_sdyn().allow_material_time_step_reduction();
+  const bool allow_requests = get_data_sdyn().allow_time_step_reduction_requests();
   const bool request_detected =
-      Core::Mat::StepReduction::run_and_detect_synchronized_request(allow_requests, solve);
+      Core::Utils::StepReduction::run_and_detect_synchronized_request(allow_requests, solve);
 
   if (request_detected) return Solid::StepStatus::time_step_reduction_requested;
 
