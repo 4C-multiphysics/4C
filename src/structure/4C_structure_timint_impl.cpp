@@ -13,6 +13,7 @@
 #include "4C_contact_abstract_strategy.hpp"  // needed in CmtLinearSolve (for feeding the contact solver with latest information about the contact status)
 #include "4C_contact_defines.hpp"
 #include "4C_contact_input.hpp"
+#include "4C_contact_lagrange_strategy.hpp"
 #include "4C_contact_meshtying_contact_bridge.hpp"
 #include "4C_contact_wear_input.hpp"
 #include "4C_fem_condition_locsys.hpp"
@@ -2545,7 +2546,8 @@ int Solid::TimIntImpl::cmt_nonlinear_solve()
         if (error) return error;
 
         // update of active set (fixed-point)
-        cmtbridge_->get_strategy().update_active_set();
+        dynamic_cast<CONTACT::LagrangeStrategy&>(cmtbridge_->get_strategy())
+            .update_active_set_fixed_point();
       }
     }
 
@@ -3750,7 +3752,8 @@ int Solid::TimIntImpl::cmt_windk_constr_nonlinear_solve()
         if (error) return error;
 
         // update of active set (fixed-point)
-        cmtbridge_->get_strategy().update_active_set();
+        dynamic_cast<CONTACT::LagrangeStrategy&>(cmtbridge_->get_strategy())
+            .update_active_set_fixed_point();
       }
     }
 

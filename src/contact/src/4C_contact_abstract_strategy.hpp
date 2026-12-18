@@ -930,7 +930,6 @@ namespace CONTACT
         std::shared_ptr<Core::LinAlg::Vector<double>>& feff) = 0;
     virtual void evaluate_friction(std::shared_ptr<Core::LinAlg::SparseOperator>& kteff,
         std::shared_ptr<Core::LinAlg::Vector<double>>& feff) = 0;
-    void predict_relative_movement() override = 0;
     double initial_penalty() const override = 0;
     void initialize() override = 0;
     void initialize_uzawa(std::shared_ptr<Core::LinAlg::SparseOperator>& kteff,
@@ -950,8 +949,28 @@ namespace CONTACT
         std::shared_ptr<const Core::LinAlg::Vector<double>> blocksol) override = 0;
     virtual void evaluate_constr_rhs() = 0;
     void save_reference_state(std::shared_ptr<const Core::LinAlg::Vector<double>> dis) override = 0;
-    void update_active_set() override = 0;
-    void update_active_set_semi_smooth(const bool firstStepPredictor = false) override = 0;
+    /*!
+    \brief Update the contact state of all source nodes for the current displacement state
+
+    The contact state consists of the active set (active/inactive and stick/slip) and the relative
+    movement (jump) of the source nodes. Strategies that update the active set elsewhere only
+    evaluate the relative movement here.
+
+    \param[in] use_initial_active_set Whether the nodes that are active according to the input
+    are set active, i.e., in the predictor of the first time step, when the Lagrange multipliers
+    do not contain any information yet.
+    */
+    virtual void update_contact_state(bool use_initial_active_set) = 0;
+
+    /*!
+    \brief Whether this is the predictor of the first time step that is computed with contact
+
+    This is the first time step of the simulation or, if contact is added in a restart
+    (RESTART_WITH_CONTACT), the first time step after the restart. In an ordinary restart, the
+    active set is read from the restart data instead.
+    */
+    [[nodiscard]] bool is_first_contact_predictor(bool predictor, int step) const;
+
     void update_uzawa_augmented_lagrange() override = 0;
     void update_constraint_norm(int uzawaiter = 0) override = 0;
 
@@ -1182,7 +1201,7 @@ namespace CONTACT
      or regarding the change of mortar projection. The second possibility
      is definitely objective whereas the first possibility is objective
      only when the gap is zero. */
-    void evaluate_relative_movement() override;
+    void evaluate_relative_movement();
 
     /*! \brief Initialize Mortar stuff for the next Newton step
 

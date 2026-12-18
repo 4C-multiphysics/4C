@@ -104,13 +104,15 @@ namespace CONTACT
       overloaded to do nothing, since in a coupled problem, we need to be very careful, when
       condensating the Lagrange multipliers.
 
-      The time step size @p dt is used for the frictional dissipation.
+      The time step size @p dt is used for the frictional dissipation. The time step @p step and
+      @p predictor determine whether the initial active set from the input is used.
      */
     virtual void evaluate(std::shared_ptr<Core::LinAlg::BlockSparseMatrixBase> sysmat,
         std::shared_ptr<Core::LinAlg::Vector<double>>& combined_RHS,
         std::shared_ptr<Coupling::Adapter::Coupling> coupST,
         std::shared_ptr<const Core::LinAlg::Vector<double>> dis,
-        std::shared_ptr<const Core::LinAlg::Vector<double>> temp, double dt);
+        std::shared_ptr<const Core::LinAlg::Vector<double>> temp, double dt, int step,
+        bool predictor);
 
     /*!
     \brief Overload CONTACT::LagrangeStrategy::recover as this is called in the structure
