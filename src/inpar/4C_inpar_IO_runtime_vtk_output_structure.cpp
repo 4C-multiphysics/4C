@@ -77,19 +77,18 @@ namespace Inpar
                 // whether to write stress and / or strain data
                 parameter<bool>("STRESS_STRAIN",
                     {.description =
-                            "Write element stress and / or strain  data. The type of stress / "
-                            "strain has to be selected in the --IO input section",
+                            "Write nodal and element stress and / or strain data. The type of "
+                            "stress / strain has to be selected in the --IO input section. For "
+                            "solid elements, the element value is the average of the Gauss point "
+                            "values weighted with the Gauss point volumes. For membrane and shell "
+                            "elements, it is the arithmetic mean.",
                         .default_value = false}),
 
-                // whether to additionally write volume-weighted element stress / strain data
-                parameter<bool>("STRESS_STRAIN_GP_VOLUME_WEIGHTED",
+                // whether to write the element volumes
+                parameter<bool>("ELEMENT_VOLUME",
                     {.description =
-                            "Additionally write the element stress and / or strain as the average "
-                            "of the Gauss point values weighted with the volume of each Gauss "
-                            "point, together with the element volume in the reference and in the "
-                            "current configuration. Requires STRESS_STRAIN and is only supported "
-                            "for SOLID, SOLIDSCATRA, SOLIDPORO_PRESSURE_BASED, and "
-                            "SOLIDPORO_PRESSURE_VELOCITY_BASED elements.",
+                            "Write the element volume in the reference and in the current "
+                            "configuration. The volumes are NaN for membrane and shell elements.",
                         .default_value = false}),
 
                 // mode to write gauss point data

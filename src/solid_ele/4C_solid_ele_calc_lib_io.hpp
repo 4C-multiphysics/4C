@@ -103,8 +103,8 @@ namespace Discret::Elements
    * @brief Return the buffer that the element writes its Gauss point volumes to
    *
    * @return nullptr if there is no buffer, and the element then skips the volumes. This is the
-   * case if STRESS_STRAIN_GP_VOLUME_WEIGHTED is off or if the element is called by the old
-   * time integration.
+   * case if the stress is not evaluated for the runtime output or if the element is called by the
+   * old time integration.
    */
   template <typename T>
   inline std::vector<char>* get_gauss_point_volume_data(const T& ele)
