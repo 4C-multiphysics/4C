@@ -37,6 +37,9 @@ namespace Discret::Elements::Shell
     Core::LinAlg::SerialDenseMatrix transL_;
     // alpha (dimension neas x 1)
     Core::LinAlg::SerialDenseMatrix alpha_;
+    // increment of alpha of the current Newton step for the full step length (dimension neas x 1),
+    // needed to rescale alpha consistently with the displacements in a line search
+    Core::LinAlg::SerialDenseMatrix alpha_inc_;
   };
 
   /*!
