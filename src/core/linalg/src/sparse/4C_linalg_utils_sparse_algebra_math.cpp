@@ -217,18 +217,29 @@ namespace Core::LinAlg
         const Map& range_map, int initial_capacity, bool explicit_dirichlet, bool save_graph,
         bool complete, SparseMatrix::StorageProfile profile)
     {
+      // Give every row of the product its own amount of memory instead of one amount for all rows.
+      // A row that is empty in A is empty in the product too, so it gets none.
+      std::vector<int> row_capacities(row_map.num_my_elements(), initial_capacity);
+      if (!transA && !transB && A.row_map().same_as(row_map))
+      {
+        const long long widest_row_of_B = B.global_max_num_entries();
+        for (int row = 0; row < row_map.num_my_elements(); ++row)
+          row_capacities[row] = static_cast<int>(
+              std::min<long long>(initial_capacity, A.num_my_entries(row) * widest_row_of_B));
+      }
+
       std::unique_ptr<SparseMatrix> product;
       if (profile == SparseMatrix::StorageProfile::dynamic_profile)
-        product = std::make_unique<SparseMatrix>(row_map, initial_capacity,
+        product = std::make_unique<SparseMatrix>(row_map, row_capacities,
             SparseMatrix::StorageProfile::dynamic_profile, explicit_dirichlet, save_graph);
       else
       {
         // The default row-map constructor may use static storage; explicitly make this
         // intermediate growable even when the configured default is static.
-        product =
-            std::make_unique<SparseMatrix>(std::make_shared<Epetra_CrsMatrix>(::Copy,
-                                               row_map.get_epetra_map(), initial_capacity, false),
-                DataAccess::Share, explicit_dirichlet, save_graph);
+        product = std::make_unique<SparseMatrix>(
+            std::make_shared<Epetra_CrsMatrix>(
+                ::Copy, row_map.get_epetra_map(), row_capacities.data(), false),
+            DataAccess::Share, explicit_dirichlet, save_graph);
       }
 
       ASSERT_EPETRA_CALL(EpetraExt::MatrixMatrix::Multiply(
