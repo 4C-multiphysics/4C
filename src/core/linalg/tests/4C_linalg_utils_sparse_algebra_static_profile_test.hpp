@@ -251,59 +251,67 @@ namespace
     }
   }
 
-  // matrix_multiply must reserve memory for each row of the product separately. Here the rows
-  // of the product need room for two, one and no entries. One amount for all rows would be two.
+  // matrix_multiply must reserve memory for each row of the product separately, also when A is
+  // transposed. One amount for all rows would be two, the widest row of A.
   TEST_F(SparseAlgebraStaticProfileTest, DynamicProductReservesCapacityPerRow)
   {
     const int rank = Core::Communication::my_mpi_rank(comm_);
-    std::array<int, 3> rows{3 * rank, 3 * rank + 1, 3 * rank + 2};
-    std::array<int, 2> columns{2 * rank, 2 * rank + 1};
-    Core::LinAlg::Map row_map(-1, 3, rows.data(), 0, comm_);
-    Core::LinAlg::Map column_map(-1, 2, columns.data(), 0, comm_);
+    std::array<int, 3> gids{3 * rank, 3 * rank + 1, 3 * rank + 2};
+    Core::LinAlg::Map map(-1, 3, gids.data(), 0, comm_);
 
-    // A = [1 1; 1 0; 0 0]
-    Core::LinAlg::SparseMatrix A(row_map, 2);
-    A.assemble(1.0, rows[0], columns[0]);
-    A.assemble(1.0, rows[0], columns[1]);
-    A.assemble(1.0, rows[1], columns[0]);
-    A.complete(column_map, row_map);
+    // A = [0 1 1; 0 0 1; 0 0 0]
+    Core::LinAlg::SparseMatrix A(map, 2);
+    A.assemble(1.0, gids[0], gids[1]);
+    A.assemble(1.0, gids[0], gids[2]);
+    A.assemble(1.0, gids[1], gids[2]);
+    A.complete();
 
-    // B = [2 0; 0 3]
-    Core::LinAlg::SparseMatrix B(column_map, 1);
-    B.assemble(2.0, columns[0], columns[0]);
-    B.assemble(3.0, columns[1], columns[1]);
-    B.complete(column_map, column_map);
+    // B = [2 0 0; 0 3 0; 0 0 4]
+    Core::LinAlg::SparseMatrix B(map, 1);
+    B.assemble(2.0, gids[0], gids[0]);
+    B.assemble(3.0, gids[1], gids[1]);
+    B.assemble(4.0, gids[2], gids[2]);
+    B.complete();
 
-    for (const bool explicit_flags : {false, true})
-    {
-      SCOPED_TRACE(testing::Message() << "explicit_flags=" << explicit_flags);
-      auto product = explicit_flags ? Core::LinAlg::matrix_multiply(A, false, B, false, true, false,
-                                          false, StorageProfile::dynamic_profile)
-                                    : Core::LinAlg::matrix_multiply(A, false, B, false, false,
-                                          StorageProfile::dynamic_profile);
-
-      // one capacity for all rows would be two, the widest row of A
-      const auto graph = product->get_current_graph();
-      EXPECT_EQ(graph.num_allocated_local_indices(0), 2);
-      EXPECT_EQ(graph.num_allocated_local_indices(1), 1);
-      EXPECT_EQ(graph.num_allocated_local_indices(2), 0);
-
-      // A * B = [2 3; 2 0; 0 0]
-      product->complete(column_map, row_map);
-      const std::array<std::vector<double>, 3> expected_values{{{2.0, 3.0}, {2.0}, {}}};
-      for (int row = 0; row < 3; ++row)
+    using Matrix = std::array<std::array<double, 3>, 3>;
+    for (const bool transA : {false, true})
+      for (const bool explicit_flags : {false, true})
       {
-        int count = 0;
-        std::array<int, 2> product_columns{};
-        std::array<double, 2> product_values{};
-        product->extract_global_row_copy(
-            rows[row], 2, count, product_values.data(), product_columns.data());
-        ASSERT_EQ(count, static_cast<int>(expected_values[row].size()));
-        for (int i = 0; i < count; ++i)
-          EXPECT_DOUBLE_EQ(
-              product_values[i], expected_values[row][product_columns[i] - columns[0]]);
+        SCOPED_TRACE(
+            testing::Message() << "transA=" << transA << ", explicit_flags=" << explicit_flags);
+        // A * B = [0 3 4; 0 0 4; 0 0 0] and A^T * B = [0 0 0; 2 0 0; 2 3 0]
+        const Matrix expected_product =
+            transA ? Matrix{{{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, {2.0, 3.0, 0.0}}}
+                   : Matrix{{{0.0, 3.0, 4.0}, {0.0, 0.0, 4.0}, {0.0, 0.0, 0.0}}};
+        const std::array<int, 3> expected_capacities =
+            transA ? std::array<int, 3>{0, 1, 2} : std::array<int, 3>{2, 1, 0};
+
+        // The product must stay uncompleted here: completing it gives back the memory that no
+        // entry uses, so the reserved amount could no longer be read.
+        auto product = explicit_flags ? Core::LinAlg::matrix_multiply(A, transA, B, false, true,
+                                            false, false, StorageProfile::dynamic_profile)
+                                      : Core::LinAlg::matrix_multiply(A, transA, B, false, false,
+                                            StorageProfile::dynamic_profile);
+
+        const auto graph = product->get_current_graph();
+        for (int row = 0; row < 3; ++row)
+          EXPECT_EQ(graph.num_allocated_local_indices(row), expected_capacities[row]);
+
+        product->complete(map, map);
+        for (int row = 0; row < 3; ++row)
+        {
+          int count = 0;
+          std::array<int, 3> columns{};
+          std::array<double, 3> values{};
+          product->extract_global_row_copy(gids[row], 3, count, values.data(), columns.data());
+
+          // write the entries into a full row, so that zeros are compared as well
+          std::array<double, 3> product_row{};
+          for (int i = 0; i < count; ++i) product_row.at(columns[i] - gids[0]) = values[i];
+          for (int column = 0; column < 3; ++column)
+            EXPECT_DOUBLE_EQ(product_row[column], expected_product[row][column]);
+        }
       }
-    }
   }
 
   // Rank zero owns both input rows; every rank owns one output row and one domain entry.
