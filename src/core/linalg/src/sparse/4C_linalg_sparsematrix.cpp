@@ -872,13 +872,19 @@ void Core::LinAlg::SparseMatrix::apply_dirichlet(
     const int nummyrows = num_my_rows();
     const int maxnumentries = max_num_entries();
 
+    // Reserve for each row of the new matrix what it will hold, not the widest row for every row.
+    // A Dirichlet row is replaced by a single entry, every other row is copied as it is.
+    std::vector<int> row_capacities(nummyrows);
+    for (int i = 0; i < nummyrows; ++i)
+      row_capacities[i] = dbctoggle.local_values_as_span()[i] == 1.0 ? 1 : num_my_entries(i);
+
     std::shared_ptr<Epetra_CrsMatrix> Anew = nullptr;
     if (matrixtype_ == CRS_MATRIX)
-      Anew =
-          std::make_shared<Epetra_CrsMatrix>(::Copy, rowmap.get_epetra_map(), maxnumentries, false);
+      Anew = std::make_shared<Epetra_CrsMatrix>(
+          ::Copy, rowmap.get_epetra_map(), row_capacities.data(), false);
     else if (matrixtype_ == FE_MATRIX)
       Anew = std::make_shared<Epetra_FECrsMatrix>(
-          ::Copy, rowmap.get_epetra_map(), maxnumentries, false);
+          ::Copy, rowmap.get_epetra_map(), row_capacities.data(), false);
     else
       FOUR_C_THROW("matrix type is not correct");
 
@@ -998,13 +1004,19 @@ void Core::LinAlg::SparseMatrix::apply_dirichlet(
     // std::shared_ptr<Epetra_CrsMatrix> Anew = Teuchos::rcp(new
     // Epetra_CrsMatrix(Copy,rowmap,maxnumentries,false));
 
+    // Reserve for each row of the new matrix what it will hold, not the widest row for every row.
+    // A Dirichlet row gets at most one entry, every other row is copied as it is.
+    std::vector<int> row_capacities(nummyrows);
+    for (int i = 0; i < nummyrows; ++i)
+      row_capacities[i] = dbctoggle.my_gid(global_row_index(i)) ? 1 : num_my_entries(i);
+
     std::shared_ptr<Epetra_CrsMatrix> Anew = nullptr;
     if (matrixtype_ == CRS_MATRIX)
-      Anew =
-          std::make_shared<Epetra_CrsMatrix>(::Copy, rowmap.get_epetra_map(), maxnumentries, false);
+      Anew = std::make_shared<Epetra_CrsMatrix>(
+          ::Copy, rowmap.get_epetra_map(), row_capacities.data(), false);
     else if (matrixtype_ == FE_MATRIX)
       Anew = std::make_shared<Epetra_FECrsMatrix>(
-          ::Copy, rowmap.get_epetra_map(), maxnumentries, false);
+          ::Copy, rowmap.get_epetra_map(), row_capacities.data(), false);
     else
       FOUR_C_THROW("matrix type is not correct");
 
