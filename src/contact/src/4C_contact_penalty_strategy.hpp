@@ -130,6 +130,9 @@ namespace CONTACT
     */
     void initialize() override;
 
+    //! Size static LinZ rows from the nodal multiplier derivatives before assembly.
+    void reserve_linz_rows();
+
     /*!
     \brief Evaluate contact
 
