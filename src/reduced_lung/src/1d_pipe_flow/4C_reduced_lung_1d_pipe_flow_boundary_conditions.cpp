@@ -143,15 +143,13 @@ namespace ReducedLung::PipeFlow1D
   {
     double A_condition = data.boundary_A;
     double u_condition = data.boundary_u;
-    const double characteristic_W_outgoing =
-        data.characteristic_W_outgoing +
-        data.dt * (-data.viscous_resistance_K_R * data.boundary_u / data.boundary_A);
+    const double characteristic_W_outgoing = data.characteristic_W_outgoing;
 
     switch (condition.bc_type)
     {
       case BoundaryConditionType::Pressure:
       {
-        const double pressure_fct = condition.function->evaluate(data.time_n, 0);
+        const double pressure_fct = condition.function->evaluate(data.time_np, 0);
         A_condition = std::pow((pressure_fct - data.boundary_Pext) / data.beta_element +
                                    std::sqrt(data.reference_area_element),
             2);
@@ -162,7 +160,7 @@ namespace ReducedLung::PipeFlow1D
       }
       case BoundaryConditionType::Flow:
       {
-        const double flow_fct = condition.function->evaluate(data.time_n, 0);
+        const double flow_fct = condition.function->evaluate(data.time_np, 0);
         conditions_from_newton_raphson(data.density_rho, flow_fct, data.reference_area_element,
             characteristic_W_outgoing, data.beta_element, A_condition, u_condition);
         break;
