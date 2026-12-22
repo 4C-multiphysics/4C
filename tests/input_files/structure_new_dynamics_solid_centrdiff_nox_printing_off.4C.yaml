@@ -1,0 +1,85 @@
+TITLE:
+  - "Regression test for explicit dynamics: single HEX8 cube with fixed left face and a time-dependent"
+  - "load on the right face, integrated with the central difference scheme. NOX outer iteration"
+  - "printing is disabled. The result must not depend on the NOX printing settings, see"
+  - "structure_new_dynamics_solid_centrdiff_nox_printing.4C.yaml. The reference values are obtained"
+  - "from the exact central difference recurrence of the free x-DOF (nu=0, lumped mass, h=0.01):"
+  - "  u_next = u + h*v + h*h*a/2,  a_next = t_next - 2*u_next,  v_next = v + h*(a + a_next)/2"
+PROBLEM TYPE:
+  PROBLEMTYPE: "Structure"
+IO:
+  STRUCT_DISP: true
+STRUCTURAL DYNAMIC:
+  INT_STRATEGY: "Standard"
+  DYNAMICTYPE: "CentrDiff"
+  NLNSOL: "singlestep"
+  LUMPMASS: true
+  NUMSTEP: 20
+  TIMESTEP: 0.01
+  RESULTSEVERY: 20
+  RESTARTEVERY: 20
+  LINEAR_SOLVER: 1
+STRUCT NOX/Printing:
+  Outer Iteration: false
+SOLVER 1:
+  SOLVER: "UMFPACK"
+  NAME: "Structure_Solver"
+MATERIALS:
+  - MAT: 1
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 2
+      NUE: 0
+      DENS: 2
+FUNCT1:
+  - SYMBOLIC_FUNCTION_OF_TIME: "t"
+DESIGN POINT DIRICH CONDITIONS:
+  - E: 1
+    NUMDOF: 3
+    ONOFF: [1, 1, 1]
+    VAL: [0, 0, 0]
+    FUNCT: [0, 0, 0]
+DESIGN POINT NEUMANN CONDITIONS:
+  - E: 2
+    NUMDOF: 3
+    ONOFF: [1, 0, 0]
+    VAL: [0.25, 0, 0]
+    FUNCT: [1, 0, 0]
+DNODE-NODE TOPOLOGY:
+  - "NODE 1 DNODE 1"
+  - "NODE 4 DNODE 1"
+  - "NODE 5 DNODE 1"
+  - "NODE 8 DNODE 1"
+  - "NODE 2 DNODE 2"
+  - "NODE 3 DNODE 2"
+  - "NODE 6 DNODE 2"
+  - "NODE 7 DNODE 2"
+NODE COORDS:
+  - "NODE 1 COORD 0.0 0.0 0.0"
+  - "NODE 2 COORD 1.0 0.0 0.0"
+  - "NODE 3 COORD 1.0 1.0 0.0"
+  - "NODE 4 COORD 0.0 1.0 0.0"
+  - "NODE 5 COORD 0.0 0.0 1.0"
+  - "NODE 6 COORD 1.0 0.0 1.0"
+  - "NODE 7 COORD 1.0 1.0 1.0"
+  - "NODE 8 COORD 0.0 1.0 1.0"
+STRUCTURE ELEMENTS:
+  - "1 SOLID HEX8 1 2 3 4 5 6 7 8 MAT 1 KINEM linear"
+RESULT DESCRIPTION:
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 2
+      QUANTITY: "dispx"
+      VALUE: 0.001324742996
+      TOLERANCE: 1e-10
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 2
+      QUANTITY: "velx"
+      VALUE: 0.01986735063
+      TOLERANCE: 1e-10
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 2
+      QUANTITY: "accx"
+      VALUE: 0.1973505140
+      TOLERANCE: 1e-9
