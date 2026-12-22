@@ -220,7 +220,7 @@ void Adapter::StructureTimeAda::integrate()
           break;
         }
         default:
-          // other failures, e.g. material time-step reduction requests, are not supported
+          // other failures, e.g. time-step reduction requests, are not supported
           FOUR_C_THROW("Structural solve failed: {}", EnumTools::enum_name(solve_status));
       }
 

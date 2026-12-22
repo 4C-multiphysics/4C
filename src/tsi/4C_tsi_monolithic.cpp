@@ -24,7 +24,6 @@
 #include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_linear_solver_method.hpp"
 #include "4C_linear_solver_method_linalg.hpp"
-#include "4C_material_step_reduction_request.hpp"
 #include "4C_mortar_multifield_coupling.hpp"
 #include "4C_structure_new_model_evaluator_structure.hpp"
 #include "4C_structure_new_timint_base.hpp"
@@ -32,6 +31,7 @@
 #include "4C_thermo_ele_action.hpp"
 #include "4C_tsi_problem_access.hpp"
 #include "4C_tsi_utils.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 #include <Teuchos_ParameterList.hpp>
 #include <Teuchos_TimeMonitor.hpp>
@@ -74,8 +74,8 @@ TSI::Monolithic::Monolithic(MPI_Comm comm, const Teuchos::ParameterList& sdynpar
           tsidynmono_.get<TimeStepping::TimeStepControlSettings::InputParameters>(
               "time_step_control"),
           dt(), tsidyn_.get<int>("ITEMAX")),
-      allow_material_time_step_reduction_(
-          sdynparams.get<bool>("ALLOW_MATERIAL_TIME_STEP_REDUCTION")),
+      allow_time_step_reduction_requests_(
+          sdynparams.get<bool>("ALLOW_TIME_STEP_REDUCTION_REQUESTS")),
       timernewton_("", true),
       dtsolve_(0.),
       ptcdt_(tsidynmono_.get<double>("PTCDT")),
@@ -438,8 +438,8 @@ TSI::StepStatus TSI::Monolithic::solve()
     }  // end switch (soltechnique_)
   };
 
-  const bool request_detected = Core::Mat::StepReduction::run_and_detect_synchronized_request(
-      allow_material_time_step_reduction_, nonlinear_solve);
+  const bool request_detected = Core::Utils::StepReduction::run_and_detect_synchronized_request(
+      allow_time_step_reduction_requests_, nonlinear_solve);
   if (request_detected) return TSI::StepStatus::time_step_reduction_requested;
 
   // test whether max iterations was hit

@@ -25,11 +25,11 @@
 #include "4C_mat_par_bundle.hpp"
 #include "4C_mat_so3_material.hpp"
 #include "4C_mat_vplast_reform_johnsoncook.hpp"
-#include "4C_material_step_reduction_request.hpp"
 #include "4C_solid_ele_fibers.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 #include "4C_utils_exceptions.hpp"
 #include "4C_utils_singleton_owner.hpp"
+#include "4C_utils_step_reduction_request.hpp"
 
 #include <mpi.h>
 #include <Teuchos_ParameterList.hpp>
@@ -345,15 +345,15 @@ namespace
     return comparison;
   }
 
-  /// Run @p evaluation with enabled material step-reduction requests and expect it to request a
+  /// Run @p evaluation with enabled step-reduction requests and expect it to request a
   /// step reduction whose printed reason contains @p reason_substring.
   void expect_step_reduction_request_with_message(
       const std::function<void()>& evaluation, const std::string& reason_substring)
   {
     testing::internal::CaptureStdout();
-    const bool request_detected = Core::Mat::StepReduction::run_and_detect_synchronized_request(
+    const bool request_detected = Core::Utils::StepReduction::run_and_detect_synchronized_request(
         true, [&]
-        { Core::Mat::StepReduction::run_and_synchronize_requests(MPI_COMM_WORLD, evaluation); });
+        { Core::Utils::StepReduction::run_and_synchronize_requests(MPI_COMM_WORLD, evaluation); });
     const std::string output = testing::internal::GetCapturedStdout();
 
     EXPECT_TRUE(request_detected);
