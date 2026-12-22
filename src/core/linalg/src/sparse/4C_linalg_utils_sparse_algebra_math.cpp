@@ -212,10 +212,10 @@ namespace Core::LinAlg
 {
   namespace
   {
-    std::unique_ptr<SparseMatrix> multiply_with_profile(const SparseMatrix& A, bool transA,
-        const SparseMatrix& B, bool transB, const Map& row_map, const Map& domain_map,
-        const Map& range_map, int initial_capacity, bool explicit_dirichlet, bool save_graph,
-        bool complete, SparseMatrix::StorageProfile profile)
+    std::unique_ptr<SparseMatrix> multiply_with_profile(const SparseMatrix& A,
+        const SparseMatrix& B, const Map& row_map, const Map& domain_map, const Map& range_map,
+        int initial_capacity, bool explicit_dirichlet, bool save_graph, bool complete,
+        SparseMatrix::StorageProfile profile)
     {
       // Give every row of the product its own amount of memory instead of one amount for all rows.
       // A row that is empty in A is empty in the product too, so it gets none.
@@ -243,7 +243,7 @@ namespace Core::LinAlg
       }
 
       ASSERT_EPETRA_CALL(EpetraExt::MatrixMatrix::Multiply(
-          A.epetra_matrix(), transA, B.epetra_matrix(), transB, product->epetra_matrix(), false));
+          A.epetra_matrix(), false, B.epetra_matrix(), false, product->epetra_matrix(), false));
 
       if (profile == SparseMatrix::StorageProfile::static_profile)
       {
@@ -303,9 +303,8 @@ std::unique_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::matrix_multiply(const 
   // Materialize the transposes first, as the overload with explicit constructor flags does.
   const auto A_trans = transA ? matrix_transpose(A) : nullptr;
   const auto B_trans = transB ? matrix_transpose(B) : nullptr;
-  return multiply_with_profile(A_trans ? *A_trans : A, false, B_trans ? *B_trans : B, false,
-      rangemap, domainmap, rangemap, nnz, A.explicit_dirichlet(), A.save_graph(), complete,
-      profile);
+  return multiply_with_profile(A_trans ? *A_trans : A, B_trans ? *B_trans : B, rangemap, domainmap,
+      rangemap, nnz, A.explicit_dirichlet(), A.save_graph(), complete, profile);
 }
 
 /*----------------------------------------------------------------------*
@@ -326,20 +325,11 @@ std::unique_ptr<Core::LinAlg::SparseMatrix> Core::LinAlg::matrix_multiply(const 
   auto A_trans = std::make_shared<Core::LinAlg::SparseMatrix>(A);
   auto B_trans = std::make_shared<Core::LinAlg::SparseMatrix>(B);
 
-  if (transA)
-  {
-    A_trans = matrix_transpose(A);
-    transA = false;
-  }
+  if (transA) A_trans = matrix_transpose(A);
+  if (transB) B_trans = matrix_transpose(B);
 
-  if (transB)
-  {
-    B_trans = matrix_transpose(B);
-    transB = false;
-  }
-
-  return multiply_with_profile(*A_trans, transA, *B_trans, transB, map, B_trans->domain_map(),
-      A_trans->range_map(), nnz, explicitdirichlet, savegraph, complete, profile);
+  return multiply_with_profile(*A_trans, *B_trans, map, B_trans->domain_map(), A_trans->range_map(),
+      nnz, explicitdirichlet, savegraph, complete, profile);
 }
 
 /*----------------------------------------------------------------------*
