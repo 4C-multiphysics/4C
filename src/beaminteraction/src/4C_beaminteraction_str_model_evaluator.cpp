@@ -891,30 +891,40 @@ void Solid::ModelEvaluator::BeamInteractionModelEvaluator::assemble_jacobian(
     if (structure_solver->params().isSublist("Teko Parameters"))
     {
       auto& teko_parameters = structure_solver->params().sublist("Teko Parameters");
-      teko_parameters.set<std::shared_ptr<Core::LinAlg::Vector<double>>>(
-          "scaling vector", kappa_inv);
 
       auto reorder_maps =
           teko_parameters.get<std::vector<std::shared_ptr<const Core::LinAlg::Map>>>(
               "reorder: maps");
-      auto lambda_map = beam_contact_model->get_lagrange_map();
-
-      if (reorder_maps.size() == 2)
-      {
-        reorder_maps.emplace_back(lambda_map);
-      }
-      else if (reorder_maps.size() == 3)
-      {
-        reorder_maps[2] = lambda_map;
-      }
-      else
+      if (reorder_maps.size() != 2 && reorder_maps.size() != 3)
       {
         FOUR_C_THROW("Expected two or three beam-interaction reorder maps, but received {}.",
             reorder_maps.size());
       }
 
-      teko_parameters.set<std::vector<std::shared_ptr<const Core::LinAlg::Map>>>(
-          "reorder: maps", reorder_maps);
+      const auto jac_lm_displ = global_state().extract_model_block(
+          jac, Solid::model_beaminteraction, Solid::MatBlockType::lm_displ);
+      const auto lambda_map = std::make_shared<const Core::LinAlg::Map>(jac_lm_displ->row_map());
+
+      auto solver_kappa_inv = kappa_inv;
+      const auto mortar_lambda_map = beam_contact_model->get_lagrange_map();
+      const auto& mortar_rows = *mortar_lambda_map;
+      if (!mortar_rows.same_as(*lambda_map))
+      {
+        if (mortar_rows.num_global_elements() != lambda_map->num_global_elements() ||
+            !mortar_rows.contains_all_global_ids_of_map(*lambda_map))
+        {
+          FOUR_C_THROW("Mortar and Jacobian multiplier maps contain different global DOF IDs.");
+        }
+
+        solver_kappa_inv = std::make_shared<Core::LinAlg::Vector<double>>(*lambda_map);
+        Core::LinAlg::export_to(*kappa_inv, *solver_kappa_inv);
+      }
+
+      reorder_maps.resize(3);
+      reorder_maps[2] = lambda_map;
+
+      teko_parameters.set("reorder: maps", reorder_maps);
+      teko_parameters.set("scaling vector", solver_kappa_inv);
     }
   }
 
