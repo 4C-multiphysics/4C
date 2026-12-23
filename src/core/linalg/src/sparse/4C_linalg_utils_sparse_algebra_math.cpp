@@ -524,8 +524,6 @@ Core::LinAlg::SparseMatrix Core::LinAlg::multiply_multi_vector_multi_vector(
 
   Core::LinAlg::Map mv1map(mv1.get_map().num_global_elements(), mv1.get_map().num_my_elements(),
       mv1.get_map().my_global_elements(), 0, mv1.get_map().get_comm());
-  // initialization of mat with map of mv1
-  Core::LinAlg::SparseMatrix mat(mv1map, glob_numnonzero, false);
 
   //-------------------------------
   // make mv2 redundant on all procs:
@@ -545,6 +543,35 @@ Core::LinAlg::SparseMatrix Core::LinAlg::multiply_multi_vector_multi_vector(
   Core::LinAlg::Import importer(*redundant_map, mv2.get_map());
   // import values to global mv2
   mv2glob.import(mv2, importer, Core::LinAlg::CombineMode::insert);
+
+  Core::LinAlg::SparseMatrix mat = [&]()
+  {
+    if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() !=
+        Core::LinAlg::SparseMatrix::StorageProfile::static_profile)
+      return Core::LinAlg::SparseMatrix(mv1map, glob_numnonzero, false);
+
+    // Count distinct nonzero positions across all vectors and MPI ranks of mv2.
+    int possible_columns = 0;
+    for (int mm = 0; mm < numvals; ++mm)
+      for (int vv = 0; vv < mv2.num_vectors(); ++vv)
+        if (mv2glob.get_vector(vv).local_values_as_span()[mm] != 0.0)
+        {
+          ++possible_columns;
+          break;
+        }
+
+    // Any nonzero row of mv1 may need all these columns; an all-zero row needs none.
+    std::vector<int> capacities(nummyrows);
+    for (int rr = 0; rr < nummyrows; ++rr)
+      for (int vv = 0; vv < mv1.num_vectors(); ++vv)
+        if (mv1.get_vector(vv).local_values_as_span()[rr] != 0.0)
+        {
+          capacities[rr] = possible_columns;
+          break;
+        }
+    return Core::LinAlg::SparseMatrix(
+        mv1map, capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile, false);
+  }();
 
   //--------------------------------------------------------
   // compute mat by multiplying upright mv1 with lying mv2^T:
