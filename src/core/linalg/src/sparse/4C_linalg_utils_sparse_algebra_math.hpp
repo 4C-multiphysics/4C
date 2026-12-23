@@ -49,7 +49,8 @@ namespace Core::LinAlg
    \param A          (in)     : Matrix to add to B (must have Filled()==true)
    \param transposeA (in)     : flag indicating whether transposed of A should be used
    \param scalarA    (in)     : scaling factor for A
-   \param B          (in/out) : Matrix to be added to (must have Filled()==false)
+   \param B          (in/out) : Matrix to be added to; a static matrix is resized to fit new
+                              column indices before assembly if necessary
    \param scalarB    (in)     : scaling factor for B
    */
   void matrix_add(const Core::LinAlg::SparseMatrix& A, const bool transposeA, const double scalarA,
