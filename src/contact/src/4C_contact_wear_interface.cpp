@@ -3601,6 +3601,7 @@ void Wear::WearInterface::initialize()
     cnode->mo_data().get_d().clear();
     cnode->mo_data().get_m().clear();
     cnode->mo_data().get_mmod().clear();
+    cnode->mo_data().interface_weight() = 0.0;
 
     // reset derivative maps of normal vector
     for (int j = 0; j < (int)((cnode->data().get_deriv_n()).size()); ++j)
