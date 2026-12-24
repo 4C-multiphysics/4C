@@ -82,7 +82,7 @@ void Discret::Elements::Shell7pScatraType::setup_element_definition(
   defsgeneral[Core::FE::CellType::quad4] = all_of({
       parameter<int>("MAT"),
       parameter<double>("THICK"),
-      parameter<std::vector<std::string>>("EAS", {.size = 5}),
+      Solid::Utils::Shell::ReadElement::eas_input_spec(),
       parameter<double>("SDC"),
       parameter<bool>("USE_ANS", {.default_value = false}),
       parameter<std::optional<std::vector<double>>>("RAD", {.size = 3}),
@@ -97,7 +97,7 @@ void Discret::Elements::Shell7pScatraType::setup_element_definition(
   defsgeneral[Core::FE::CellType::quad8] = all_of({
       parameter<int>("MAT"),
       parameter<double>("THICK"),
-      parameter<std::vector<std::string>>("EAS", {.size = 5}),
+      Solid::Utils::Shell::ReadElement::eas_input_spec(),
       parameter<double>("SDC"),
       parameter<bool>("USE_ANS", {.default_value = false}),
       parameter<std::optional<std::vector<double>>>("RAD", {.size = 3}),
@@ -112,7 +112,7 @@ void Discret::Elements::Shell7pScatraType::setup_element_definition(
   defsgeneral[Core::FE::CellType::quad9] = all_of({
       parameter<int>("MAT"),
       parameter<double>("THICK"),
-      parameter<std::vector<std::string>>("EAS", {.size = 5}),
+      Solid::Utils::Shell::ReadElement::eas_input_spec(),
       parameter<double>("SDC"),
       parameter<bool>("USE_ANS", {.default_value = false}),
       parameter<std::optional<std::vector<double>>>("RAD", {.size = 3}),
@@ -351,14 +351,11 @@ bool Discret::Elements::Shell7pScatra::read_element(const std::string& eletype,
   if (thickness_ <= 0) FOUR_C_THROW("Shell element thickness needs to be > 0");
   shell_data.thickness = thickness_;
 
-  // extract number of EAS parameters for different locking types
-  Solid::Elements::ShellLockingTypes locking_types = {};
-  if (container.get_if<std::vector<std::string>>("EAS") != nullptr)
-  {
-    eletech_.insert(Solid::EleTech::eas);
-    Solid::Utils::Shell::ReadElement::read_and_set_locking_types(
-        distype_, container, locking_types);
-  }
+  // Number of EAS parameters for the different locking types. Without EAS parameters the element
+  // uses the displacement-based formulation.
+  const Solid::Elements::ShellLockingTypes locking_types =
+      Solid::Utils::Shell::ReadElement::read_locking_types(distype_, container);
+  if (locking_types.total > 0) eletech_.insert(Solid::EleTech::eas);
 
   // set calculation interface pointer
   shell_interface_ = Shell7pFactory::provide_shell7p_calculation_interface(*this, eletech_);
