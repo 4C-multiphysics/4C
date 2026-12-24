@@ -325,44 +325,24 @@ namespace CONTACT
     void evaluate_force(CONTACT::ParamsInterface& cparams) override;
 
     /*!
-    \brief Update active set and check for convergence
+    \brief Update the active set in the outer loop of the fixed-point active set strategy
 
-    In this function we loop over all interfaces and then over all
-    source nodes to check, whether the assumption of them being active
-    or inactive respectively has been correct. If a single node changes
-    state, the active set is adapted accordingly and the convergence
-    flag is kept on false. Here we have the "standard" case of two
-    nested iteration loops, and as a consequence this method is
-    called AFTER convergence of the inner Newton iteration. If there
-    is a change in the active set, another full Newton iteration has
-    to be performed for the current time / load step.
-
+    Only used without semi-smooth Newton: the active set is kept fixed during the Newton iteration
+    and updated here after its convergence. If it changes, the Newton iteration is repeated.
     */
-    void update_active_set() override;
+    void update_active_set_fixed_point();
 
     /*!
-    \brief Update active set and check for convergence
+    \brief Update the contact state for the current displacement state
 
-    In this function we loop over all interfaces and then over all
-    source nodes to check, whether the assumption of them being active
-    or inactive respectively has been correct. If a single node changes
-    state, the active set is adapted accordingly and the convergence
-    flag is kept on false.
-
-    Here we have the semi-smooth Newton case
-    with one combined iteration loop for active set search and large
-    deformations. As a consequence this method is called AFTER each
-    (not yet converged) Newton step. If there is a change in the active
-    set or the residual and displacement increment norm are still above their limits,
-    another Newton step has to be performed.
-
-    \note We use the flag \c firstStepPredictor to overwrite the active set status
-    for each node in the predictor of the first time step (or the first time step
-    after a restart).
-
-    \param[in] firstStepPredictor Boolean flag to indicate the predictor step in the first time step
+    Called in every contact evaluation. With semi-smooth Newton:
+    1. update the active nodes,
+    2. evaluate the relative movement of the resulting active nodes,
+    3. update the stick/slip status of the active nodes.
+    With the fixed-point strategy, only the relative movement is evaluated, since the active set is
+    kept fixed until update_active_set_fixed_point().
     */
-    void update_active_set_semi_smooth(const bool firstStepPredictor = false) override;
+    void update_contact_state(bool use_initial_active_set) override;
 
     /*!
     \brief Reset active set status for next time step
@@ -375,8 +355,6 @@ namespace CONTACT
       activesetsteps_ = 1;
       return;
     }
-
-    void predict_relative_movement() override;
 
     /*!
     \brief Return matrix T
