@@ -1134,20 +1134,20 @@ Core::LinAlg::Matrix<6, 1> Mat::MultiplicativeSplitDefgradElastHyper::evaluate_o
   return dstressdx;
 }
 
-void Mat::MultiplicativeSplitDefgradElastHyper::stress_temperature_modulus_and_deriv(
-    Core::LinAlg::SymmetricTensor<double, 3, 3>& stm,
-    Core::LinAlg::SymmetricTensor<double, 3, 3>& stm_dT, const int gp)
+Mat::StressTemperatureModulus
+Mat::MultiplicativeSplitDefgradElastHyper::evaluate_stress_temperature_modulus(double temperature,
+    const DeformationState& deformation_state, const EvaluationContext<3>& context, const int gp,
+    const int eleGID)
 {
   // this contribution is intentionally neglected so far.
-  stm.fill(0.0);
-  stm_dT.fill(0.0);
+  return {};
 }
 
-Mat::HeatSource Mat::MultiplicativeSplitDefgradElastHyper::evaluate_additional_heat_source(
-    const EvaluationContext<3>& context, const int gp, const int eleGID,
-    const Core::LinAlg::Matrix<3, 3>* current_defgrad, const double current_temperature)
+Mat::InternalDissipation Mat::MultiplicativeSplitDefgradElastHyper::evaluate_internal_dissipation(
+    const double temperature, const DeformationState& deformation_state,
+    const EvaluationContext<3>& context, const int gp, const int eleGID)
 {
-  HeatSource heat_source;
+  InternalDissipation dissipation;
 
   // References to vector of inelastic contributions and inelastic deformation gradients
   const auto& facdefgradin = inelastic_->fac_def_grad_in();
@@ -1163,19 +1163,20 @@ Mat::HeatSource Mat::MultiplicativeSplitDefgradElastHyper::evaluate_additional_h
             std::dynamic_pointer_cast<Mat::InelasticDefgradTransvIsotropElastViscoplast>(
                 facdefgradin[0].second))
     {
-      heat_source = viscoplastic_factor->evaluate_taylor_quinney_heat_source(context, gp, eleGID,
-          current_defgrad, Core::LinAlg::identity_matrix<3>(), current_temperature);
+      dissipation = viscoplastic_factor->evaluate_internal_dissipation(context, gp, eleGID,
+          deformation_state.defgrad(),
+          Core::LinAlg::get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>),
+          temperature);
     }
   }
   else if (num_contributions > 1)
   {
-    FOUR_C_THROW(
-        "Evaluation of additional heat source is only implemented for a single factor so far.");
+    FOUR_C_THROW("Evaluation of the dissipation is only implemented for a single factor so far.");
   }
   else
     FOUR_C_THROW("You should not be here");
 
-  return heat_source;
+  return dissipation;
 }
 /*--------------------------------------------------------------------*
  *--------------------------------------------------------------------*/
