@@ -9,7 +9,7 @@
 
 #include "4C_comm_mpi_utils.hpp"
 #include "4C_global_data.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_particle_algorithm.hpp"
 #include "4C_particle_engine_communication_utils.hpp"
 #include "4C_particle_engine_container.hpp"
@@ -201,17 +201,17 @@ void Particle::ParticleInteractionDEM::setup_particle_interaction_writer()
 {
   if (writeparticleenergy_)
   {
-    // register specific runtime csv writer
-    particleinteractionwriter_->register_specific_runtime_csv_writer("particle-energy");
-
-    // get specific runtime csv writer
-    Core::IO::RuntimeCsvWriter* runtime_csv_writer =
-        particleinteractionwriter_->get_specific_runtime_csv_writer("particle-energy");
-
-    // register all data vectors
-    runtime_csv_writer->register_data_vector("kin_energy", 1, 10);
-    runtime_csv_writer->register_data_vector("grav_pot_energy", 1, 10);
-    runtime_csv_writer->register_data_vector("elast_pot_energy", 1, 10);
+    // register specific runtime csv writer with all data columns
+    particleinteractionwriter_->register_specific_runtime_csv_writer("particle-energy",
+        {
+            {.name = "kin_energy", .type = Core::IO::CsvValueType::scientific, .precision = 10},
+            {.name = "grav_pot_energy",
+                .type = Core::IO::CsvValueType::scientific,
+                .precision = 10},
+            {.name = "elast_pot_energy",
+                .type = Core::IO::CsvValueType::scientific,
+                .precision = 10},
+        });
   }
 }
 
@@ -518,14 +518,13 @@ void Particle::ParticleInteractionDEM::evaluate_particle_energy() const
     elastpotenergy = Core::Communication::sum_all(localelastpotenergy, comm_);
   }
 
-  // get specific runtime csv writer
-  Core::IO::RuntimeCsvWriter* runtime_csv_writer =
-      particleinteractionwriter_->get_specific_runtime_csv_writer("particle-energy");
-
-  // append data vector
-  runtime_csv_writer->append_data_vector("kin_energy", kinenergy);
-  runtime_csv_writer->append_data_vector("grav_pot_energy", gravpotenergy);
-  runtime_csv_writer->append_data_vector("elast_pot_energy", elastpotenergy);
+  // stage the values of the current step, they are written with the other particle output
+  particleinteractionwriter_->set_specific_runtime_csv_values(
+      "particle-energy", {
+                             {"kin_energy", kinenergy},
+                             {"grav_pot_energy", gravpotenergy},
+                             {"elast_pot_energy", elastpotenergy},
+                         });
 }
 
 void Particle::ParticleInteractionDEM::evaluate_particle_kinetic_energy(double& kineticenergy) const

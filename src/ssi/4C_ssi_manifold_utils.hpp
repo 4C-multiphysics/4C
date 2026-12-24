@@ -11,7 +11,7 @@
 #include "4C_config.hpp"
 
 #include "4C_coupling_adapter.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_linalg_vector.hpp"
 #include "4C_ssi_utils.hpp"
 
@@ -206,7 +206,7 @@ namespace SSI
     //@}
 
     //! write coupling fluxes (inflow into manifold) to csv file
-    void output() const;
+    void output();
 
     //! return all scatra-scatra manifold coupling operators
     std::vector<std::shared_ptr<SSI::ManifoldScaTraCoupling>>& scatra_manifold_couplings()
@@ -290,7 +290,7 @@ namespace SSI
     //@}
 
     // writes evaluated data to output
-    std::optional<Core::IO::RuntimeCsvWriter> runtime_csvwriter_;
+    std::optional<Core::IO::CsvWriter> runtime_csvwriter_;
 
     //! scatra problem
     std::shared_ptr<Adapter::ScaTraBaseAlgorithm> scatra_;

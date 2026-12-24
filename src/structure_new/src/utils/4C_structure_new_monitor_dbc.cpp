@@ -13,8 +13,8 @@
 #include "4C_fem_geometry_element_volume.hpp"
 #include "4C_global_data.hpp"
 #include "4C_io.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_io_pstream.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
 #include "4C_io_yaml.hpp"
 #include "4C_linalg_utils_sparse_algebra_manipulation.hpp"
 #include "4C_structure_new_dbc.hpp"
@@ -250,15 +250,29 @@ void Solid::MonitorDbc::setup()
     {
       case IOMonitorStructureDBC::FileType::csv:
       {
-        dbc_monitor_csvwriter_.emplace_back(std::make_unique<Core::IO::RuntimeCsvWriter>(
-            Core::Communication::my_mpi_rank(get_comm()),
-            *Global::Problem::instance()->output_control_file(),
-            rcond.node_set_name() + "_monitor_dbc"));
         const int csv_precision = 16;
-        dbc_monitor_csvwriter_.back()->register_data_vector("ref_area", 1, csv_precision);
-        dbc_monitor_csvwriter_.back()->register_data_vector("curr_area", 1, csv_precision);
-        dbc_monitor_csvwriter_.back()->register_data_vector("f", 3, csv_precision);
-        dbc_monitor_csvwriter_.back()->register_data_vector("m", 3, csv_precision);
+        dbc_monitor_csvwriter_.emplace_back(
+            std::make_unique<Core::IO::CsvWriter>(Core::IO::create_csv_writer(get_comm(),
+                *Global::Problem::instance()->output_control_file(),
+                rcond.node_set_name() + "_monitor_dbc", "step",
+                {
+                    {.name = "step", .type = Core::IO::CsvValueType::integer},
+                    {.name = "time", .precision = 6},
+                    {.name = "curr_area",
+                        .type = Core::IO::CsvValueType::scientific,
+                        .precision = csv_precision},
+                    {.name = "f",
+                        .num_components = 3,
+                        .type = Core::IO::CsvValueType::scientific,
+                        .precision = csv_precision},
+                    {.name = "m",
+                        .num_components = 3,
+                        .type = Core::IO::CsvValueType::scientific,
+                        .precision = csv_precision},
+                    {.name = "ref_area",
+                        .type = Core::IO::CsvValueType::scientific,
+                        .precision = csv_precision},
+                })));
         break;
       }
       case IOMonitorStructureDBC::FileType::yaml:
@@ -380,13 +394,14 @@ void Solid::MonitorDbc::execute(Core::IO::DiscretizationWriter& writer)
     {
       case IOMonitorStructureDBC::FileType::csv:
       {
-        std::map<std::string, std::vector<double>> output_data;
-        output_data["ref_area"] = {area_ref};
-        output_data["curr_area"] = {area_curr};
-        output_data["f"] = rforce_vec;
-        output_data["m"] = rmoment_vec;
-        dbc_monitor_csvwriter_[condition_counter]->write_data_to_file(
-            gstate_ptr_->get_time_n(), gstate_ptr_->get_step_n(), output_data);
+        dbc_monitor_csvwriter_[condition_counter]->write_row({
+            {"step", std::vector<std::int64_t>{gstate_ptr_->get_step_n()}},
+            {"time", std::vector<double>{gstate_ptr_->get_time_n()}},
+            {"ref_area", std::vector<double>{area_ref}},
+            {"curr_area", std::vector<double>{area_curr}},
+            {"f", rforce_vec},
+            {"m", rmoment_vec},
+        });
 
         break;
       }
