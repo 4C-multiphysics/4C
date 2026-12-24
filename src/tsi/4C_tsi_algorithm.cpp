@@ -163,9 +163,10 @@ void TSI::Algorithm::output(bool forced_writerestart)
   thermo_field()->output(forced_writerestart);
   structure_field()->output(forced_writerestart);
 
-  // the Lagrange contact strategy is not part of the structure field, so its runtime output is
-  // written here
+  // the Lagrange contact strategy is not part of the structure field, so its runtime output and
+  // restart data are written here
   write_contact_runtime_output();
+  write_contact_restart(forced_writerestart);
 }
 
 void TSI::Algorithm::time_loop()
@@ -387,6 +388,42 @@ void TSI::Algorithm::write_contact_runtime_output()
   contact_strategy_lagrange_->compute_contact_tractions();
   contact_strategy_lagrange_->append_runtime_output(*contact_vtu_writer_);
   contact_vtu_writer_->write_to_disk(time(), step());
+}
+
+void TSI::Algorithm::write_contact_restart(bool forced_writerestart)
+{
+  if (contact_strategy_lagrange_ == nullptr) return;
+
+  // the fields write no restart at the initial step
+  if (step() == problem_->restart()) return;
+
+  const int restart_every = problem_->tsi_dynamic_params().get<int>("RESTARTEVERY");
+  const bool is_regular_restart_step = restart_every > 0 and step() % restart_every == 0;
+
+  // the regular output writes the restart only at regular restart steps
+  if (not forced_writerestart and not is_regular_restart_step) return;
+
+  // a forced restart at a regular restart step has already been written by the regular output
+  if (forced_writerestart and is_regular_restart_step) return;
+
+  std::map<std::string, std::shared_ptr<Core::LinAlg::Vector<double>>> restart_vectors;
+  contact_strategy_lagrange_->do_write_restart(restart_vectors, forced_writerestart);
+
+  // the contact restart data is stored next to the structural restart data
+  const auto writer = structure_field()->disc_writer();
+  // the contact maps may be rebuilt between restart steps, so drop the cached maps to keep the
+  // writer from accumulating them
+  writer->clear_map_cache();
+  for (const auto& [name, vector] : restart_vectors) writer->write_vector(name, vector);
+}
+
+void TSI::Algorithm::read_contact_restart(int step)
+{
+  if (contact_strategy_lagrange_ == nullptr) return;
+
+  Core::IO::DiscretizationReader reader(
+      *structure_field()->discretization(), problem_->input_control_file(), step);
+  contact_strategy_lagrange_->do_read_restart(reader, *structure_field()->dispn());
 }
 
 void TSI::Algorithm::post_setup()
