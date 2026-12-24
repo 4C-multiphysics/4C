@@ -1502,8 +1502,8 @@ namespace Mat
      * isotropic)
      * @param[in] thermal_expansion_coefficient Isotropic thermal expansion coefficient (provided by
      * the parent material)
-     * @param[in] ref_temperature Reference temperature for thermal expansion (provided by the
-     * parent material)
+     * @param[in] ref_temperature Reference temperature for the specified material parameters
+     * (provided by the parent material)
      */
 
     explicit InelasticDefgradTransvIsotropElastViscoplast(Core::Mat::PAR::Parameter* params,
@@ -1655,9 +1655,8 @@ namespace Mat
     /// thermal expansion coefficient
     const double thermal_expansion_coefficient_;
 
-    /// reference temperature for thermal expansion
+    /// reference temperature for the specified material parameters
     const double ref_temperature_;
-
 
     //! map to elastic materials/potential summands (only isotropic)
     std::vector<std::shared_ptr<Mat::Elastic::Summand>> potsumel_;

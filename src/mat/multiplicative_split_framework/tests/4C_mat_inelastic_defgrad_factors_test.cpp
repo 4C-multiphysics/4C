@@ -60,7 +60,6 @@ namespace
     double init_yield_strength = 2.0e4;
     double isotrop_harden_prefac = 5.0e3;
     double isotrop_harden_exp = 0.2;
-    double ref_temperature = 293.0;
     double melt_temperature = 1793.0;
     double temperature_sens = 1.03;
   };
@@ -241,7 +240,6 @@ namespace
         "ISOTROP_HARDEN_PREFAC", setup.viscoplastic_law_params.isotrop_harden_prefac);
     viscoplastic_law_data.add(
         "ISOTROP_HARDEN_EXP", setup.viscoplastic_law_params.isotrop_harden_exp);
-    viscoplastic_law_data.add("REF_TEMPERATURE", setup.viscoplastic_law_params.ref_temperature);
     viscoplastic_law_data.add("MELT_TEMPERATURE", setup.viscoplastic_law_params.melt_temperature);
     viscoplastic_law_data.add("TEMPERATURE_SENS", setup.viscoplastic_law_params.temperature_sens);
     problem.materials()->insert(viscoplastic_law_id,
@@ -249,7 +247,8 @@ namespace
             Core::Materials::MaterialType::mvl_reformulated_Johnson_Cook, viscoplastic_law_data));
 
     auto viscoplastic_law = std::make_shared<Mat::Viscoplastic::ReformulatedJohnsonCook>(
-        problem.materials()->parameter_by_id(viscoplastic_law_id), error_registration_settings);
+        problem.materials()->parameter_by_id(viscoplastic_law_id), setup.ref_temperature,
+        error_registration_settings);
 
     std::vector<std::shared_ptr<Mat::Elastic::Summand>> pot_sum_el;
     pot_sum_el.emplace_back(Mat::Elastic::Summand::factory(200));
@@ -296,7 +295,6 @@ namespace
         .init_yield_strength = 792.0,
         .isotrop_harden_prefac = 510.0,
         .isotrop_harden_exp = 0.26,
-        .ref_temperature = 293.0,
         .melt_temperature = 1793.0,
         .temperature_sens = 1.03,
     };
@@ -2358,7 +2356,6 @@ namespace
         .init_yield_strength = 792.0,
         .isotrop_harden_prefac = 510.0,
         .isotrop_harden_exp = 0.26,
-        .ref_temperature = 293.0,
         .melt_temperature = 1000.0,
         .temperature_sens = 0.1};
 
@@ -2618,7 +2615,6 @@ namespace
         .init_yield_strength = 792.0,
         .isotrop_harden_prefac = 510.0,
         .isotrop_harden_exp = 0.26,
-        .ref_temperature = 293.0,
         .melt_temperature = 1000.0,
         .temperature_sens = 0.1};
 
@@ -3205,7 +3201,6 @@ namespace
         .init_yield_strength = 792.0,
         .isotrop_harden_prefac = 510.0,
         .isotrop_harden_exp = 0.26,
-        .ref_temperature = 293.0,
         .melt_temperature = 1793.0,
         .temperature_sens = 1.03};
 
