@@ -49,6 +49,8 @@ void Discret::Elements::Shell7pEleCalcEas<distype>::setup(Core::Elements::Elemen
   eas_iteration_data_.invDTilde_.shape(locking_types_.total, locking_types_.total);
   eas_iteration_data_.transL_.shape(
       locking_types_.total, Shell::Internal::numdofperelement<distype>);
+  eas_iteration_data_.alpha_inc_.shape(locking_types_.total, 1);
+  alpha_converged_.shape(locking_types_.total, 1);
 
   //  set up of materials with GP data (e.g., history variables)
   solid_material.setup(intpoints_midsurface_.num_points(), read_fibers(container),
@@ -102,6 +104,10 @@ void Discret::Elements::Shell7pEleCalcEas<distype>::unpack(
 
   extract_from_pack(buffer, old_step_length_);
   extract_from_pack(buffer, cur_thickness_director_);
+
+  // a packed state is a converged one: alpha_ is the converged value and there is no increment
+  alpha_converged_ = eas_iteration_data_.alpha_;
+  eas_iteration_data_.alpha_inc_.shape(eas_iteration_data_.alpha_.numRows(), 1);
 }
 
 template <Core::FE::CellType distype>
@@ -128,6 +134,12 @@ void Discret::Elements::Shell7pEleCalcEas<distype>::reset_to_last_converged(
     Core::Elements::Element& ele, Mat::So3Material& solid_material)
 {
   solid_material.reset_step();
+
+  // the time integrator resets the global state vectors to the last converged step; the condensed
+  // EAS parameters live in the element and have to be reset here
+  eas_iteration_data_.alpha_ = alpha_converged_;
+  eas_iteration_data_.alpha_inc_.putScalar(0.0);
+  old_step_length_ = 0.0;
 }
 
 template <Core::FE::CellType distype>
@@ -673,43 +685,35 @@ void Discret::Elements::Shell7pEleCalcEas<distype>::recover(Core::Elements::Elem
   // get access to the interface parameters
   double step_length = interface_ptr.get_step_length();
 
-  // access general EAS history stuff stored in element
-  Core::LinAlg::SerialDenseMatrix delta_alpha(locking_types_.total, 1);
+  Core::LinAlg::SerialDenseMatrix& alpha_inc = eas_iteration_data_.alpha_inc_;
 
-  // if it is a default step, we have to recover the condensed solution vectors
+  // The default step of a Newton iteration recovers the condensed EAS increment for the full
+  // step length and applies it scaled by the actual step length. A subsequent line search step
+  // only changes the step length, so the already recovered increment is rescaled:
+  //   alpha_new = alpha_old - old_step * alpha_inc + new_step * alpha_inc
+  double increment_factor = step_length;
   if (interface_ptr.is_default_step())
   {
     // first, store the eas state of the previous accepted Newton step
     interface_ptr.sum_into_my_previous_sol_norm(NOX::Nln::StatusTest::quantity_eas,
         locking_types_.total, eas_iteration_data_.alpha_.values(), ele.owner());
 
-    // compute the EAS increment delta_alpha
     Shell::evaluate_alpha_increment<distype>(
-        eas_iteration_data_, locking_types_.total, residual, delta_alpha);
-    // update alpha += step_length * delta_alpha
-    delta_alpha.scale(step_length);
-    eas_iteration_data_.alpha_ += delta_alpha;
+        eas_iteration_data_, locking_types_.total, residual, alpha_inc);
   }
-  // if it is no default step, we can correct the update and the current eas state without the
-  // need for any matrix-vector products.
   else
   {
-    // The first step has to be a default step!
-    if (old_step_length_ < 0.0) FOUR_C_THROW("The old step length was not defined!");
-    // if this is no full step, we have to adjust the length of the enhanced assumed strain
-    // incremental step.
-    // undo the previous step:
-    //            alpha_new = alpha_old - old_step * delta_alpha
-    // and update the solution variable with the new step length:
-    //           alpha_new = alpha_new + new_step * delta_alpha
-    delta_alpha.scale(step_length - old_step_length_);
-    eas_iteration_data_.alpha_ += delta_alpha;
+    increment_factor = step_length - old_step_length_;
   }
+
+  Core::LinAlg::SerialDenseMatrix scaled_increment = alpha_inc;
+  scaled_increment.scale(increment_factor);
+  eas_iteration_data_.alpha_ += scaled_increment;
 
   // Check if delta alpha is tested and if yes, calculate the element
   // contribution to the norm
   interface_ptr.sum_into_my_update_norm(NOX::Nln::StatusTest::quantity_eas, locking_types_.total,
-      delta_alpha.values(), eas_iteration_data_.alpha_.values(), step_length, ele.owner());
+      alpha_inc.values(), eas_iteration_data_.alpha_.values(), step_length, ele.owner());
 
   // save the old step length
   old_step_length_ = step_length;
@@ -728,7 +732,10 @@ void Discret::Elements::Shell7pEleCalcEas<distype>::update(Core::Elements::Eleme
 
   // No need to update alpha here. Update is called to copy states from t_{n+1} to
   // t_{n} after the time step and output Hence, there are no more Newton iterations that would
-  // require an update of alpha
+  // require an update of alpha. The step is accepted, so alpha is the converged state that a
+  // repeated step falls back to.
+  alpha_converged_ = eas_iteration_data_.alpha_;
+  eas_iteration_data_.alpha_inc_.putScalar(0.0);
 
   // calculate and update inelastic deformation gradient if needed
   if (solid_material.uses_extended_update())
