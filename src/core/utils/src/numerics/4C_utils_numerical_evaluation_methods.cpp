@@ -68,29 +68,11 @@ Core::Utils::evaluate_function_and_derivatives_central_differences(
 
   double f_i_minus_1 = func(x - delta_x);
   double f_i_plus_1 = func(x + delta_x);
-  f_df_ddf.val_deriv_funct = first_derivative_central_differences(f_i_minus_1, f_i_plus_1, delta_x);
+  f_df_ddf.val_deriv_funct = (f_i_plus_1 - f_i_minus_1) / (2 * delta_x);
   f_df_ddf.val_deriv_deriv_funct =
-      second_derivative_central_differences(f_i_minus_1, f_df_ddf.val_funct, f_i_plus_1, delta_x);
+      (f_i_plus_1 - 2 * f_df_ddf.val_funct + f_i_minus_1) / (delta_x * delta_x);
 
   return f_df_ddf;
-}
-
-/*----------------------------------------------------------------------*
- *----------------------------------------------------------------------*/
-double Core::Utils::first_derivative_central_differences(
-    const double f_i_minus_1, const double f_i_plus_1, const double delta_x)
-{
-  double dfdx = (f_i_plus_1 - f_i_minus_1) / (2 * delta_x);
-  return dfdx;
-}
-
-/*----------------------------------------------------------------------*
- *----------------------------------------------------------------------*/
-double Core::Utils::second_derivative_central_differences(
-    const double f_i_minus_1, const double f_i, const double f_i_plus_1, const double delta_x)
-{
-  double ddfddx = (f_i_plus_1 - 2 * f_i + f_i_minus_1) / (delta_x * delta_x);
-  return ddfddx;
 }
 
 /*----------------------------------------------------------------------*
