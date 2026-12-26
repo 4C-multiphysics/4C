@@ -13,9 +13,7 @@
 #include "4C_linalg_sparseoperator.hpp"
 #include "4C_linalg_vector.hpp"
 
-#include <Epetra_Operator.h>
-
-#include <memory>
+#include <Thyra_LinearOpBase_decl.hpp>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -43,11 +41,11 @@ namespace Core::LinearSolver
     virtual void setup(
         Core::LinAlg::SparseOperator& matrix, Core::LinAlg::MultiVector<double>& b) = 0;
 
-    /// linear operator used for preconditioning
-    virtual std::shared_ptr<Epetra_Operator> prec_operator() const = 0;
+    virtual Teuchos::RCP<const Thyra::LinearOpBase<double>> prec_operator() const = 0;
   };
 }  // namespace Core::LinearSolver
 
 FOUR_C_NAMESPACE_CLOSE
+
 
 #endif
