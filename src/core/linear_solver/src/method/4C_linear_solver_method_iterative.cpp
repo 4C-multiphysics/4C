@@ -105,19 +105,16 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
   using OP = Epetra_Operator;
   using LinearProblem = Belos::LinearProblem<double, MV, OP>;
 
-  Teuchos::RCP<OP> a = Teuchos::make_rcp<Core::LinearSolver::EpetraOperatorAdapter>(a_);
+  auto prec = Teuchos::rcp(preconditioner_->prec_operator());
+  auto a = Teuchos::make_rcp<Core::LinearSolver::EpetraOperatorAdapter>(a_);
+  auto solution = Teuchos::rcpFromRef(x.get_epetra_multi_vector());
+  auto b = Teuchos::rcpFromRef(b_->get_epetra_multi_vector());
 
-  auto problem =
-      Teuchos::make_rcp<LinearProblem>(a, Teuchos::rcpFromRef(x.get_epetra_multi_vector()),
-          Teuchos::rcpFromRef(b_->get_epetra_multi_vector()));
-
+  auto problem = Teuchos::make_rcp<LinearProblem>(a, solution, b);
   if (preconditioner_ != nullptr)
   {
-    auto belosPrec =
-        Teuchos::make_rcp<Belos::EpetraPrecOp>(Teuchos::rcp(preconditioner_->prec_operator()));
-    problem->setRightPrec(belosPrec);
+    problem->setRightPrec(Teuchos::make_rcp<Belos::EpetraPrecOp>(prec));
   }
-
   const bool set = problem->setProblem();
   if (set == false)
     FOUR_C_THROW("Core::LinearSolver::BelosSolver: Iterative solver failed to set up correctly.");
@@ -217,6 +214,8 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
       }
     }
   }
+
+  x = Core::LinAlg::MultiVector<double>(*solution);
 
   return 0;
 }
