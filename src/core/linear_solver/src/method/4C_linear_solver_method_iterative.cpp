@@ -32,8 +32,6 @@
 
 FOUR_C_NAMESPACE_OPEN
 
-using BelosVectorType = Epetra_MultiVector;
-using BelosMatrixType = Epetra_Operator;
 
 //----------------------------------------------------------------------------------
 //----------------------------------------------------------------------------------
@@ -103,12 +101,15 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
 {
   Teuchos::ParameterList& belist = params().sublist("Belos Parameters");
 
-  Teuchos::RCP<Epetra_Operator> a =
-      Teuchos::make_rcp<Core::LinearSolver::EpetraOperatorAdapter>(a_);
+  using MV = Epetra_MultiVector;
+  using OP = Epetra_Operator;
+  using LinearProblem = Belos::LinearProblem<double, MV, OP>;
 
-  auto problem = Teuchos::make_rcp<Belos::LinearProblem<double, BelosVectorType, BelosMatrixType>>(
-      a, Teuchos::rcpFromRef(x.get_epetra_multi_vector()),
-      Teuchos::rcpFromRef(b_->get_epetra_multi_vector()));
+  Teuchos::RCP<OP> a = Teuchos::make_rcp<Core::LinearSolver::EpetraOperatorAdapter>(a_);
+
+  auto problem =
+      Teuchos::make_rcp<LinearProblem>(a, Teuchos::rcpFromRef(x.get_epetra_multi_vector()),
+          Teuchos::rcpFromRef(b_->get_epetra_multi_vector()));
 
   if (preconditioner_ != nullptr)
   {
@@ -121,7 +122,7 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
   if (set == false)
     FOUR_C_THROW("Core::LinearSolver::BelosSolver: Iterative solver failed to set up correctly.");
 
-  std::shared_ptr<Belos::SolverManager<double, BelosVectorType, BelosMatrixType>> newSolver;
+  std::shared_ptr<Belos::SolverManager<double, MV, OP>> newSolver;
 
   if (belist.isParameter("SOLVER_XML_FILE"))
   {
@@ -140,8 +141,7 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
       }
 
       newSolver =
-          std::make_shared<Belos::PseudoBlockGmresSolMgr<double, BelosVectorType, BelosMatrixType>>(
-              problem, belosSolverList);
+          std::make_shared<Belos::PseudoBlockGmresSolMgr<double, MV, OP>>(problem, belosSolverList);
     }
     else if (belosParams.isSublist("CG"))
     {
@@ -152,8 +152,7 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
       }
 
       newSolver =
-          std::make_shared<Belos::PseudoBlockCGSolMgr<double, BelosVectorType, BelosMatrixType>>(
-              problem, belosSolverList);
+          std::make_shared<Belos::PseudoBlockCGSolMgr<double, MV, OP>>(problem, belosSolverList);
     }
     else if (belosParams.isSublist("BiCGSTAB"))
     {
@@ -163,8 +162,7 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
         belosSolverList->set("Convergence Tolerance", belist.get<double>("Convergence Tolerance"));
       }
 
-      newSolver = std::make_shared<Belos::BiCGStabSolMgr<double, BelosVectorType, BelosMatrixType>>(
-          problem, belosSolverList);
+      newSolver = std::make_shared<Belos::BiCGStabSolMgr<double, MV, OP>>(problem, belosSolverList);
     }
     else
       FOUR_C_THROW("Core::LinearSolver::BelosSolver: Unknown iterative solver solver type chosen.");
@@ -178,14 +176,13 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
 
     std::string solverType = belist.get<std::string>("Solver Type");
     if (solverType == "GMRES")
-      newSolver =
-          std::make_shared<Belos::BlockGmresSolMgr<double, BelosVectorType, BelosMatrixType>>(
-              problem, Teuchos::rcpFromRef(belist));
+      newSolver = std::make_shared<Belos::BlockGmresSolMgr<double, MV, OP>>(
+          problem, Teuchos::rcpFromRef(belist));
     else if (solverType == "CG")
-      newSolver = std::make_shared<Belos::BlockCGSolMgr<double, BelosVectorType, BelosMatrixType>>(
+      newSolver = std::make_shared<Belos::BlockCGSolMgr<double, MV, OP>>(
           problem, Teuchos::rcpFromRef(belist));
     else if (solverType == "BiCGSTAB")
-      newSolver = std::make_shared<Belos::BiCGStabSolMgr<double, BelosVectorType, BelosMatrixType>>(
+      newSolver = std::make_shared<Belos::BiCGStabSolMgr<double, MV, OP>>(
           problem, Teuchos::rcpFromRef(belist));
     else
       FOUR_C_THROW("Core::LinearSolver::BelosSolver: Unknown iterative solver solver type chosen.");
