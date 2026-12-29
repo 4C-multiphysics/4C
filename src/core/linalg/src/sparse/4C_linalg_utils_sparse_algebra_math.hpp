@@ -241,7 +241,8 @@ namespace Core::LinAlg
    *
    * \param mv1 (in): First MultiVector to be used for multiplication
    * \param mv2 (in): Second MultiVector to be used for multiplication
-   * \param id (in): Flag indicating which MultiVector should be used for sparsity estimate
+   * \param id (in): Flag indicating which MultiVector should be used for the dynamic-profile
+   * sparsity estimate. Static rows reserve the support of the second MultiVector instead.
    * \param fill (in): Flag indicating whether complete should be called on result upon exit,
    * (defaults to true)
    *
