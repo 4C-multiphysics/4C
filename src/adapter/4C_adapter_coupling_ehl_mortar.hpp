@@ -201,7 +201,7 @@ namespace Adapter
 
     /// real (not weighted) gap
     void assemble_real_gap();
-    /// real (not weighted) gap derivative wrt displacements
+    /// real (not weighted) gap derivative wrt displacements; static rows fit nodal derivatives
     void assemble_real_gap_deriv();
     /// source sided nodal normals
     void assemble_normals();
@@ -209,7 +209,7 @@ namespace Adapter
     void assemble_normals_deriv();
     /// source sided tangential gradient operator
     void assemble_surf_grad();
-    /// relative and average tangential velocities and their derivatives
+    /// relative and average tangential velocities; static derivative rows fit their nodal columns
     void assemble_interface_velocities(const double dt);
     //@}
 
