@@ -134,7 +134,7 @@ namespace ScaTra
     //! explicit predictor step to obtain better starting value for Newton-Raphson iteration
     void explicit_predictor() const override;
 
-    //! extract selected rows from a sparse matrix
+    //! extract selected rows from a sparse matrix into a destination sized for their widths
     static void extract_matrix_rows(const Core::LinAlg::SparseMatrix& matrix,  //!< source matrix
         Core::LinAlg::SparseMatrix& rows,  //!< destination matrix
         const Core::LinAlg::Map& rowmap    //!< map of matrix rows to be extracted

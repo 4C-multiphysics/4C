@@ -42,7 +42,29 @@
 #include "4C_utils_enum.hpp"
 #include "4C_utils_parameter_list.hpp"
 
+#include <algorithm>
+
 FOUR_C_NAMESPACE_OPEN
+
+namespace
+{
+  Core::LinAlg::SparseMatrix allocate_extracted_rows(
+      const Core::LinAlg::SparseMatrix& source, const Core::LinAlg::Map& row_map)
+  {
+    using SparseMatrix = Core::LinAlg::SparseMatrix;
+    if (SparseMatrix::default_crs_storage_profile() != SparseMatrix::StorageProfile::static_profile)
+      return SparseMatrix(row_map, 81);
+
+    std::vector<int> capacities(row_map.num_my_elements());
+    for (int i = 0; i < row_map.num_my_elements(); ++i)
+    {
+      const int width = source.num_global_entries(row_map.gid(i));
+      if (width < 0) FOUR_C_THROW("Source matrix is missing extracted row {}", row_map.gid(i));
+      capacities[i] = std::max(81, width);
+    }
+    return SparseMatrix(row_map, capacities, SparseMatrix::StorageProfile::static_profile);
+  }
+}  // namespace
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
@@ -144,7 +166,8 @@ void ScaTra::MeshtyingStrategyS2I::condense_mat_and_rhs(
       if (lmside_ == S2I::side_source)
       {
         // initialize temporary matrix for slave-side rows of global system matrix
-        Core::LinAlg::SparseMatrix sparsematrixrowsslave(*interfacemaps_->map(1), 81);
+        auto sparsematrixrowsslave =
+            allocate_extracted_rows(*sparsematrix, *interfacemaps_->map(1));
 
         // extract slave-side rows of global system matrix into temporary matrix
         extract_matrix_rows(*sparsematrix, sparsematrixrowsslave, *interfacemaps_->map(1));
@@ -214,7 +237,8 @@ void ScaTra::MeshtyingStrategyS2I::condense_mat_and_rhs(
       else
       {
         // initialize temporary matrix for master-side rows of global system matrix
-        Core::LinAlg::SparseMatrix sparsematrixrowsmaster(*interfacemaps_->map(2), 81);
+        auto sparsematrixrowsmaster =
+            allocate_extracted_rows(*sparsematrix, *interfacemaps_->map(2));
 
         // extract master-side rows of global system matrix into temporary matrix
         extract_matrix_rows(*sparsematrix, sparsematrixrowsmaster, *interfacemaps_->map(2));
@@ -380,7 +404,8 @@ void ScaTra::MeshtyingStrategyS2I::evaluate_meshtying()
           else if (!scatratimint_->discretization()->has_condition("PointCoupling"))
           {
             // initialize temporary matrix for slave-side rows of system matrix
-            Core::LinAlg::SparseMatrix systemmatrixrowsslave(*icoup_->source_dof_map(), 81);
+            auto systemmatrixrowsslave =
+                allocate_extracted_rows(*systemmatrix, *icoup_->source_dof_map());
 
             // extract slave-side rows of system matrix into temporary matrix
             extract_matrix_rows(*systemmatrix, systemmatrixrowsslave, *icoup_->source_dof_map());
