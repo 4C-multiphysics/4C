@@ -55,6 +55,8 @@ Core::LinAlg::SparseMatrix::SparseMatrix(const Core::LinAlg::Map& rowmap, int np
   if (!rowmap.unique_gids()) FOUR_C_THROW("Row map is not unique");
 
   const bool static_profile = profile == StorageProfile::static_profile;
+  // Epetra does not expose its graph's static-profile setting through a public query.
+  storage_profile_ = profile;
   if (matrixtype_ == CRS_MATRIX)
   {
     sysmat_ =
@@ -119,6 +121,7 @@ Core::LinAlg::SparseMatrix::SparseMatrix(const Core::LinAlg::Map& rowmap,
     FOUR_C_THROW("estimate for non zero entries per row does not match the size of row map");
 
   const bool static_profile = profile == StorageProfile::static_profile;
+  storage_profile_ = profile;
   if (matrixtype_ == CRS_MATRIX)
     sysmat_ = std::make_shared<Epetra_CrsMatrix>(
         ::Copy, rowmap.get_epetra_map(), numentries.data(), static_profile);
@@ -177,7 +180,8 @@ Core::LinAlg::SparseMatrix::SparseMatrix(std::shared_ptr<Epetra_CrsMatrix> matri
 Core::LinAlg::SparseMatrix::SparseMatrix(const SparseMatrix& mat, DataAccess access)
     : explicitdirichlet_(mat.explicitdirichlet_),
       savegraph_(mat.savegraph_),
-      matrixtype_(mat.matrixtype_)
+      matrixtype_(mat.matrixtype_),
+      storage_profile_(mat.storage_profile_)
 {
   if (access == DataAccess::Copy)
   {
@@ -189,6 +193,7 @@ Core::LinAlg::SparseMatrix::SparseMatrix(const SparseMatrix& mat, DataAccess acc
     sysmat_ = mat.sysmat_;
     graph_ = mat.graph_;
     matrixtype_ = mat.matrixtype_;
+    storage_profile_ = mat.storage_profile_;
     dbcmaps_ = mat.dbcmaps_;
   }
 }
@@ -232,6 +237,7 @@ Core::LinAlg::SparseMatrix& Core::LinAlg::SparseMatrix::operator=(const SparseMa
   explicitdirichlet_ = mat.explicitdirichlet_;
   savegraph_ = mat.savegraph_;
   matrixtype_ = mat.matrixtype_;
+  storage_profile_ = mat.storage_profile_;
   dbcmaps_ = mat.dbcmaps_;
 
   if (not mat.filled())
@@ -256,6 +262,7 @@ Core::LinAlg::SparseMatrix& Core::LinAlg::SparseMatrix::operator=(const SparseMa
   }
   else
   {
+    storage_profile_ = StorageProfile::dynamic_profile;
     if (matrixtype_ == CRS_MATRIX)
       sysmat_ =
           std::make_shared<Epetra_CrsMatrix>(::Copy, mat.row_map().get_epetra_map(), 0, false);
@@ -291,6 +298,7 @@ void Core::LinAlg::SparseMatrix::assign(DataAccess access, const SparseMatrix& m
     explicitdirichlet_ = mat.explicitdirichlet_;
     savegraph_ = mat.savegraph_;
     matrixtype_ = mat.matrixtype_;
+    storage_profile_ = mat.storage_profile_;
     dbcmaps_ = mat.dbcmaps_;
   }
 }
@@ -364,6 +372,7 @@ void Core::LinAlg::SparseMatrix::reset()
     FOUR_C_THROW("matrix type is not correct");
 
   graph_ = nullptr;
+  storage_profile_ = StorageProfile::dynamic_profile;
   dbcmaps_ = nullptr;
 }
 
@@ -837,6 +846,7 @@ void Core::LinAlg::SparseMatrix::un_complete()
     ASSERT_EPETRA_CALL(mat->InsertGlobalValues(rowgid, NumEntries, Values, idx.data()));
   }
   sysmat_ = mat;
+  storage_profile_ = StorageProfile::dynamic_profile;
   graph_ = nullptr;
 }
 
@@ -917,6 +927,7 @@ void Core::LinAlg::SparseMatrix::apply_dirichlet(
       }
     }
     sysmat_ = Anew;
+    storage_profile_ = StorageProfile::dynamic_profile;
     complete();
   }
   else
@@ -1044,6 +1055,7 @@ void Core::LinAlg::SparseMatrix::apply_dirichlet(
     Core::LinAlg::Map rangemap = range_map();
     Core::LinAlg::Map domainmap = domain_map();
     sysmat_ = Anew;
+    storage_profile_ = StorageProfile::dynamic_profile;
     complete(domainmap, rangemap);
   }
   else
@@ -1172,6 +1184,7 @@ void Core::LinAlg::SparseMatrix::apply_dirichlet_with_trafo(const Core::LinAlg::
     //                     dofs in x/y/z-direction, trafo block is put at the
     //                     position of the dofs of this node, rest of row is blanked
     sysmat_ = Anew;
+    storage_profile_ = StorageProfile::dynamic_profile;
     if (complete) SparseMatrix::complete();
   }
   else

@@ -126,6 +126,148 @@ namespace
             }
   }
 
+  // Only rank zero adds a column; all ranks must still participate in a filled-graph rebuild.
+  TEST_F(SparseAlgebraStaticProfileTest, MatrixAddExtendsStaticRows)
+  {
+    const int rank = Core::Communication::my_mpi_rank(comm_);
+    const std::array gids = {2 * rank, 2 * rank + 1};
+    const std::array column_gids = {2 * rank + 100, 2 * rank + 101};
+    Core::LinAlg::Map row_map(-1, 2, gids.data(), 0, comm_);
+    Core::LinAlg::Map domain_map(-1, 2, column_gids.data(), 0, comm_);
+    Core::LinAlg::SparseMatrix added(row_map, 1, StorageProfile::static_profile);
+    if (rank == 0) added.assemble(3.0, gids[0], column_gids[1]);
+    added.complete(domain_map, row_map);
+
+    for (const bool initially_filled : {false, true})
+    {
+      Core::LinAlg::SparseMatrix result(row_map, 1, StorageProfile::static_profile, false, true);
+      if (rank == 0) result.assemble(2.0, gids[0], column_gids[0]);
+      if (initially_filled) result.complete(domain_map, row_map);
+
+      Core::LinAlg::matrix_add(added, false, 2.0, result, 0.5);
+      EXPECT_EQ(result.filled(), initially_filled);
+      EXPECT_EQ(result.storage_profile(), StorageProfile::static_profile);
+      EXPECT_FALSE(result.explicit_dirichlet());
+      EXPECT_TRUE(result.save_graph());
+      if (!result.filled()) result.complete(domain_map, row_map);
+      EXPECT_TRUE(result.domain_map().same_as(domain_map));
+      EXPECT_TRUE(result.range_map().same_as(row_map));
+
+      Core::LinAlg::matrix_add(added, false, 1.0, result, 1.0);
+      if (rank == 0)
+      {
+        int count = 0;
+        std::array<int, 2> columns{};
+        std::array<double, 2> values{};
+        result.extract_global_row_copy(gids[0], 2, count, values.data(), columns.data());
+        ASSERT_EQ(count, 2);
+        for (int i = 0; i < count; ++i)
+          EXPECT_DOUBLE_EQ(values[i], columns[i] == column_gids[0] ? 1.0 : 9.0);
+      }
+      result.zero();
+      EXPECT_TRUE(result.filled());
+      EXPECT_EQ(result.num_my_entries(0), rank == 0 ? 2 : 0);
+    }
+  }
+
+  TEST_F(SparseAlgebraStaticProfileTest, MatrixAddPreservesUnfilledRowReservations)
+  {
+    const int rank = Core::Communication::my_mpi_rank(comm_);
+    const std::array gids = {2 * rank, 2 * rank + 1};
+    const std::array column_gids = {2 * rank + 100, 2 * rank + 101};
+    Core::LinAlg::Map row_map(-1, 2, gids.data(), 0, comm_);
+    Core::LinAlg::Map domain_map(-1, 2, column_gids.data(), 0, comm_);
+    Core::LinAlg::SparseMatrix added(row_map, 1, StorageProfile::static_profile);
+    if (rank == 0) added.assemble(3.0, gids[0], column_gids[1]);
+    added.complete(domain_map, row_map);
+
+    std::vector<int> capacities{1, 4};
+    Core::LinAlg::SparseMatrix result(row_map, capacities, StorageProfile::static_profile);
+    if (rank == 0) result.assemble(2.0, gids[0], column_gids[0]);
+    Core::LinAlg::matrix_add(added, false, 1.0, result, 1.0);
+
+    EXPECT_FALSE(result.filled());
+    ASSERT_GE(result.num_allocated_global_entries(gids[1]), 4);
+    result.assemble(5.0, gids[1], column_gids[0]);
+    result.complete(domain_map, row_map);
+    EXPECT_EQ(result.num_global_entries(gids[1]), 1);
+  }
+
+  TEST_F(SparseAlgebraStaticProfileTest, MatrixAddReusesFilledGraph)
+  {
+    const int rank = Core::Communication::my_mpi_rank(comm_);
+    const std::array gids = {2 * rank, 2 * rank + 1};
+    Core::LinAlg::Map row_map(-1, 2, gids.data(), 0, comm_);
+    Core::LinAlg::SparseMatrix added(row_map, 1, StorageProfile::static_profile);
+    Core::LinAlg::SparseMatrix empty(row_map, 0, StorageProfile::static_profile);
+    Core::LinAlg::SparseMatrix result(row_map, 1, StorageProfile::static_profile);
+    if (rank == 0) added.assemble(3.0, gids[0], gids[0]);
+    result.assemble(2.0, gids[0], gids[0]);
+    added.complete();
+    empty.complete();
+    result.complete();
+
+    const auto* original_matrix = &result.epetra_matrix();
+    Core::LinAlg::matrix_add(empty, false, 1.0, result, 1.0);
+    EXPECT_EQ(&result.epetra_matrix(), original_matrix);
+    Core::LinAlg::matrix_add(added, false, 1.0, result, 1.0);
+    EXPECT_EQ(&result.epetra_matrix(), original_matrix);
+
+    int count = 0;
+    int column = -1;
+    double value = 0.0;
+    result.extract_global_row_copy(gids[0], 1, count, &value, &column);
+    ASSERT_EQ(count, 1);
+    EXPECT_EQ(column, gids[0]);
+    EXPECT_DOUBLE_EQ(value, rank == 0 ? 5.0 : 2.0);
+  }
+
+  // Exercise all three GID-only transforms with a row wider than the old 100-entry estimate.
+  TEST_F(SparseAlgebraStaticProfileTest, GidTransformsPreserveWideRows)
+  {
+    const int rank = Core::Communication::my_mpi_rank(comm_);
+    const std::array row_gids = {2 * rank, 2 * rank + 1};
+    const std::array new_row_gids = {2 * rank + 100, 2 * rank + 101};
+    Core::LinAlg::Map row_map(-1, 2, row_gids.data(), 0, comm_);
+    Core::LinAlg::Map new_row_map(-1, 2, new_row_gids.data(), 0, comm_);
+    std::vector<int> column_gids(101), new_column_gids(101);
+    for (int i = 0; i < 101; ++i)
+    {
+      column_gids[i] = 1000 + rank * 101 + i;
+      new_column_gids[i] = 2000 + rank * 101 + i;
+    }
+    Core::LinAlg::Map domain_map(-1, 101, column_gids.data(), 0, comm_);
+    Core::LinAlg::Map new_domain_map(-1, 101, new_column_gids.data(), 0, comm_);
+    Core::LinAlg::SparseMatrix source(row_map, 101, StorageProfile::static_profile);
+    if (rank == 0)
+      for (int i = 0; i < 101; ++i) source.assemble(i + 1.0, row_gids[0], column_gids[i]);
+    source.complete(domain_map, row_map);
+
+    auto row_result = Core::LinAlg::matrix_row_transform_gids(source, new_row_map);
+    auto column_result = Core::LinAlg::matrix_col_transform_gids(source, new_domain_map);
+    auto both_result =
+        Core::LinAlg::matrix_row_col_transform_gids(source, new_row_map, new_domain_map);
+    for (const auto& result : {row_result, column_result, both_result})
+    {
+      EXPECT_EQ(
+          result->storage_profile(), Core::LinAlg::SparseMatrix::default_crs_storage_profile());
+      EXPECT_EQ(result->num_my_entries(0), rank == 0 ? 101 : 0);
+      if (rank != 0) continue;
+      std::vector<int> columns(101);
+      std::vector<double> values(101);
+      int count = 0;
+      result->extract_global_row_copy(
+          result->row_map().gid(0), 101, count, values.data(), columns.data());
+      ASSERT_EQ(count, 101);
+      for (int i = 0; i < count; ++i)
+      {
+        const int expected_column = result == row_result ? column_gids[i] : new_column_gids[i];
+        EXPECT_EQ(columns[i], expected_column);
+        EXPECT_DOUBLE_EQ(values[i], i + 1.0);
+      }
+    }
+  }
+
   // A single column in each input row can produce a wide outer product. Reserve only
   // the columns actually present in each resulting row, including empty local rows.
   TEST_F(SparseAlgebraStaticProfileTest, StaticProductOfRankOneBasis)
