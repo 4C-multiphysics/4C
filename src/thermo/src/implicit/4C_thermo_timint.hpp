@@ -49,7 +49,8 @@ namespace Thermo
    * <h3> Responsibilities </h3>
    * Most importantly the base integrator manages the system state vectors and
    * matrices. It also deals with the output to files and offers method to
-   * determine forces and tangents.
+   * determine forces and tangents. Static tangent rows reserve the column DOFs
+   * of their adjacent thermal elements.
    */
   class TimInt : public Adapter
   {

@@ -35,6 +35,8 @@
 
 #include <Teuchos_Time.hpp>
 
+#include <algorithm>
+
 FOUR_C_NAMESPACE_OPEN
 
 /*----------------------------------------------------------------------*
@@ -708,8 +710,27 @@ void Coupling::VolMortar::VolMortarCoupl::evaluate_consistent_interpolation()
   /***********************************************************
    * Init P-matrices                                         *
    ***********************************************************/
-  p12_ = std::make_shared<Core::LinAlg::SparseMatrix>(*p12_dofrowmap_, 10);
-  p21_ = std::make_shared<Core::LinAlg::SparseMatrix>(*p21_dofrowmap_, 100);
+  if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() ==
+      Core::LinAlg::SparseMatrix::StorageProfile::static_profile)
+  {
+    const auto max_element_nodes = [](const Core::FE::Discretization& discretization)
+    {
+      int max_nodes = 0;
+      for (int i = 0; i < discretization.num_my_col_elements(); ++i)
+        max_nodes = std::max(max_nodes, discretization.l_col_element(i)->num_node());
+      return max_nodes;
+    };
+    // Each interpolation row receives at most the nodes of one target element.
+    p12_ = std::make_shared<Core::LinAlg::SparseMatrix>(
+        *p12_dofrowmap_, std::max(10, max_element_nodes(*dis2_)));
+    p21_ = std::make_shared<Core::LinAlg::SparseMatrix>(
+        *p21_dofrowmap_, std::max(100, max_element_nodes(*dis1_)));
+  }
+  else
+  {
+    p12_ = std::make_shared<Core::LinAlg::SparseMatrix>(*p12_dofrowmap_, 10);
+    p21_ = std::make_shared<Core::LinAlg::SparseMatrix>(*p21_dofrowmap_, 100);
+  }
 
   /***********************************************************
    * create search tree and current dops                     *

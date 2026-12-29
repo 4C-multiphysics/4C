@@ -8,6 +8,7 @@
 #include "4C_thermo_timint.hpp"
 
 #include "4C_fem_discretization_nullspace.hpp"
+#include "4C_fem_general_element.hpp"
 #include "4C_fem_general_node.hpp"
 #include "4C_global_data.hpp"
 #include "4C_io_control.hpp"
@@ -26,7 +27,9 @@
 #include <Teuchos_StandardParameterEntryValidators.hpp>
 #include <Teuchos_TimeMonitor.hpp>
 
+#include <algorithm>
 #include <iostream>
+#include <set>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -118,7 +121,31 @@ Thermo::TimInt::TimInt(const Teuchos::ParameterList& ioparams,
   raten_ = std::make_shared<Core::LinAlg::Vector<double>>(*discret_->dof_row_map(), true);
 
   // create empty matrix
-  tang_ = std::make_shared<Core::LinAlg::SparseMatrix>(*discret_->dof_row_map(), 81, true, true);
+  if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() ==
+      Core::LinAlg::SparseMatrix::StorageProfile::static_profile)
+  {
+    const auto& row_map = *discret_->dof_row_map();
+    std::vector<std::set<int>> columns_per_row(row_map.num_my_elements());
+    for (int i = 0; i < discret_->num_my_col_elements(); ++i)
+    {
+      Core::Elements::LocationArray location(discret_->num_dof_sets());
+      discret_->l_col_element(i)->location_vector(*discret_, location);
+      const auto& dofs = location[0].lm_;
+      for (const int row_gid : dofs)
+      {
+        const int row = row_map.lid(row_gid);
+        if (row >= 0) columns_per_row[row].insert(dofs.begin(), dofs.end());
+      }
+    }
+    std::vector<int> capacities;
+    capacities.reserve(columns_per_row.size());
+    for (const auto& columns : columns_per_row)
+      capacities.push_back(std::max(81, static_cast<int>(columns.size())));
+    tang_ = std::make_shared<Core::LinAlg::SparseMatrix>(row_map, capacities,
+        Core::LinAlg::SparseMatrix::StorageProfile::static_profile, true, true);
+  }
+  else
+    tang_ = std::make_shared<Core::LinAlg::SparseMatrix>(*discret_->dof_row_map(), 81, true, true);
   // we condensed the capacity matrix out of the system
 
   // -------------------------------------------------------------------
