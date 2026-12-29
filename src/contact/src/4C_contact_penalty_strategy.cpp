@@ -24,6 +24,9 @@
 #include "4C_mortar_utils.hpp"
 #include "4C_structure_new_input.hpp"
 
+#include <algorithm>
+#include <set>
+
 FOUR_C_NAMESPACE_OPEN
 
 /*----------------------------------------------------------------------*
@@ -150,6 +153,40 @@ void CONTACT::PenaltyStrategy::initialize()
   return;
 }
 
+void CONTACT::PenaltyStrategy::reserve_linz_rows()
+{
+  if (Core::LinAlg::SparseMatrix::default_crs_storage_profile() !=
+      Core::LinAlg::SparseMatrix::StorageProfile::static_profile)
+    return;
+
+  std::vector<std::set<int>> columns_per_row(gsdofrowmap_->num_my_elements());
+  for (const auto& interface : interface_)
+  {
+    for (int i = 0; i < interface->source_row_nodes()->num_my_elements(); ++i)
+    {
+      const int gid = interface->source_row_nodes()->gid(i);
+      auto* node = dynamic_cast<Node*>(interface->discret().g_node(gid));
+      if (!node) FOUR_C_THROW("Cannot find contact node {}", gid);
+
+      const auto& derivatives = node->data().get_deriv_z();
+      if (derivatives.empty()) continue;
+      for (int k = 0; k < node->num_dof(); ++k)
+      {
+        const int row = gsdofrowmap_->lid(node->dofs()[k]);
+        if (row < 0) FOUR_C_THROW("LinZ row {} is not owned locally", node->dofs()[k]);
+        for (const auto& [column, value] : derivatives.at(k)) columns_per_row[row].insert(column);
+      }
+    }
+  }
+
+  std::vector<int> capacities;
+  capacities.reserve(columns_per_row.size());
+  for (const auto& columns : columns_per_row)
+    capacities.push_back(std::max(100, static_cast<int>(columns.size())));
+  linzmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(
+      *gsdofrowmap_, capacities, Core::LinAlg::SparseMatrix::StorageProfile::static_profile);
+}
+
 /*----------------------------------------------------------------------*
  | evaluate contact and create linear system                  popp 06/09|
  *----------------------------------------------------------------------*/
@@ -235,6 +272,7 @@ void CONTACT::PenaltyStrategy::evaluate_contact(
   kteff->un_complete();
 
   // assemble contact quantities on all interfaces
+  reserve_linz_rows();
   for (const auto& interface : interface_)
   {
     // assemble global lagrangian multiplier vector
@@ -807,6 +845,7 @@ void CONTACT::PenaltyStrategy::assemble()
   if (!is_in_contact() && !was_in_contact() && !was_in_contact_last_time_step()) return;
 
   // assemble contact quantities on all interfaces
+  reserve_linz_rows();
   for (const auto& interface : interface_)
   {
     // assemble global lagrangian multiplier vector
