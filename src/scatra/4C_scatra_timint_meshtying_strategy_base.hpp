@@ -194,7 +194,7 @@ namespace ScaTra
     virtual void collect_output_data() const {};
 
     //! output solution for post-processing
-    virtual void output() const {};
+    virtual void output() {};
 
     //! output restart information
     virtual void write_restart() const {};

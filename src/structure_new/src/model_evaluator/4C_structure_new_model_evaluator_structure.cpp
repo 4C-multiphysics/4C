@@ -76,11 +76,18 @@ void Solid::ModelEvaluator::Structure::setup()
 
   if (Global::Problem::instance()->io_params().get<bool>("PER_RANK_EVAL_TIME"))
   {
-    runtime_csvwriter_rank_eval_times_ = std::make_unique<Core::IO::RuntimeCsvWriter>(
-        Core::Communication::my_mpi_rank(discret().get_comm()), discret_ptr()->writer()->output(),
-        "rank_eval_time");
-    runtime_csvwriter_rank_eval_times_->register_data_vector(
-        "RankEvalTime", Core::Communication::num_mpi_ranks(discret().get_comm()), 16);
+    runtime_csvwriter_rank_eval_times_ =
+        std::make_unique<Core::IO::CsvWriter>(Core::IO::create_csv_writer(discret().get_comm(),
+            discret_ptr()->writer()->output(), "rank_eval_time", "step",
+            {
+                {.name = "step", .type = Core::IO::CsvValueType::integer},
+                {.name = "time", .precision = 6},
+                {.name = "RankEvalTime",
+                    .num_components = static_cast<unsigned int>(
+                        Core::Communication::num_mpi_ranks(discret().get_comm())),
+                    .type = Core::IO::CsvValueType::scientific,
+                    .precision = 16},
+            }));
   }
 
 
@@ -1025,9 +1032,11 @@ void Solid::ModelEvaluator::Structure::output_rank_eval_times(
 {
   FOUR_C_ASSERT(runtime_csvwriter_rank_eval_times_ != nullptr,
       "internal error: runtime csv writer not created.");
-  std::map<std::string, std::vector<double>> output_data;
-  output_data["RankEvalTime"] = discret().get_rank_eval_times_on_root();
-  runtime_csvwriter_rank_eval_times_->write_data_to_file(time, timestep_number, output_data);
+  runtime_csvwriter_rank_eval_times_->write_row({
+      {"step", std::vector<std::int64_t>{timestep_number}},
+      {"time", std::vector<double>{time}},
+      {"RankEvalTime", discret().get_rank_eval_times_on_root()},
+  });
 }
 
 /*----------------------------------------------------------------------------*

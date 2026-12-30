@@ -1884,9 +1884,10 @@ void ScaTra::MeshtyingStrategyS2I::setup_meshtying()
   scatratimint_->discretization()->get_condition("S2IKinetics", s2ikinetics_conditions);
   kinetics_conditions_meshtying_slaveside_.clear();
   master_conditions_.clear();
-  runtime_csvwriter_.emplace(
-      Core::Communication::my_mpi_rank(scatratimint_->discretization()->get_comm()),
-      scatratimint_->disc_writer()->output(), "kinetics_interface_flux");
+  std::vector<Core::IO::CsvColumn> csv_columns = {
+      {.name = "step", .type = Core::IO::CsvValueType::integer},
+      {.name = "time", .precision = 6},
+  };
 
   for (const auto* s2imeshtying_cond : s2imeshtying_conditions)
   {
@@ -1942,8 +1943,12 @@ void ScaTra::MeshtyingStrategyS2I::setup_meshtying()
           std::stringstream condition_flux_name, condition_area_name;
           condition_flux_name << "flux_S2I_condition_" << s2ikinetics_cond_id;
           condition_area_name << "area_S2I_condition_" << s2ikinetics_cond_id;
-          runtime_csvwriter_->register_data_vector(condition_flux_name.str(), 1, 16);
-          runtime_csvwriter_->register_data_vector(condition_area_name.str(), 1, 16);
+          csv_columns.push_back({.name = condition_flux_name.str(),
+              .type = Core::IO::CsvValueType::scientific,
+              .precision = 16});
+          csv_columns.push_back({.name = condition_area_name.str(),
+              .type = Core::IO::CsvValueType::scientific,
+              .precision = 16});
 
           break;
         }
@@ -1971,6 +1976,12 @@ void ScaTra::MeshtyingStrategyS2I::setup_meshtying()
       }
     }
   }
+
+  // create csv writer now that all columns are known
+  Core::IO::sort_csv_columns_by_name(csv_columns, 2);
+  runtime_csvwriter_ = Core::IO::create_csv_writer(scatratimint_->discretization()->get_comm(),
+      scatratimint_->disc_writer()->output(), "kinetics_interface_flux", "step",
+      std::move(csv_columns));
 
   // determine type of mortar meshtying
   switch (couplingtype_)
@@ -3255,14 +3266,14 @@ void ScaTra::MeshtyingStrategyS2I::collect_output_data() const
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
-void ScaTra::MeshtyingStrategyS2I::output() const
+void ScaTra::MeshtyingStrategyS2I::output()
 {
   if (output_interface_flux_) output_interface_flux();
 }
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
-void ScaTra::MeshtyingStrategyS2I::output_interface_flux() const
+void ScaTra::MeshtyingStrategyS2I::output_interface_flux()
 {
   add_time_integration_specific_vectors();
   std::vector<const Core::Conditions::Condition*> s2ikinetics_conditions;
@@ -3310,13 +3321,17 @@ void ScaTra::MeshtyingStrategyS2I::output_interface_flux() const
       condition_flux_name << "flux_S2I_condition_" << condition_id;
       condition_area_name << "area_S2I_condition_" << condition_id;
 
-      FOUR_C_ASSERT(
-          runtime_csvwriter_.has_value(), "internal error: runtime csv writer not created.");
       output_data[condition_flux_name.str()] = {(*s2i_flux)[1]};
       output_data[condition_area_name.str()] = {boundaryint};
     }
   }
-  runtime_csvwriter_->write_data_to_file(scatratimint_->time(), scatratimint_->step(), output_data);
+
+  std::map<std::string, Core::IO::CsvValues> row = {
+      {"step", std::vector<std::int64_t>{scatratimint_->step()}},
+      {"time", std::vector<double>{scatratimint_->time()}},
+  };
+  for (const auto& [name, values] : output_data) row[name] = values;
+  runtime_csvwriter_->write_row(row);
 }
 
 /*----------------------------------------------------------------------*

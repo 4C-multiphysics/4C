@@ -11,7 +11,7 @@
 #include "4C_config.hpp"
 
 #include "4C_elch_input.hpp"
-#include "4C_io_runtime_csv_writer.hpp"
+#include "4C_io_csv_writer.hpp"
 #include "4C_scatra_timint_implicit.hpp"
 
 FOUR_C_NAMESPACE_OPEN
@@ -411,8 +411,8 @@ namespace ScaTra
     std::shared_ptr<const Core::LinAlg::MultiMapExtractor> splitter_macro_;
 
     //! CSV writers for SOC, c-rate and cell voltage
-    std::map<int, std::optional<Core::IO::RuntimeCsvWriter>> runtime_csvwriter_soc_;
-    std::optional<Core::IO::RuntimeCsvWriter> runtime_csvwriter_cell_voltage_;
+    std::map<int, std::optional<Core::IO::CsvWriter>> runtime_csvwriter_soc_;
+    std::optional<Core::IO::CsvWriter> runtime_csvwriter_cell_voltage_;
   };  // class ScaTraTimIntElch
 
 

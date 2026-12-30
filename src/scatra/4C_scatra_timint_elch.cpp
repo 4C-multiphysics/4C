@@ -167,11 +167,14 @@ void ScaTra::ScaTraTimIntElch::setup()
       if (isale_) electrodeinitvols_.insert(conditioninitpair);
       electrodesoc_.insert(conditioninitpair);
       electrodecrates_.insert(conditioninitpair);
-      runtime_csvwriter_soc_.insert(std::make_pair(cond_id, std::nullopt));
-      runtime_csvwriter_soc_[cond_id].emplace(
-          myrank_, disc_writer()->output(), "electrode_soc_" + std::to_string(cond_id));
-      runtime_csvwriter_soc_[cond_id]->register_data_vector("SOC", 1, 16);
-      runtime_csvwriter_soc_[cond_id]->register_data_vector("CRate", 1, 16);
+      runtime_csvwriter_soc_[cond_id] = Core::IO::create_csv_writer(discret_->get_comm(),
+          disc_writer()->output(), "electrode_soc_" + std::to_string(cond_id), "step",
+          {
+              {.name = "step", .type = Core::IO::CsvValueType::integer},
+              {.name = "time", .precision = 6},
+              {.name = "CRate", .type = Core::IO::CsvValueType::scientific, .precision = 16},
+              {.name = "SOC", .type = Core::IO::CsvValueType::scientific, .precision = 16},
+          });
 
       // safety checks
       const double one_hour = electrodeSocCondition->parameters().get<double>("ONE_HOUR");
@@ -214,8 +217,13 @@ void ScaTra::ScaTraTimIntElch::setup()
         electrodevoltage_.insert({condid, 0.0});
       }
       // setup csv writer for cell voltage
-      runtime_csvwriter_cell_voltage_.emplace(myrank_, disc_writer()->output(), "cell_voltage");
-      runtime_csvwriter_cell_voltage_->register_data_vector("CellVoltage", 1, 16);
+      runtime_csvwriter_cell_voltage_ = Core::IO::create_csv_writer(discret_->get_comm(),
+          disc_writer()->output(), "cell_voltage", "step",
+          {
+              {.name = "step", .type = Core::IO::CsvValueType::integer},
+              {.name = "time", .precision = 6},
+              {.name = "CellVoltage", .type = Core::IO::CsvValueType::scientific, .precision = 16},
+          });
     }
   }
 
@@ -1322,10 +1330,12 @@ void ScaTra::ScaTraTimIntElch::output_electrode_info_interior()
 
       FOUR_C_ASSERT(runtime_csvwriter_soc_[cond_id].has_value(),
           "internal error: runtime csv writer not created.");
-      std::map<std::string, std::vector<double>> output_data;
-      output_data["SOC"] = {soc};
-      output_data["CRate"] = {c_rate};
-      runtime_csvwriter_soc_[cond_id]->write_data_to_file(time(), step(), output_data);
+      runtime_csvwriter_soc_[cond_id]->write_row({
+          {"step", std::vector<std::int64_t>{step()}},
+          {"time", std::vector<double>{time()}},
+          {"SOC", std::vector<double>{soc}},
+          {"CRate", std::vector<double>{c_rate}},
+      });
     }
 
     if (myrank_ == 0)
@@ -1445,9 +1455,11 @@ void ScaTra::ScaTraTimIntElch::output_cell_voltage()
 
     FOUR_C_ASSERT(runtime_csvwriter_cell_voltage_.has_value(),
         "internal error: runtime csv writer not created.");
-    std::map<std::string, std::vector<double>> output_data;
-    output_data["CellVoltage"] = {cellvoltage_};
-    runtime_csvwriter_cell_voltage_->write_data_to_file(time(), step(), output_data);
+    runtime_csvwriter_cell_voltage_->write_row({
+        {"step", std::vector<std::int64_t>{step()}},
+        {"time", std::vector<double>{time()}},
+        {"CellVoltage", std::vector<double>{cellvoltage_}},
+    });
   }
 }
 
