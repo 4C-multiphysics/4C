@@ -1254,6 +1254,9 @@ void CONTACT::AbstractStrategy::initialize_mortar()
   dmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(source_dof_row_map(true), 10);
   mmatrix_ = std::make_shared<Core::LinAlg::SparseMatrix>(source_dof_row_map(true), 100);
 
+  interface_scaling_ =
+      std::make_shared<Core::LinAlg::Vector<double>>(source_dof_row_map(true), true);
+
   if (constr_direction_ == CONTACT::ConstraintDirection::xyz)
     wgap_ = std::make_shared<Core::LinAlg::Vector<double>>(source_dof_row_map(true), true);
   else if (constr_direction_ == CONTACT::ConstraintDirection::ntt)
@@ -1287,6 +1290,7 @@ void CONTACT::AbstractStrategy::assemble_mortar()
     // assemble D-, M-matrix and g-vector, store them globally
     interface->assemble_dm(*dmatrix_, *mmatrix_);
     interface->assemble_g(*wgap_);
+    interface->assemble_interface_weight(*interface_scaling_);
   }
 
   // fill_complete() global Mortar matrices

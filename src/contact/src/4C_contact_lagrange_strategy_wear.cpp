@@ -365,6 +365,8 @@ void Wear::LagrangeStrategyWear::initialize_mortar()
 
   // global gap
   wgap_ = std::make_shared<Core::LinAlg::Vector<double>>(*gsnoderowmap_, true);
+  interface_scaling_ =
+      std::make_shared<Core::LinAlg::Vector<double>>(source_dof_row_map(true), true);
 
   /**********************************************************************/
   /* (re)setup global wear Core::LinAlg::Vector<double> (for all wear problems)        */
