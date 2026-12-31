@@ -134,42 +134,34 @@ namespace Core::LargeRotations
   void quaterniontoangle(
       const Core::LinAlg::Matrix<4, 1, T>& q, Core::LinAlg::Matrix<3, 1, T>& theta)
   {
-    // if the rotation angle is pi we have q(3) == 0 and the rotation angle vector can be computed
-    // by
-    if (q(3) == 0)
+    // Choose the quaternion representative with a nonnegative scalar part.
+    // At exactly pi, retain the input axis sign.
+    const double sign = Core::FADUtils::cast_to_double(q(3)) < 0.0 ? -1.0 : 1.0;
+    const T w = sign * q(3);
+    const T v_squared = q(0) * q(0) + q(1) * q(1) + q(2) * q(2);
+
+    // Rewrite the half-angle relation in Crisfield, Vol. 2, equation (16.79)
+    // using t = tan(phi / 4) = |q_vec| / (|q| + w), where phi is the principal
+    // rotation magnitude.
+    const T denominator = Core::FADUtils::sqrt<T>(v_squared + w * w) + w;
+    const T t_squared = v_squared / (denominator * denominator);
+
+    T scale;
+    if (Core::FADUtils::cast_to_double(t_squared) < 1.0e-8)
     {
-      // note that with q(3) == 0 the first three elements of q represent the unit direction vector
-      // of the angle according to Crisfield, Vol. 2, equation (16.67)
-      for (int i = 0; i < 3; i++) theta(i) = q(i) * std::numbers::pi;
+      // Evaluate atan(t) / t as a series in t^2 to preserve FAD derivatives at zero.
+      const T atan_over_t = 1.0 - t_squared / 3.0 + t_squared * t_squared / 5.0;
+      scale = 4.0 * sign * atan_over_t / denominator;
     }
     else
     {
-      // otherwise the angle can be computed from a quaternion via Crisfield, Vol. 2, eq. (16.79)
-      Core::LinAlg::Matrix<3, 1, T> omega;
-      for (int i = 0; i < 3; i++)
-      {
-        omega(i) = q(i) * 2 / q(3);
-      }
-      const T abs_omega = Core::FADUtils::vector_norm(omega);
-      const T tanhalf = abs_omega / 2;
-      const T thetaabs = atan(tanhalf) * 2;
-
-      // if the rotation angle is zero we return a zero rotation angle vector at once
-      if (abs_omega < 1e-12)
-      {
-        // altered due to FAD, the equations simplify in that way for theta->0
-        for (int i = 0; i < 3; i++)
-          theta(i) =
-              2.0 * q(i);  // altered due to FAD, the equations simplify in that way for theta->0
-      }
-      else
-      {
-        theta = omega;
-        theta.scale(thetaabs / abs_omega);
-      }
+      const T v_norm = Core::FADUtils::sqrt<T>(v_squared);
+      const T t = v_norm / denominator;
+      const T angle = 4.0 * std::atan(t);
+      scale = sign * angle / v_norm;
     }
 
-    return;
+    for (int i = 0; i < 3; ++i) theta(i) = scale * q(i);
   }
 
   /**
