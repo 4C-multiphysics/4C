@@ -250,6 +250,14 @@ void Solid::TimeInt::Explicit::integrate_step()
   const auto status = nln_solver().solve();
   FOUR_C_ASSERT_ALWAYS(
       status == Solid::StepStatus::no_errors, "Explicit structural nonlinear solve failed.");
+
+  // Re-evaluate the residual along with the accelerations if it was invalidated
+  if (!group.isF())
+  {
+    const auto ret = group.computeF();
+    FOUR_C_ASSERT_ALWAYS(ret == ::NOX::Abstract::Group::Ok,
+        "Evaluation of the residual at the solution of the explicit solve failed.");
+  }
 }
 
 
