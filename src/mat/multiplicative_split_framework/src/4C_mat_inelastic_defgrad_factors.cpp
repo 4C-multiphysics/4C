@@ -2903,13 +2903,14 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_od_stiff_mat(
   dstressdT.multiply_nn(1.0, dSdiFinj, diFinjTV, 1.0);
 }
 
-Mat::HeatSource
-Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_source(
+Mat::InternalDissipation
+Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_internal_dissipation(
     const Mat::EvaluationContext<3>& context, const int gp, const int eleGID,
-    const Core::LinAlg::Matrix<3, 3>* defgrad, const Core::LinAlg::Matrix<3, 3>& iFin_other,
-    const double temperature)
+    const Core::LinAlg::Tensor<double, 3, 3>& defgrad,
+    const Core::LinAlg::Tensor<double, 3, 3>& iFin_other, const double temperature)
 {
-  const ReducedKinematics reduced_kinematics = evaluate_reduced_kinematics(*defgrad, iFin_other);
+  const ReducedKinematics reduced_kinematics =
+      evaluate_reduced_kinematics(make_matrix_view(defgrad), make_matrix_view(iFin_other));
 
   ViscoplastUtils::ErrorType err_status = ViscoplastUtils::ErrorType::no_errors;
 
@@ -2927,8 +2928,7 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
 
   if (parameter()->linearization_type() == ViscoplastUtils::LinearizationType::perturbation_based)
   {
-    return evaluate_taylor_quinney_heat_source_perturb_based(
-        reduced_kinematics.defgrad, temperature);
+    return evaluate_internal_dissipation_perturb_based(reduced_kinematics.defgrad, temperature);
   }
 
   // Note: In monolithic tsi, the thermo-predictor comes in with the last state,
@@ -2942,11 +2942,12 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
     constitutive_update(reduced_kinematics.defgrad, temperature);
   }
 
-  auto local_integration_input = ViscoplastUtils::LocalIntegrationInput{{.defgrad = *defgrad,
-      .temperature = temperature,
-      .last_inv_inelastic_defgrad = time_step_quantities_.last_plastic_defgrad_inverse[gp_],
-      .last_plastic_strain = time_step_quantities_.last_plastic_strain[gp_],
-      .step = time_step_tracker_.dt}};
+  auto local_integration_input =
+      ViscoplastUtils::LocalIntegrationInput{{.defgrad = make_matrix_view(defgrad),
+          .temperature = temperature,
+          .last_inv_inelastic_defgrad = time_step_quantities_.last_plastic_defgrad_inverse[gp_],
+          .last_plastic_strain = time_step_quantities_.last_plastic_strain[gp_],
+          .step = time_step_tracker_.dt}};
 
   // evaluate the relevant linearizations, using cached values when available
   const auto history_variables_wrt_cauchy_green =
@@ -2990,18 +2991,22 @@ Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_taylor_quinney_heat_
             ViscoplastUtils::get_detailed_error_message_for_error_type(err_status)));
   }
 
-  HeatSource heat_source;
-  heat_source.value = parameter()->taylor_quinney_coefficient() *
-                      thermo_mechanical_coupling_state.equiv_stress *
-                      thermo_mechanical_coupling_state.plastic_strain_rate;
-  heat_source.derivative_wrt_cauchy_green = compute_taylor_quinney_wrt_cauchygreen(
-      parameter()->taylor_quinney_coefficient(), thermo_mechanical_coupling_state,
-      thermo_mechanical_coupling_state_derivatives, history_variables_wrt_cauchy_green);
-  heat_source.derivative_wrt_temperature = compute_taylor_quinney_wrt_temperature(
+  // Taylor-Quinney approximation of the internal dissipation
+  // The contribution from the partial derivative of the dissipation is neglected.
+  InternalDissipation D_int;
+  D_int.value = parameter()->taylor_quinney_coefficient() *
+                thermo_mechanical_coupling_state.equiv_stress *
+                thermo_mechanical_coupling_state.plastic_strain_rate;
+  // d/dE = 2 d/dC
+  D_int.derivative_wrt_strain =
+      2.0 * ViscoplastUtils::compute_taylor_quinney_wrt_cauchygreen(
+                parameter()->taylor_quinney_coefficient(), thermo_mechanical_coupling_state,
+                thermo_mechanical_coupling_state_derivatives, history_variables_wrt_cauchy_green);
+  D_int.derivative_wrt_temperature = ViscoplastUtils::compute_taylor_quinney_wrt_temperature(
       parameter()->taylor_quinney_coefficient(), thermo_mechanical_coupling_state,
       thermo_mechanical_coupling_state_derivatives, history_variables_wrt_temperature);
 
-  return heat_source;
+  return D_int;
 }
 
 void Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_inverse_inelastic_def_grad(
@@ -4393,14 +4398,14 @@ void Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_od_stiff_mat_pe
   update_hist_var_ = true;
 }
 
-Mat::HeatSource Mat::InelasticDefgradTransvIsotropElastViscoplast::
-    evaluate_taylor_quinney_heat_source_perturb_based(
-        const Core::LinAlg::Matrix<3, 3>& FredM, const double temperature)
+Mat::InternalDissipation
+Mat::InelasticDefgradTransvIsotropElastViscoplast::evaluate_internal_dissipation_perturb_based(
+    const Core::LinAlg::Matrix<3, 3>& FredM, const double temperature)
 {
   Core::LinAlg::Matrix<3, 3> CredM{Core::LinAlg::Initialization::zero};
   CredM.multiply_tn(1.0, FredM, FredM, 0.0);
 
-  Mat::HeatSource result{};
+  Mat::InternalDissipation D_int{};
 
   const auto evaluate_taylor_quinney = [this](const ViscoplastUtils::StateQuantities& state)
   {
@@ -4417,18 +4422,21 @@ Mat::HeatSource Mat::InelasticDefgradTransvIsotropElastViscoplast::
   const auto unperturbed_state_quantities = state_quantities_;
   const auto unperturbed_time_step_quantities = time_step_quantities_;
 
-  result.value = evaluate_taylor_quinney(unperturbed_state_quantities);
+  D_int.value = evaluate_taylor_quinney(unperturbed_state_quantities);
 
   if (std::abs(unperturbed_state_quantities.curr_equiv_plastic_strain_rate *
                time_step_tracker_.dt) <= ViscoplastUtils::zero_plastic_strain_increment)
   {
     // no dissipation if plastic strain rate is 0.
     update_hist_var_ = true;
-    return result;
+    return D_int;
   }
 
   // Finite-difference linearization w.r.t. the right Cauchy-Green tensor.
   {
+    Core::LinAlg::Matrix<6, 1> derivative_wrt_green_lagrange_strain(
+        Core::LinAlg::Initialization::zero);
+
     Core::LinAlg::Matrix<3, 3> iFredM(Core::LinAlg::Initialization::zero);
     iFredM.invert(FredM);
 
@@ -4461,10 +4469,13 @@ Mat::HeatSource Mat::InelasticDefgradTransvIsotropElastViscoplast::
         // state_quantities_
         constitutive_update(perturbed_FM, temperature);
 
-        result.derivative_wrt_cauchy_green(i) +=
-            delta_sign / (4.0 * pert_fact) * evaluate_taylor_quinney(state_quantities_);
+        derivative_wrt_green_lagrange_strain(i) +=
+            delta_sign / (2.0 * pert_fact) * evaluate_taylor_quinney(state_quantities_);
       }
     }
+
+    Core::LinAlg::make_stress_like_voigt_view(D_int.derivative_wrt_strain)
+        .update(1.0, derivative_wrt_green_lagrange_strain);
   }
 
   // Finite-difference linearization w.r.t. temperature.
@@ -4484,7 +4495,7 @@ Mat::HeatSource Mat::InelasticDefgradTransvIsotropElastViscoplast::
       // run return-mapping with the perturbed temperature. This populates the state_quantities_
       constitutive_update(FredM, perturbed_temperature);
 
-      result.derivative_wrt_temperature +=
+      D_int.derivative_wrt_temperature +=
           delta_sign / (2 * delta_T_perturbation) * evaluate_taylor_quinney(state_quantities_);
     }
   }
@@ -4498,7 +4509,7 @@ Mat::HeatSource Mat::InelasticDefgradTransvIsotropElastViscoplast::
   viscoplastic_laws_at_gp_[gp_]->pre_evaluate(params_);
   update_hist_var_ = true;
 
-  return result;
+  return D_int;
 }
 
 /*--------------------------------------------------------------------*
