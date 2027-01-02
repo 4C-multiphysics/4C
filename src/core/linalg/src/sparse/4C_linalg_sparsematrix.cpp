@@ -12,10 +12,12 @@
 
 #include <Teuchos_TimeMonitor.hpp>
 
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <string_view>
 
 FOUR_C_NAMESPACE_OPEN
 
@@ -33,6 +35,26 @@ Core::LinAlg::SparseMatrix::SparseMatrix(std::shared_ptr<Core::LinAlg::Graph> cr
 
 /*----------------------------------------------------------------------*
  *----------------------------------------------------------------------*/
+Core::LinAlg::SparseMatrix::StorageProfile Core::LinAlg::SparseMatrix::default_crs_storage_profile()
+{
+  static const StorageProfile profile = []
+  {
+    if (const char* value = std::getenv("FOUR_C_CRS_STORAGE_PROFILE"))
+    {
+      if (std::string_view(value) == "static") return StorageProfile::static_profile;
+      if (std::string_view(value) == "dynamic") return StorageProfile::dynamic_profile;
+      FOUR_C_THROW(
+          "Invalid FOUR_C_CRS_STORAGE_PROFILE '{}': expected 'static' or 'dynamic'", value);
+    }
+#ifdef FOUR_C_ENABLE_STATIC_CRS_PROFILE_BY_DEFAULT
+    return StorageProfile::static_profile;
+#else
+    return StorageProfile::dynamic_profile;
+#endif
+  }();
+  return profile;
+}
+
 Core::LinAlg::SparseMatrix::SparseMatrix(const Core::LinAlg::Map& rowmap, const int npr,
     bool explicitdirichlet, bool savegraph, MatrixType matrixtype)
     : SparseMatrix(rowmap, npr,

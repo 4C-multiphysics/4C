@@ -185,6 +185,7 @@ jobs:
         run: |
           cd $GITHUB_WORKSPACE/build
           ctest -L minimal -j `nproc` --output-on-failure
+          ctest -L static_crs -j `nproc` --output-on-failure
 
   clang18_fourc_assertions_trilinos_assertions_test_install:
     needs: clang18_fourc_assertions_trilinos_assertions_build

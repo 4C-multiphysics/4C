@@ -16,7 +16,9 @@
 #include "4C_linalg_utils_sparse_algebra_math.hpp"
 
 #include <array>
+#include <cstdlib>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 FOUR_C_NAMESPACE_OPEN
@@ -32,6 +34,55 @@ namespace
    protected:
     MPI_Comm comm_ = MPI_COMM_WORLD;
   };
+
+  TEST_F(SparseAlgebraStaticProfileTest, RuntimeDefaultAndExplicitProfiles)
+  {
+#ifdef FOUR_C_ENABLE_STATIC_CRS_PROFILE_BY_DEFAULT
+    StorageProfile expected = StorageProfile::static_profile;
+#else
+    StorageProfile expected = StorageProfile::dynamic_profile;
+#endif
+    if (const char* setting = std::getenv("FOUR_C_CRS_STORAGE_PROFILE"))
+    {
+      if (std::string_view(setting) == "static")
+        expected = StorageProfile::static_profile;
+      else if (std::string_view(setting) == "dynamic")
+        expected = StorageProfile::dynamic_profile;
+      else
+        FAIL() << "Invalid FOUR_C_CRS_STORAGE_PROFILE: " << setting;
+    }
+    EXPECT_EQ(Core::LinAlg::SparseMatrix::default_crs_storage_profile(), expected);
+
+    const int row = Core::Communication::my_mpi_rank(comm_);
+    Core::LinAlg::Map row_map(-1, 1, &row, 0, comm_);
+    Core::LinAlg::SparseMatrix by_default(row_map, 1);
+    by_default.assemble(1.0, row, row);
+    if (expected == StorageProfile::static_profile)
+    {
+#ifdef FOUR_C_ENABLE_ASSERTIONS
+      EXPECT_ANY_THROW(by_default.assemble(2.0, row, row + 100));
+#endif
+    }
+    else
+      EXPECT_NO_THROW(by_default.assemble(2.0, row, row + 100));
+
+    Core::LinAlg::SparseMatrix explicit_dynamic(row_map, 1, StorageProfile::dynamic_profile);
+    explicit_dynamic.assemble(1.0, row, row);
+    EXPECT_NO_THROW(explicit_dynamic.assemble(2.0, row, row + 100));
+#ifdef FOUR_C_ENABLE_ASSERTIONS
+    Core::LinAlg::SparseMatrix explicit_static(row_map, 1, StorageProfile::static_profile);
+    explicit_static.assemble(1.0, row, row);
+    EXPECT_ANY_THROW(explicit_static.assemble(2.0, row, row + 100));
+#endif
+  }
+
+  // Only the static-profile CTest enables this test; ordinary unit runs leave it disabled.
+  TEST_F(SparseAlgebraStaticProfileTest, DISABLED_RequireStaticRuntimeProfile)
+  {
+    ASSERT_STREQ(std::getenv("FOUR_C_CRS_STORAGE_PROFILE"), "static");
+    EXPECT_EQ(
+        Core::LinAlg::SparseMatrix::default_crs_storage_profile(), StorageProfile::static_profile);
+  }
 
   // Split a static-profile matrix into 2x2 and 3x3 blocks, with one local row per block.
   // Each row has a column on every rank in every block. Check all column indices and values,

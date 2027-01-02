@@ -215,7 +215,7 @@ endfunction()
 
 # Internal helper that adds a test to the 4C test suite. Do not call this directly.
 function(_add_test_with_options)
-  set(options "")
+  set(options STATIC_CRS)
   set(oneValueArgs
       NAME_OF_TEST
       TOTAL_PROCS
@@ -306,6 +306,14 @@ function(_add_test_with_options)
   endif()
 
   set_environment(${_parsed_NAME_OF_TEST})
+  if(_parsed_STATIC_CRS)
+    set_property(
+      TEST ${_parsed_NAME_OF_TEST}
+      APPEND
+      PROPERTY ENVIRONMENT "FOUR_C_CRS_STORAGE_PROFILE=static"
+      )
+    set_tests_properties(${_parsed_NAME_OF_TEST} PROPERTIES _internal_STATIC_CRS TRUE)
+  endif()
   set_processors(${_parsed_NAME_OF_TEST} ${_parsed_TOTAL_PROCS})
   define_setup_fixture(${_parsed_NAME_OF_TEST} ${_parsed_NAME_OF_TEST})
   set_timeout(${_parsed_NAME_OF_TEST} ${_parsed_TIMEOUT})
@@ -358,8 +366,9 @@ endfunction()
 #   RETURN_AS:                    A variable name that allows to add further dependent tests based on this test.
 #   EXCLUDE_PLATFORM:             Mark to not run the test on specific platform. By default we enable the test, but if EXCLUDE_PLATFORM is defined,
 #                                 e.g., Linux|Darwin, then the test is ignored if the platform is matched.
+#   ALSO_TEST_STATIC_CRS:          Add a second, separately labeled test using static CRS storage.
 function(four_c_test)
-  set(options "")
+  set(options ALSO_TEST_STATIC_CRS)
   set(oneValueArgs
       TEST_FILE
       NP
@@ -454,6 +463,39 @@ function(four_c_test)
     SKIP
     "${skip_var}"
     )
+
+  if(_parsed_ALSO_TEST_STATIC_CRS)
+    set(static_name_of_test "${name_of_test}-static-crs")
+    set(static_directory "${PROJECT_BINARY_DIR}/framework_test_output/${static_name_of_test}")
+    set(static_command
+        "mkdir -p ${static_directory} \
+                  && ${MPIEXEC_EXECUTABLE} ${_mpiexec_all_args_for_testing} -np ${_parsed_NP} $<TARGET_FILE:${FOUR_C_EXECUTABLE_NAME}> ${test_file_full_path} ${static_directory}/xxx"
+        )
+    _add_test_with_options(
+      NAME_OF_TEST
+      ${static_name_of_test}
+      TEST_COMMAND
+      ${static_command}
+      STATIC_CRS
+      TOTAL_PROCS
+      ${total_procs}
+      TIMEOUT
+      "${_parsed_TIMEOUT}"
+      LABELS
+      static_crs
+      INPUT_FILE
+      "${test_file_full_path}"
+      OUTPUT_DIR
+      "${static_directory}"
+      REQUIRED_DEPENDENCIES
+      "${_parsed_REQUIRED_DEPENDENCIES}"
+      SKIP
+      "${skip_var}"
+      )
+    set_tests_properties(
+      ${name_of_test} PROPERTIES _internal_STATIC_CRS_VARIANT ${static_name_of_test}
+      )
+  endif()
 endfunction()
 
 ##
@@ -704,6 +746,12 @@ function(__four_c_test_restart)
     message(FATAL_ERROR "Base test ${_parsed_BASED_ON} for restart does not exist.")
   endif()
 
+  get_test_property(${_parsed_BASED_ON} _internal_STATIC_CRS base_is_static)
+  if(base_is_static AND NOT base_is_static STREQUAL "NOTFOUND")
+    set(_parsed_LABELS static_crs)
+    set(static_crs_option STATIC_CRS)
+  endif()
+
   _add_test_with_options(
     NAME_OF_TEST
     ${name_of_test}
@@ -725,7 +773,29 @@ function(__four_c_test_restart)
     "${test_directory}"
     REQUIRED_DEPENDENCIES
     "${_parsed_REQUIRED_DEPENDENCIES}"
+    ${static_crs_option}
     )
+
+  if(NOT base_is_static OR base_is_static STREQUAL "NOTFOUND")
+    get_test_property(${_parsed_BASED_ON} _internal_STATIC_CRS_VARIANT static_base)
+    if(static_base AND NOT static_base STREQUAL "NOTFOUND")
+      set(static_args ${ARGN})
+      list(FIND static_args BASED_ON base_index)
+      math(EXPR base_value_index "${base_index}+1")
+      list(REMOVE_AT static_args ${base_value_index})
+      list(INSERT static_args ${base_value_index} ${static_base})
+      list(FIND static_args RETURN_AS return_index)
+      if(NOT return_index EQUAL -1)
+        math(EXPR return_value_index "${return_index}+1")
+        list(REMOVE_AT static_args ${return_index} ${return_value_index})
+      endif()
+      list(APPEND static_args RETURN_AS static_restart)
+      __four_c_test_restart(${static_args})
+      set_tests_properties(
+        ${name_of_test} PROPERTIES _internal_STATIC_CRS_VARIANT ${static_restart}
+        )
+    endif()
+  endif()
 
   # If ASSERT_RESTART_STEP is specified, verify the restart step in the control file
   if(DEFINED _parsed_ASSERT_RESTART_STEP)

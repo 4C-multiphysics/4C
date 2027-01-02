@@ -95,15 +95,9 @@ namespace Core::LinAlg
     };
 
     /// Default for row-map/estimated-capacity CRS construction and matrix products.
+    /// FOUR_C_CRS_STORAGE_PROFILE overrides the configured default for this process.
     /// Specialized constructors retain their own storage semantics; FE_MATRIX uses dynamic storage.
-    static constexpr StorageProfile default_crs_storage_profile()
-    {
-#ifdef FOUR_C_ENABLE_STATIC_CRS_PROFILE_BY_DEFAULT
-      return StorageProfile::static_profile;
-#else
-      return StorageProfile::dynamic_profile;
-#endif
-    }
+    static StorageProfile default_crs_storage_profile();
 
     /// The following dummy templated constructors will catch all attempts to call any constructor
     /// with arguments that require implicit casting. Therefore you have to instantiate this class
