@@ -13,6 +13,7 @@
 #include "4C_fem_general_element.hpp"
 #include "4C_fem_general_elementtype.hpp"
 #include "4C_fem_general_utils_local_connectivity_matrices.hpp"
+#include "4C_io_input_spec.hpp"
 #include "4C_linalg_fixedsizematrix_voigt_notation.hpp"
 #include "4C_linalg_serialdensematrix.hpp"
 #include "4C_linalg_utils_densematrix_eigen.hpp"
@@ -35,12 +36,12 @@ namespace Solid::Elements
    */
   struct ShellLockingTypes
   {
-    int membrane;
-    int bending;
-    int thickness;
-    int transverse_shear_strain_const;
-    int transverse_shear_strain_lin;
-    int total;
+    int membrane = 0;
+    int bending = 0;
+    int thickness = 0;
+    int transverse_shear_strain_const = 0;
+    int transverse_shear_strain_lin = 0;
+    int total = 0;
   };
 
   /*!
@@ -156,9 +157,26 @@ namespace Solid::Utils::Shell
   {
     int read_and_set_element_material(const Core::IO::InputParameterContainer& container);
 
-    void read_and_set_locking_types(const Core::FE::CellType& distype,
-        const Core::IO::InputParameterContainer& container,
-        Solid::Elements::ShellLockingTypes& locking_types);
+    /*!
+     * @brief Input specification of the optional EAS group of a shell element
+     *
+     * The group holds the number of EAS parameters for each locking type (MEMBRANE, BENDING,
+     * THICKNESS, SHEAR_CONST, SHEAR_LIN). All of them default to 0 (no EAS).
+     */
+    Core::IO::InputSpec eas_input_spec();
+
+    /*!
+     * @brief Read the number of EAS parameters for each locking type from the EAS group
+     *
+     * Throws an error if a number is not implemented for the locking type and cell type. Without
+     * the EAS group all numbers are zero.
+     *
+     * @param distype (in) : Cell type of the element
+     * @param container (in) : Input parameters of the element
+     * @return Number of EAS parameters for each locking type and in total
+     */
+    Solid::Elements::ShellLockingTypes read_locking_types(
+        Core::FE::CellType distype, const Core::IO::InputParameterContainer& container);
 
     int read_and_set_num_ans(const Core::FE::CellType& distype);
 

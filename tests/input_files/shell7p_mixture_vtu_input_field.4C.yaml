@@ -89,7 +89,12 @@ STRUCTURE GEOMETRY:
         QUAD4:
           MAT: 1
           SDC: 1.0
-          EAS: ["N_3", "N_4", "N_3", "N_2", "N_2"]
+          EAS:
+            MEMBRANE: 3
+            BENDING: 4
+            THICKNESS: 3
+            SHEAR_CONST: 2
+            SHEAR_LIN: 2
           USE_ANS: true
           THICK: 3.5
           TYPE: Undefined

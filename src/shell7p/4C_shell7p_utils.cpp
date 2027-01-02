@@ -13,317 +13,41 @@
 #include "4C_fem_general_node.hpp"
 #include "4C_fem_general_utils_fem_shapefunctions.hpp"
 #include "4C_io_input_parameter_container.hpp"
+#include "4C_io_input_spec_builders.hpp"
 #include "4C_linalg_utils_densematrix_multiply.hpp"
 #include "4C_shell7p_ele.hpp"
 #include "4C_shell7p_ele_scatra.hpp"
 #include "4C_utils_enum.hpp"
 
+#include <algorithm>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+
 FOUR_C_NAMESPACE_OPEN
 
 namespace
 {
-  enum class ShellEasTypes
+  /*!
+   * @brief Check that a number of EAS parameters is implemented for a locking type and cell type
+   *
+   * @param num_eas (in) : Number of EAS parameters given in the input
+   * @param locking_type (in) : Name of the locking type in the EAS group, e.g. MEMBRANE
+   * @param allowed (in) : Numbers of EAS parameters that are implemented for this locking type and
+   *                       cell type in addition to 0 (no EAS)
+   * @param distype (in) : Cell type of the element
+   */
+  void check_locking_size(const int num_eas, const std::string_view locking_type,
+      const std::initializer_list<int> allowed, const Core::FE::CellType distype)
   {
-    none,
-    N_1,
-    N_2,
-    N_3,
-    N_4,
-    N_5,
-    N_6,
-    N_7,
-    N_8,
-    N_9,
-    N_11,
-    N_undefined
-  };
+    if (num_eas == 0 || std::ranges::find(allowed, num_eas) != allowed.end()) return;
 
-  template <ShellEasTypes eastype>
-  struct EasTypeToNumEas
-  {
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_1>
-  {
-    static const int num_eas = 1;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_2>
-  {
-    static const int num_eas = 2;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_3>
-  {
-    static const int num_eas = 3;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_4>
-  {
-    static const int num_eas = 4;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_5>
-  {
-    static const int num_eas = 5;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_6>
-  {
-    static const int num_eas = 6;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_7>
-  {
-    static const int num_eas = 7;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_8>
-  {
-    static const int num_eas = 8;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_9>
-  {
-    static const int num_eas = 9;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_11>
-  {
-    static const int num_eas = 11;
-  };
-  template <>
-  struct EasTypeToNumEas<ShellEasTypes::N_undefined>
-  {
-  };
-
-  void set_membrane_locking_size_quad4(int& num_eas, const std::string& type)
-  {
-    if (type == "N_1")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_1>::num_eas;
-    }
-    else if (type == "N_2")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_1>::num_eas;
-    }
-    else if (type == "N_3")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_3>::num_eas;
-    }
-    else if (type == "N_4")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_4>::num_eas;
-    }
-    else if (type == "N_5")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_5>::num_eas;
-    }
-    else if (type == "N_7")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_7>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad4 to alleviate membrane locking. Only none, N_1, N_2, "
-          "N_3, N_4, N_5, N_7 are allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_bending_locking_size_quad4(int& num_eas, const std::string& type)
-  {
-    if (type == "N_4")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_4>::num_eas;
-    }
-    else if (type == "N_5")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_5>::num_eas;
-    }
-    else if (type == "N_6")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_6>::num_eas;
-    }
-    else if (type == "N_7")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_7>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad4 to alleviate bending locking. Only none, N_4, N_5, N_6, "
-          "N_7 are allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_thickness_locking_size_quad4(int& num_eas, const std::string& type)
-  {
-    if (type == "N_1")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_1>::num_eas;
-    }
-    else if (type == "N_3")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_3>::num_eas;
-    }
-    else if (type == "N_4")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_4>::num_eas;
-    }
-    else if (type == "N_6")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_6>::num_eas;
-    }
-    else if (type == "N_8")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_8>::num_eas;
-    }
-    else if (type == "N_9")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_9>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad4 to alleviate thickness locking. Only none, N_1, N_3, "
-          "N_4, "
-          "N_6, N_8, N_9 are allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_shear_strain_locking_size_quad4(int& num_eas, const std::string& type)
-  {
-    if (type == "N_2")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_2>::num_eas;
-    }
-    else if (type == "N_4")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_4>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad4 to alleviate transverse shear strain locking: Only "
-          "none, N_2, N_4 are allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_membrane_locking_size_quad9(int& num_eas, const std::string& type)
-  {
-    if (type == "N_7")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_7>::num_eas;
-    }
-    else if (type == "N_9")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_9>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad9 to alleviate membrane locking. Only none, N_7, N_9 are "
-          "allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_bending_locking_size_quad9(int& num_eas, const std::string& type)
-  {
-    if (type == "N_9")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_9>::num_eas;
-    }
-    else if (type == "N_11")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_11>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad9 to alleviate bending locking. Only none, N_9, N_11 are "
-          "allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_thickness_locking_size_quad9(int& num_eas, const std::string& type)
-  {
-    if (type == "N_1")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_1>::num_eas;
-    }
-    else if (type == "N_3")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_3>::num_eas;
-    }
-    else if (type == "N_4")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_4>::num_eas;
-    }
-    else if (type == "N_6")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_6>::num_eas;
-    }
-    else if (type == "N_8")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_8>::num_eas;
-    }
-    else if (type == "N_9")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_9>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad9 to alleviate thickness locking. Only none, N_1, N_3, "
-          "N_4, N_6, N_8, N_9 are allowed. Given: {}",
-          type.c_str());
-  }
-
-  void set_shear_strain_locking_size_quad9(int& num_eas, const std::string& type)
-  {
-    if (type == "N_2")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_2>::num_eas;
-    }
-    else if (type == "N_4")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_4>::num_eas;
-    }
-    else if (type == "N_6")
-    {
-      num_eas = EasTypeToNumEas<ShellEasTypes::N_6>::num_eas;
-    }
-    else if (type == "none")
-    {
-      num_eas = 0;
-    }
-    else
-      FOUR_C_THROW(
-          "Unrecognized EAS type for quad9 to alleviate transverse shear strain locking. Only "
-          "none, N_2, N_4, N_6 are allowed. Given: {}",
-          type.c_str());
+    std::string allowed_values = "0";
+    for (const int value : allowed) allowed_values += ", " + std::to_string(value);
+    FOUR_C_THROW(
+        "{} EAS parameters are not available for {} of the EAS group for {}. "
+        "Allowed: {}.",
+        num_eas, locking_type, distype, allowed_values);
   }
 
   inline auto SquareValue = [](auto a) { return a * a; };
@@ -676,39 +400,90 @@ void Solid::Utils::Shell::lump_mass_matrix(Core::LinAlg::SerialDenseMatrix& mass
 }
 
 
-void Solid::Utils::Shell::ReadElement::read_and_set_locking_types(const Core::FE::CellType& distype,
-    const Core::IO::InputParameterContainer& container,
-    Solid::Elements::ShellLockingTypes& locking_types)
+Core::IO::InputSpec Solid::Utils::Shell::ReadElement::eas_input_spec()
 {
-  std::string type;
+  using namespace Core::IO::InputSpecBuilders;
+
+  return group("EAS",
+      {
+          parameter<int>(
+              "MEMBRANE", {.description = "Number of EAS parameters to alleviate membrane locking",
+                              .default_value = 0}),
+          parameter<int>(
+              "BENDING", {.description = "Number of EAS parameters to alleviate bending locking",
+                             .default_value = 0}),
+          parameter<int>("THICKNESS",
+              {.description = "Number of EAS parameters to alleviate thickness locking",
+                  .default_value = 0}),
+          parameter<int>("SHEAR_CONST",
+              {.description = "Number of EAS parameters to alleviate transverse shear locking "
+                              "(constant transverse shear strains)",
+                  .default_value = 0}),
+          parameter<int>("SHEAR_LIN",
+              {.description = "Number of EAS parameters to alleviate transverse shear locking "
+                              "(linear transverse shear strains)",
+                  .default_value = 0}),
+      },
+      {.description = "Enhanced assumed strains (EAS): number of EAS parameters for each locking "
+                      "type. Which numbers are available depends on the locking type and the cell "
+                      "type. Without this group or with 0 for all locking types, the "
+                      "displacement-based formulation is used.",
+          .required = false});
+}
+
+Solid::Elements::ShellLockingTypes Solid::Utils::Shell::ReadElement::read_locking_types(
+    const Core::FE::CellType distype, const Core::IO::InputParameterContainer& container)
+{
+  Solid::Elements::ShellLockingTypes locking_types;
+  if (!container.has_group("EAS")) return locking_types;
+
+  const Core::IO::InputParameterContainer& eas = container.group("EAS");
+  locking_types.membrane = eas.get<int>("MEMBRANE");
+  locking_types.bending = eas.get<int>("BENDING");
+  locking_types.thickness = eas.get<int>("THICKNESS");
+  locking_types.transverse_shear_strain_const = eas.get<int>("SHEAR_CONST");
+  locking_types.transverse_shear_strain_lin = eas.get<int>("SHEAR_LIN");
+
   switch (distype)
   {
     case Core::FE::CellType::quad4:
     {
-      const auto& eas = container.get<std::vector<std::string>>("EAS");
-      set_membrane_locking_size_quad4(locking_types.membrane, eas[0]);
-      set_bending_locking_size_quad4(locking_types.bending, eas[1]);
-      set_thickness_locking_size_quad4(locking_types.thickness, eas[2]);
-      set_shear_strain_locking_size_quad4(locking_types.transverse_shear_strain_const, eas[3]);
-      set_shear_strain_locking_size_quad4(locking_types.transverse_shear_strain_lin, eas[4]);
+      check_locking_size(locking_types.membrane, "MEMBRANE", {1, 2, 3, 4, 5, 7}, distype);
+      check_locking_size(locking_types.bending, "BENDING", {4, 5, 6, 7}, distype);
+      check_locking_size(locking_types.thickness, "THICKNESS", {1, 3, 4, 6, 8, 9}, distype);
+      check_locking_size(
+          locking_types.transverse_shear_strain_const, "SHEAR_CONST", {2, 4}, distype);
+      check_locking_size(locking_types.transverse_shear_strain_lin, "SHEAR_LIN", {2, 4}, distype);
       break;
     }
     case Core::FE::CellType::quad9:
     {
-      const auto& eas = container.get<std::vector<std::string>>("EAS");
-      set_membrane_locking_size_quad9(locking_types.membrane, eas[0]);
-      set_bending_locking_size_quad9(locking_types.bending, eas[1]);
-      set_thickness_locking_size_quad9(locking_types.thickness, eas[2]);
-      set_shear_strain_locking_size_quad9(locking_types.transverse_shear_strain_const, eas[3]);
-      set_shear_strain_locking_size_quad9(locking_types.transverse_shear_strain_lin, eas[4]);
+      check_locking_size(locking_types.membrane, "MEMBRANE", {7, 9}, distype);
+      check_locking_size(locking_types.bending, "BENDING", {9, 11}, distype);
+      check_locking_size(locking_types.thickness, "THICKNESS", {1, 3, 4, 6, 8, 9}, distype);
+      check_locking_size(
+          locking_types.transverse_shear_strain_const, "SHEAR_CONST", {2, 4, 6}, distype);
+      check_locking_size(
+          locking_types.transverse_shear_strain_lin, "SHEAR_LIN", {2, 4, 6}, distype);
       break;
     }
     default:
-      FOUR_C_THROW("EAS is not supported with {}", distype);
+    {
+      // EAS is only implemented for quad4 and quad9. For all other cell types, every locking
+      // type has to be 0.
+      check_locking_size(locking_types.membrane, "MEMBRANE", {}, distype);
+      check_locking_size(locking_types.bending, "BENDING", {}, distype);
+      check_locking_size(locking_types.thickness, "THICKNESS", {}, distype);
+      check_locking_size(locking_types.transverse_shear_strain_const, "SHEAR_CONST", {}, distype);
+      check_locking_size(locking_types.transverse_shear_strain_lin, "SHEAR_LIN", {}, distype);
+      break;
+    }
   }
+
   locking_types.total = locking_types.membrane + locking_types.bending + locking_types.thickness +
                         locking_types.transverse_shear_strain_const +
                         locking_types.transverse_shear_strain_lin;
+  return locking_types;
 }
 
 int Solid::Utils::Shell::ReadElement::read_and_set_element_material(

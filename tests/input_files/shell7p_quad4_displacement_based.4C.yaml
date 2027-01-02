@@ -1,0 +1,101 @@
+TITLE:
+  - "Shell7p quad4 elements without enhanced assumed strains: the EAS group is omitted for the"
+  - "first element and set to 0 for all locking types for the second element. Both elements have"
+  - "to use the displacement-based formulation (no EAS condensation) and give identical results."
+  - "Two clamped 1x1 plates (thickness 0.1) are loaded by a transverse point force at the free"
+  - "corners in two static load steps."
+PROBLEM TYPE:
+  PROBLEMTYPE: "Structure"
+STRUCTURAL DYNAMIC:
+  DYNAMICTYPE: "Statics"
+  TIMESTEP: 0.5
+  NUMSTEP: 2
+  MAXTIME: 1
+  TOLDISP: 1e-10
+  TOLRES: 1e-10
+  MAXITER: 30
+  LINEAR_SOLVER: 1
+STRUCT NOX/Printing:
+  Inner Iteration: false
+  Outer Iteration StatusTest: false
+SOLVER 1:
+  SOLVER: "UMFPACK"
+  NAME: "Structure_Solver"
+MATERIALS:
+  - MAT: 1
+    MAT_Struct_StVenantKirchhoff:
+      YOUNG: 1000
+      NUE: 0.3
+      DENS: 1
+FUNCT1:
+  - SYMBOLIC_FUNCTION_OF_TIME: "t"
+RESULT DESCRIPTION:
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 3
+      QUANTITY: "dispz"
+      VALUE: -0.507027332940464
+      TOLERANCE: 1e-9
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 3
+      QUANTITY: "dispx"
+      VALUE: -0.121864728505799
+      TOLERANCE: 1e-9
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 7
+      QUANTITY: "dispz"
+      VALUE: -0.507027332940464
+      TOLERANCE: 1e-9
+  - STRUCTURE:
+      DIS: "structure"
+      NODE: 7
+      QUANTITY: "dispx"
+      VALUE: -0.121864728505799
+      TOLERANCE: 1e-9
+DESIGN POINT NEUMANN CONDITIONS:
+  - E: 1
+    NUMDOF: 6
+    ONOFF: [0, 0, 1, 0, 0, 0]
+    VAL: [0, 0, -0.5, 0, 0, 0]
+    FUNCT: [0, 0, 1, 0, 0, 0]
+  - E: 2
+    NUMDOF: 6
+    ONOFF: [0, 0, 1, 0, 0, 0]
+    VAL: [0, 0, -0.5, 0, 0, 0]
+    FUNCT: [0, 0, 1, 0, 0, 0]
+DESIGN LINE DIRICH CONDITIONS:
+  - E: 1
+    NUMDOF: 6
+    ONOFF: [1, 1, 1, 1, 1, 1]
+    VAL: [0, 0, 0, 0, 0, 0]
+    FUNCT: [0, 0, 0, 0, 0, 0]
+  - E: 2
+    NUMDOF: 6
+    ONOFF: [1, 1, 1, 1, 1, 1]
+    VAL: [0, 0, 0, 0, 0, 0]
+    FUNCT: [0, 0, 0, 0, 0, 0]
+DNODE-NODE TOPOLOGY:
+  - "NODE 2 DNODE 1"
+  - "NODE 3 DNODE 1"
+  - "NODE 6 DNODE 2"
+  - "NODE 7 DNODE 2"
+DLINE-NODE TOPOLOGY:
+  - "NODE 1 DLINE 1"
+  - "NODE 4 DLINE 1"
+  - "NODE 5 DLINE 2"
+  - "NODE 8 DLINE 2"
+NODE COORDS:
+  - "NODE 1 COORD 0.0 0.0 0.0"
+  - "NODE 2 COORD 1.0 0.0 0.0"
+  - "NODE 3 COORD 1.0 1.0 0.0"
+  - "NODE 4 COORD 0.0 1.0 0.0"
+  - "NODE 5 COORD 0.0 3.0 0.0"
+  - "NODE 6 COORD 1.0 3.0 0.0"
+  - "NODE 7 COORD 1.0 4.0 0.0"
+  - "NODE 8 COORD 0.0 4.0 0.0"
+STRUCTURE ELEMENTS:
+  - "1 SHELL7P QUAD4 1 2 3 4 MAT 1 THICK 0.1 SDC 1.0 USE_ANS true"
+  - "2 SHELL7P QUAD4 5 6 7 8 MAT 1 THICK 0.1 EAS MEMBRANE 0 BENDING 0 THICKNESS 0 SHEAR_CONST 0 SHEAR_LIN
+    0 SDC 1.0 USE_ANS true"
