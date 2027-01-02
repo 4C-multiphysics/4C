@@ -320,19 +320,19 @@ RESULT DESCRIPTION:
       DIS: "scatra"
       NODE: 4
       QUANTITY: "phi1"
-      VALUE: 3.65054117665196287e+01
+      VALUE: 3.65053978794306744e+01
       TOLERANCE: 3.7e-07
   - SCATRA:
       DIS: "scatra"
       NODE: 4
       QUANTITY: "phi2"
-      VALUE: 6.85349389904629791e-03
+      VALUE: 6.85348920949736557e-03
       TOLERANCE: 6.9e-11
   - STRUCTURE:
       DIS: "structure"
       NODE: 4
       QUANTITY: "dispx"
-      VALUE: -3.06912700676419866e-08
+      VALUE: -3.06912580928737178e-08
       TOLERANCE: 3.1e-16
   - STRUCTURE:
       DIS: "structure"
@@ -344,7 +344,7 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 4
       QUANTITY: "dispz"
-      VALUE: 5.21229276159177456e-10
+      VALUE: 5.21229078729279047e-10
       TOLERANCE: 1.0e-16
   - SCATRA:
       DIS: "thermo"
@@ -368,7 +368,7 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 634
       QUANTITY: "dispx"
-      VALUE: -5.85806660629739876e-08
+      VALUE: -5.85806432085450924e-08
       TOLERANCE: 5.9e-16
   - STRUCTURE:
       DIS: "structure"
@@ -380,7 +380,7 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 634
       QUANTITY: "dispz"
-      VALUE: 2.58915958902941803e-10
+      VALUE: 2.58915849348022488e-10
       TOLERANCE: 1.0e-16
   - SCATRA:
       DIS: "thermo"
@@ -404,7 +404,7 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 767
       QUANTITY: "dispx"
-      VALUE: -7.83726482374832164e-09
+      VALUE: -7.83726151180534463e-09
       TOLERANCE: 1.0e-16
   - STRUCTURE:
       DIS: "structure"
@@ -416,7 +416,7 @@ RESULT DESCRIPTION:
       DIS: "structure"
       NODE: 767
       QUANTITY: "dispz"
-      VALUE: -2.02428470436371461e-09
+      VALUE: -2.02428365528601032e-09
       TOLERANCE: 1.0e-16
   - SCATRA:
       DIS: "thermo"
@@ -428,7 +428,7 @@ RESULT DESCRIPTION:
       DIS: "scatra"
       SPECIAL: true
       QUANTITY: "soc1"
-      VALUE: 5.58744241914892106e-04
+      VALUE: 5.58744023248703000e-04
       TOLERANCE: 5.6e-12
   - SCATRA:
       DIS: "scatra"

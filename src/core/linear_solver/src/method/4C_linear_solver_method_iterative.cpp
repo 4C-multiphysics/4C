@@ -10,23 +10,21 @@
 #include "4C_comm_utils.hpp"
 #include "4C_linalg_map.hpp"
 #include "4C_linear_solver_amgnxn_preconditioner.hpp"
-#include "4C_linear_solver_epetra_utils.hpp"
 #include "4C_linear_solver_method_projector.hpp"
 #include "4C_linear_solver_preconditioner_ifpack.hpp"
 #include "4C_linear_solver_preconditioner_muelu.hpp"
 #include "4C_linear_solver_preconditioner_projection.hpp"
 #include "4C_linear_solver_preconditioner_teko.hpp"
+#include "4C_linear_solver_thyra_utils.hpp"
 #include "4C_utils_exceptions.hpp"
 
 #include <BelosBiCGStabSolMgr.hpp>
 #include <BelosBlockCGSolMgr.hpp>
 #include <BelosBlockGmresSolMgr.hpp>
-#include <BelosEpetraAdapter.hpp>
-#include <BelosLinearProblem.hpp>
 #include <BelosPseudoBlockCGSolMgr.hpp>
 #include <BelosPseudoBlockGmresSolMgr.hpp>
+#include <BelosThyraAdapter.hpp>
 #include <Teuchos_RCPDecl.hpp>
-#include <Teuchos_RCPStdSharedPtrConversions.hpp>
 #include <Teuchos_TimeMonitor.hpp>
 #include <Teuchos_XMLParameterListHelpers.hpp>
 
@@ -101,23 +99,24 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
 {
   Teuchos::ParameterList& belist = params().sublist("Belos Parameters");
 
-  using MV = Epetra_MultiVector;
-  using OP = Epetra_Operator;
+  using MV = Thyra::MultiVectorBase<double>;
+  using OP = Thyra::LinearOpBase<double>;
   using LinearProblem = Belos::LinearProblem<double, MV, OP>;
 
-  auto prec = Teuchos::rcp(preconditioner_->prec_operator());
-  auto a = Teuchos::make_rcp<Core::LinearSolver::EpetraOperatorAdapter>(a_);
-  auto solution = Teuchos::rcpFromRef(x.get_epetra_multi_vector());
-  auto b = Teuchos::rcpFromRef(b_->get_epetra_multi_vector());
+  auto prec = preconditioner_->prec_operator();
+  auto a = Utils::create_thyra_linear_op(
+      a_, Core::LinAlg::DataAccess::Share, prec->range(), prec->domain());
+  auto solution = Utils::create_thyra_multi_vector(x, a->domain());
+  auto b = Utils::create_thyra_multi_vector(*b_, a->range());
 
   auto problem = Teuchos::make_rcp<LinearProblem>(a, solution, b);
-  if (preconditioner_ != nullptr)
-  {
-    problem->setRightPrec(Teuchos::make_rcp<Belos::EpetraPrecOp>(prec));
-  }
+
+  const auto zero = Thyra::zero<double>(prec->range(), prec->domain());
+  // Start each preconditioner application with a zero correction.
+  problem->setRightPrec(Thyra::add<double>(zero, prec));
+
   const bool set = problem->setProblem();
-  if (set == false)
-    FOUR_C_THROW("Core::LinearSolver::BelosSolver: Iterative solver failed to set up correctly.");
+  if (!set) FOUR_C_THROW("Iterative solver failed to set up the problem correctly.");
 
   std::shared_ptr<Belos::SolverManager<double, MV, OP>> newSolver;
 
@@ -215,7 +214,7 @@ int Core::LinearSolver::IterativeSolver::solve(Core::LinAlg::MultiVector<double>
     }
   }
 
-  x = Core::LinAlg::MultiVector<double>(*solution);
+  x = *Utils::get_linalg_multi_vector_from_thyra(a_->domain_map(), solution);
 
   return 0;
 }

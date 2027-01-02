@@ -35,14 +35,6 @@ Core::LinearSolver::AmGnxnPreconditioner::AmGnxnPreconditioner(Teuchos::Paramete
 /*------------------------------------------------------------------------------*/
 /*------------------------------------------------------------------------------*/
 
-std::shared_ptr<Epetra_Operator> Core::LinearSolver::AmGnxnPreconditioner::prec_operator() const
-{
-  return p_;
-}
-
-/*------------------------------------------------------------------------------*/
-/*------------------------------------------------------------------------------*/
-
 void Core::LinearSolver::AmGnxnPreconditioner::setup(
     Core::LinAlg::SparseOperator& matrix, Core::LinAlg::MultiVector<double>& b)
 {

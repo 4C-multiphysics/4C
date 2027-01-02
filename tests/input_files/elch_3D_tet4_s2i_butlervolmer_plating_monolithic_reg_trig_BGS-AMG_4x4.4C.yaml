@@ -111,7 +111,7 @@ RESULT DESCRIPTION:
       DIS: "scatra"
       NODE: 40
       QUANTITY: "phi2"
-      VALUE: 8.81103107514172401e-09
+      VALUE: 8.81103096937978236e-09
       TOLERANCE: 1.0e-16
   - SCATRA:
       DIS: "scatra"
