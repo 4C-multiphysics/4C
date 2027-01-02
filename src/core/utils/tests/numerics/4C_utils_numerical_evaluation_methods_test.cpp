@@ -9,9 +9,14 @@
 
 #include "4C_utils_numerical_evaluation_methods.hpp"
 
+#include "4C_linalg_symmetric_tensor.hpp"
+#include "4C_linalg_tensor.hpp"
+#include "4C_linalg_tensor_einstein.hpp"
+#include "4C_linalg_tensor_generators.hpp"
 #include "4C_unittest_utils_assertions_test.hpp"
 #include "4C_utils_exceptions.hpp"
 
+#include <complex>
 #include <limits>
 
 FOUR_C_NAMESPACE_OPEN
@@ -27,39 +32,148 @@ namespace
     EXPECT_NEAR(root, 1.0, 1e-12);
   }
 
-  TEST(CoreUtilsTest, FirstDerivativeCentralDifferences)
+  // non-symmetric, such that a mix-up of the indices of the result is detected
+  const Core::LinAlg::Tensor<double, 3, 3> A = {
+      {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}, {7.0, 8.0, 10.0}}};
+  const Core::LinAlg::Tensor<double, 3, 3> I =
+      Core::LinAlg::get_full(Core::LinAlg::TensorGenerators::identity<double, 3, 3>);
+  const Core::LinAlg::Tensor<double, 3, 3> defgrad = {
+      {{1.1, 0.2, 0.3}, {0.4, 1.2, 0.5}, {0.6, 0.7, 1.3}}};
+
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfScalarFunctionOfScalar)
   {
-    const double x = 1.5;
-    const double h = 0.001;
+    const auto f = [](const double x) { return x * x * x; };
 
-    // lets say f(x) = x^2 + 1
-    const double f_xplus = std::pow(x + h, 2) + 1;
-    const double f_xminus = std::pow(x - h, 2) + 1;
-
-    // correct dfdx would be dfdx = 2x
-    const double ref_dfdx = 2 * x;
-
-    double dfdx = Core::Utils::first_derivative_central_differences(f_xminus, f_xplus, h);
-
-    EXPECT_NEAR(dfdx, ref_dfdx, std::pow(h, 2.0));
+    // the truncation error is h^2/6 f'''(x) = h^2
+    EXPECT_NEAR(Core::Utils::evaluate_derivative_central_differences(f, 2.0, 1.0e-4), 12.0, 1.0e-7);
   }
 
-  TEST(CoreUtilsTest, SecondDerivativeCentralDifferences)
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfScalarFunctionOfTensor)
   {
-    const double x = 1.5;
-    const double h = 0.001;
+    // f = A : F, df/dF = A
+    const auto f = [](const Core::LinAlg::Tensor<double, 3, 3>& F)
+    { return Core::LinAlg::ddot(A, F); };
 
-    // lets say f(x) = x^2 + 1
-    const double f_x = std::pow(x, 2) + 1;
-    const double f_xplus = std::pow(x + h, 2) + 1;
-    const double f_xminus = std::pow(x - h, 2) + 1;
+    FOUR_C_EXPECT_NEAR(
+        Core::Utils::evaluate_derivative_central_differences(f, defgrad, 1.0e-6), A, 1.0e-8);
+  }
 
-    // correct dfdx would be ddfddx = 2
-    const double ref_ddfddx = 2;
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfTensorFunctionOfTensor)
+  {
+    // f = A F, df_ij/dF_kl = A_ik delta_jl
+    const auto f = [](const Core::LinAlg::Tensor<double, 3, 3>& F)
+    { return Core::LinAlg::dot(A, F); };
 
-    double ddfddx = Core::Utils::second_derivative_central_differences(f_xminus, f_x, f_xplus, h);
+    const Core::LinAlg::Tensor<double, 3, 3, 3, 3> dfdF = Core::LinAlg::einsum<"ik", "jl">(A, I);
 
-    EXPECT_NEAR(ddfddx, ref_ddfddx, std::pow(h, 2.0));
+    FOUR_C_EXPECT_NEAR(
+        Core::Utils::evaluate_derivative_central_differences(f, defgrad, 1.0e-6), dfdF, 1.0e-8);
+  }
+
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfSymmetricTensorFunctionOfTensor)
+  {
+    // f = A F + (A F)^T, df_ij/dF_kl = A_ik delta_jl + A_jk delta_il
+    const auto f = [](const Core::LinAlg::Tensor<double, 3, 3>& F)
+    {
+      const Core::LinAlg::Tensor<double, 3, 3> AF = Core::LinAlg::dot(A, F);
+      return Core::LinAlg::assume_symmetry(AF + Core::LinAlg::transpose(AF));
+    };
+
+    const Core::LinAlg::Tensor<double, 3, 3, 3, 3> dfdF =
+        Core::LinAlg::einsum<"ik", "jl">(A, I) + Core::LinAlg::einsum<"jk", "il">(A, I);
+
+    FOUR_C_EXPECT_NEAR(
+        Core::Utils::evaluate_derivative_central_differences(f, defgrad, 1.0e-6), dfdF, 1.0e-8);
+  }
+
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> A_sym =
+      Core::LinAlg::assume_symmetry(A + Core::LinAlg::transpose(A));
+  const Core::LinAlg::SymmetricTensor<double, 3, 3> x_sym = Core::LinAlg::assume_symmetry(
+      Core::LinAlg::Tensor<double, 3, 3>{{{1.1, 0.2, 0.3}, {0.2, 1.2, 0.5}, {0.3, 0.5, 1.3}}});
+
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfScalarFunctionOfSymmetricTensor)
+  {
+    // f = A : x, df/dx = A. Central differences are exact for f being at most quadratic, so the
+    // step size only affects round-off.
+    const auto f = [](const Core::LinAlg::SymmetricTensor<double, 3, 3>& x)
+    { return Core::LinAlg::ddot(A_sym, x); };
+
+    FOUR_C_EXPECT_NEAR(
+        Core::Utils::evaluate_derivative_central_differences(f, x_sym, 1.0e-4), A_sym, 1.0e-8);
+  }
+
+  TEST(
+      CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfSymmetricTensorFunctionOfSymmetricTensor)
+  {
+    // f = tr(x) x, df/dx = x dyadic I + tr(x) II_sym (exact, see above)
+    const auto f = [](const Core::LinAlg::SymmetricTensor<double, 3, 3>& x)
+    { return Core::LinAlg::trace(x) * x; };
+
+    const Core::LinAlg::SymmetricTensor<double, 3, 3, 3, 3> dfdx =
+        Core::LinAlg::dyadic(x_sym, Core::LinAlg::TensorGenerators::identity<double, 3, 3>) +
+        Core::LinAlg::trace(x_sym) *
+            Core::LinAlg::TensorGenerators::symmetric_identity<double, 3, 3, 3, 3>;
+
+    FOUR_C_EXPECT_NEAR(
+        Core::Utils::evaluate_derivative_central_differences(f, x_sym, 1.0e-4), dfdx, 1.0e-8);
+  }
+
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesAtTensorView)
+  {
+    // f = A : F, df/dF = A
+    const auto f = [](const Core::LinAlg::TensorView<const double, 3, 3>& F)
+    { return Core::LinAlg::ddot(A, F); };
+
+    const Core::LinAlg::TensorView<const double, 3, 3> defgrad_view = defgrad;
+
+    FOUR_C_EXPECT_NEAR(
+        Core::Utils::evaluate_derivative_central_differences(f, defgrad_view, 1.0e-6), A, 1.0e-8);
+  }
+
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfComplexFunctionOfTensor)
+  {
+    // f = A : F + i tr(F), df/dF = A + i I
+    const auto f = [](const Core::LinAlg::Tensor<double, 3, 3>& F)
+    { return std::complex<double>(Core::LinAlg::ddot(A, F), Core::LinAlg::trace(F)); };
+
+    const Core::LinAlg::Tensor<std::complex<double>, 3, 3> dfdF =
+        Core::Utils::evaluate_derivative_central_differences(f, defgrad, 1.0e-6);
+
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      for (std::size_t j = 0; j < 3; ++j)
+      {
+        EXPECT_NEAR(dfdF(i, j).real(), A(i, j), 1.0e-8);
+        EXPECT_NEAR(dfdF(i, j).imag(), I(i, j), 1.0e-8);
+      }
+    }
+  }
+
+  TEST(CoreUtilsTest, EvaluateDerivativeCentralDifferencesOfScalarFunctionOfFloatSymmetricTensor)
+  {
+    // f = A : x, df/dx = A. The tolerance accounts for the perturbation being rounded to float.
+    const auto f = [](const Core::LinAlg::SymmetricTensor<float, 3, 3>& x)
+    { return Core::LinAlg::ddot(A_sym, x); };
+
+    const Core::LinAlg::SymmetricTensor<float, 3, 3> x_sym_float =
+        Core::LinAlg::assume_symmetry(Core::LinAlg::Tensor<float, 3, 3>{
+            {{1.1f, 0.2f, 0.3f}, {0.2f, 1.2f, 0.5f}, {0.3f, 0.5f, 1.3f}}});
+
+    FOUR_C_EXPECT_NEAR(Core::Utils::evaluate_derivative_central_differences(f, x_sym_float, 1.0e-2),
+        A_sym, 1.0e-4);
+  }
+
+  TEST(CoreUtilsTest, EvaluateFunctionAndDerivativesCentralDifferences)
+  {
+    // f = x^2 + 1, df/dx = 2x, d^2f/dx^2 = 2
+    const auto f = [](const double x) { return x * x + 1.0; };
+
+    const Core::Utils::ValuesFunctAndFunctDerivs f_df_ddf =
+        Core::Utils::evaluate_function_and_derivatives_central_differences(f, 1.5, 1.0e-3);
+
+    EXPECT_DOUBLE_EQ(f_df_ddf.val_funct, 3.25);
+    EXPECT_NEAR(f_df_ddf.val_deriv_funct, 3.0, 1.0e-10);
+    EXPECT_NEAR(f_df_ddf.val_deriv_deriv_funct, 2.0, 1.0e-6);
   }
 
   TEST(CoreUtilsTest, SignedLogSumExp)
