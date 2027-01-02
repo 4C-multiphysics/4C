@@ -2844,6 +2844,30 @@ std::unordered_map<Core::Materials::MaterialType, Core::IO::InputSpec> Global::v
                                 &ViscoplastUtils::LocalNewtonParams::max_exceedance_fact_incr_tol)
 
                         }),
+                    parameter<bool>("USE_REFORMULATED_RESIDUAL",
+                        {.description =
+                                "Use reformulated residuals for the time-discretized evolution "
+                                "equations. For the discretized time evolution of the plastic "
+                                "deformation gradient, it replaces the plastic strain rate with "
+                                "its time-discretized form involving the plastic strain increment "
+                                "(currently only enabled in the logarithmic formulation of this "
+                                "residual equation). Moreover, the evolution equation of the "
+                                "plastic strain is reformulated in flow stress form (if possible), "
+                                "and it is scaled using FLOW_STRESS_RESIDUAL_SCALING relative to "
+                                "the first residual equation. This alternative residual "
+                                "formulation has the same roots as the conventional residual "
+                                "formulation, but can improve the solution process e.g., by "
+                                "removing stiff exponential terms.",
+                            .default_value = false,
+                            .store = in_struct(
+                                &ViscoplastUtils::LocalNewtonParams::use_reformulated_residual)}),
+                    parameter<std::optional<double>>("FLOW_STRESS_RESIDUAL_SCALING",
+                        {.description =
+                                "scaling of the flow stress residual, e.g. the ratio of yield "
+                                "stress to elastic stiffness.",
+                            .validator = null_or(positive<double>()),
+                            .store = in_struct(&ViscoplastUtils::LocalNewtonParams::
+                                    flow_stress_residual_scaling)}),
                     parameter<ViscoplastUtils::LocalNewtonDiverCont>("DIVER_CONT",
                         {.description = "strategy to deal with divergence in the Local Newton Loop",
                             .default_value = ViscoplastUtils::LocalNewtonDiverCont::

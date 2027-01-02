@@ -1803,6 +1803,10 @@ namespace Mat
      * inverse inelastic deformation gradient \f$ \boldsymbol{F}_{\text{in}}^{-1} \f$ and plastic
      * strain \f$ \varepsilon_{\text{p}} \f$
      * @param[out] err_status error status
+     * @param[in] deriv_eval_type evaluation type of the state quantity derivatives:
+     * full_eval (default) also evaluates the derivatives w.r.t. the right Cauchy-Green tensor and
+     * the temperature required for the linearization, local_newton_jacobian only those required
+     * for the Local Newton Loop
      * @return 10x10 jacobian matrix of the Local Newton Loop and of the linearization
      *         \f$ \boldsymbol{J} \f$
      */
@@ -1810,7 +1814,10 @@ namespace Mat
         const InelasticDefgradTransvIsotropElastViscoplastUtils::LocalIntegrationInput&
             local_integration_input,
         const Core::LinAlg::Matrix<10, 1>& x,
-        InelasticDefgradTransvIsotropElastViscoplastUtils::ErrorType& err_status);
+        InelasticDefgradTransvIsotropElastViscoplastUtils::ErrorType& err_status,
+        const InelasticDefgradTransvIsotropElastViscoplastUtils::StateQuantityDerivEvalType
+            deriv_eval_type = InelasticDefgradTransvIsotropElastViscoplastUtils::
+                StateQuantityDerivEvalType::full_eval);
 
     /*!
      * @brief Performs the viscoplastic corrector step of the constitutive update.
@@ -1841,6 +1848,11 @@ namespace Mat
     std::optional<Core::LinAlg::Matrix<10, 1>> local_newton_loop(
         const InelasticDefgradTransvIsotropElastViscoplastUtils::LocalIntegrationInput&
             local_integration_input);
+
+    [[nodiscard]] bool use_reformulated_residual() const
+    {
+      return parameter()->local_newton_params().use_reformulated_residual;
+    }
 
     /*!
      * @brief History variables computed by the constitutive update procedure.

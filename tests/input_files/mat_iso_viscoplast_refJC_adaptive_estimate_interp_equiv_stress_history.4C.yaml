@@ -20,6 +20,8 @@ IO/RUNTIME VTK OUTPUT/STRUCTURE:
   OUTPUT_STRUCTURE: true
   DISPLACEMENT: true
   STRESS_STRAIN: true
+IO/MONITOR STRUCTURE DBC:
+  INTERVAL_STEPS: 1
 IO/RUNTIME VTK OUTPUT:
   INTERVAL_STEPS: 100
 STRUCTURAL DYNAMIC:
@@ -157,13 +159,14 @@ DESIGN POINT DIRICH CONDITIONS:
   - E: 1
     NUMDOF: 3
     ONOFF: [1, 1, 1]
-    VAL: [0, 0, 1]
-    FUNCT: [null, null, 1]
+    VAL: [0, 0, 0]
+    FUNCT: [null, null, null]
   - E: 2
     NUMDOF: 3
     ONOFF: [1, 1, 1]
-    VAL: [0, 0, 0]
-    FUNCT: [null, null, null]
+    VAL: [0, 0, 1]
+    FUNCT: [null, null, 1]
+    TAG: monitor_reaction
   - E: 3
     NUMDOF: 3
     ONOFF: [1, 0, 1]
@@ -195,8 +198,8 @@ DESIGN POINT DIRICH CONDITIONS:
     VAL: [0, 0, 1]
     FUNCT: [null, null, 1]
 DNODE-NODE TOPOLOGY:
-  - NODE 1 DNODE 1
-  - NODE 2 DNODE 2
+  - NODE 2 DNODE 1
+  - NODE 1 DNODE 2
   - NODE 3 DNODE 3
   - NODE 4 DNODE 4
   - NODE 5 DNODE 5
