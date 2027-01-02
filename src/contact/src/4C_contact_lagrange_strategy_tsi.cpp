@@ -106,7 +106,8 @@ void CONTACT::LagrangeStrategyTsi::evaluate(
     std::shared_ptr<Core::LinAlg::Vector<double>>& combined_RHS,
     std::shared_ptr<Coupling::Adapter::Coupling> coupST,
     std::shared_ptr<const Core::LinAlg::Vector<double>> dis,
-    std::shared_ptr<const Core::LinAlg::Vector<double>> temp, const double dt)
+    std::shared_ptr<const Core::LinAlg::Vector<double>> temp, const double dt, const int step,
+    const bool predictor)
 {
   if (thermo_s_dofs_ == nullptr) thermo_s_dofs_ = coupST->target_to_source_map(*gsdofrowmap_);
 
@@ -129,11 +130,7 @@ void CONTACT::LagrangeStrategyTsi::evaluate(
   initialize_and_evaluate_interface();  // evaluate mortar terms (integrate...)
   assemble_mortar();
 
-  // get the relative movement for frictional contact
-  evaluate_relative_movement();
-
-  // update active set
-  update_active_set_semi_smooth();
+  update_contact_state(is_first_contact_predictor(predictor, step));
 
   // init lin-matrices
   initialize();
@@ -231,8 +228,8 @@ void CONTACT::LagrangeStrategyTsi::evaluate(
         nullptr, &m_LinDissDISP, nullptr, &m_LinDissContactLM, 1., dt);
 
     tsi_interface->assemble_lin_dm(linDcontactLM, linMcontactLM);
-    tsi_interface->assemble_lin_dm_x(nullptr, &linMdiss, 1., CONTACT::TSIInterface::LinDM_Diss,
-        interface->source_row_nodes(), dt);
+    tsi_interface->assemble_lin_dm_x(
+        nullptr, &linMdiss, 1., CONTACT::TSIInterface::LinDM_Diss, interface->active_nodes(), dt);
     tsi_interface->assemble_lin_dm_x(&linDThermoLM, &linMThermoLM, 1.,
         CONTACT::TSIInterface::LinDM_ThermoLM, interface->source_row_nodes(), dt);
   }

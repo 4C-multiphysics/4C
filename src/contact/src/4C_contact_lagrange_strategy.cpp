@@ -3388,16 +3388,7 @@ void CONTACT::LagrangeStrategy::evaluate_force(CONTACT::ParamsInterface& cparams
     assemble_mortar();                    // assemble mortar terms into global matrices
   }
 
-  // evaluate relative movement for friction
-  if (cparams.is_predictor())
-    predict_relative_movement();
-  else
-    evaluate_relative_movement();
-
-  // update active set
-  const bool firstTimeStepAndPredictor =
-      (cparams.is_predictor() and (cparams.get_step_np() == cparams.get_restart_step() + 1));
-  update_active_set_semi_smooth(firstTimeStepAndPredictor);
+  update_contact_state(is_first_contact_predictor(cparams.is_predictor(), cparams.get_step_np()));
 
   // apply contact forces and stiffness
   initialize();  // init lin-matrices
@@ -4584,7 +4575,7 @@ void CONTACT::LagrangeStrategy::recover(std::shared_ptr<Core::LinAlg::Vector<dou
 /*----------------------------------------------------------------------*
  |  Update active set and check for convergence               popp 02/08|
  *----------------------------------------------------------------------*/
-void CONTACT::LagrangeStrategy::update_active_set()
+void CONTACT::LagrangeStrategy::update_active_set_fixed_point()
 {
   // get input parameter ftype
   auto ftype = Teuchos::getIntegralValue<CONTACT::FrictionType>(params(), "FRICTION");
@@ -4882,7 +4873,7 @@ void CONTACT::LagrangeStrategy::update_active_set()
 /*----------------------------------------------------------------------*
  |  Update active set and check for convergence (public)      popp 06/08|
  *----------------------------------------------------------------------*/
-void CONTACT::LagrangeStrategy::update_active_set_semi_smooth(const bool firstStepPredictor)
+void CONTACT::LagrangeStrategy::update_contact_state(bool use_initial_active_set)
 {
   // get out gof here if not in the semi-smooth Newton case
   // (but before doing this, check if there are invalid active nodes)
@@ -4912,44 +4903,34 @@ void CONTACT::LagrangeStrategy::update_active_set_semi_smooth(const bool firstSt
           FOUR_C_THROW("Active node {} without any segment/cell attached", cnode->id());
       }
     }
+
+    // evaluate relative movement for friction
+    evaluate_relative_movement();
     return;
   }
 
   // get input parameter ftype
   auto ftype = Teuchos::getIntegralValue<CONTACT::FrictionType>(params(), "FRICTION");
 
-  // assume that active set has converged and check for opposite
+  // the active set has converged if no node of any interface changes its status
   activesetconv_ = true;
 
-  // loop over all interfaces
   for (const auto& interface : interface_)
   {
-    bool my_check = interface->update_active_set_semi_smooth();
-    activesetconv_ = activesetconv_ and my_check;
-  }  // loop over all interfaces
-
-  // Overwrite active set with input file information in predictor step of first time step
-  if (firstStepPredictor)
-  {
-    // loop over all interfaces
-    for (const auto& interface : interface_)
-    {
-      interface->update_active_set_initial_status();
-    }  // loop over all interfaces
+    const bool is_unchanged = interface->update_active_status(use_initial_active_set);
+    activesetconv_ = activesetconv_ and is_unchanged;
   }
 
-  // broadcast convergence status among processors
-  int convcheck = 0;
-  int localcheck = activesetconv_;
-  convcheck = Core::Communication::sum_all(localcheck, get_comm());
+  // the stick/slip status depends on the relative movement of the active nodes
+  evaluate_relative_movement();
 
-  // active set is only converged, if converged on all procs
-  // if not, increase no. of active set steps too
-  if (convcheck != Core::Communication::num_mpi_ranks(get_comm()))
+  for (const auto& interface : interface_)
   {
-    activesetconv_ = false;
-    activesetsteps_ += 1;
+    const bool is_unchanged = interface->update_stick_slip_status();
+    activesetconv_ = activesetconv_ and is_unchanged;
   }
+
+  if (not activesetconv_) ++activesetsteps_;
 
   // only if it's a full Newton step...
   // store the previous active set
@@ -5152,13 +5133,6 @@ void CONTACT::LagrangeStrategy::update(std::shared_ptr<const Core::LinAlg::Vecto
   CONTACT::AbstractStrategy::update(dis, dt, total_time);
 
   if (fconservation_ == nullptr) return;
-}
-
-/*----------------------------------------------------------------------*
- *----------------------------------------------------------------------*/
-void CONTACT::LagrangeStrategy::predict_relative_movement()
-{
-  if (friction_) evaluate_relative_movement();
 }
 
 void CONTACT::LagrangeStrategy::condense_friction(

@@ -5071,10 +5071,10 @@ void Wear::LagrangeStrategyWear::do_read_restart(
 /*----------------------------------------------------------------------*
  |  Update active set and check for convergence (public)     farah 02/16|
  *----------------------------------------------------------------------*/
-void Wear::LagrangeStrategyWear::update_active_set_semi_smooth(const bool firstStepPredictor)
+void Wear::LagrangeStrategyWear::update_contact_state(bool use_initial_active_set)
 {
   // call base routine
-  CONTACT::LagrangeStrategy::update_active_set_semi_smooth(firstStepPredictor);
+  CONTACT::LagrangeStrategy::update_contact_state(use_initial_active_set);
 
   // for both-sided wear
   gminvolvednodes_ = nullptr;
