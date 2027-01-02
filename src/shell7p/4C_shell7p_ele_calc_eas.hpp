@@ -115,6 +115,12 @@ namespace Discret
       //! old step length
       double old_step_length_;
 
+      //! EAS parameters of the last converged step. They are restored if a time step is repeated
+      //! (e.g. by an adaptive time step control after a failed Newton iteration), since the time
+      //! integrator only resets the global state vectors, not the condensed element quantities.
+      //! Not packed: a packed state is a converged one, so alpha_ itself is the converged value.
+      Core::LinAlg::SerialDenseMatrix alpha_converged_;
+
       //! shell thickness director at gauss points in spatial frame
       std::vector<Core::LinAlg::Matrix<3, 1>> cur_thickness_director_;
 
