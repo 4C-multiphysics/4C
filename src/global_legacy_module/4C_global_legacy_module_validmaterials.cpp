@@ -2546,7 +2546,7 @@ std::unordered_map<Core::Materials::MaterialType, Core::IO::InputSpec> Global::v
                 parameter<double>("DENS", {.description = "material mass density"}),
                 parameter<double>("REF_TEMPERATURE",
                     {.description = "reference temperature for thermoelastic expansion.",
-                        .default_value = 0.0,
+                        .default_value = 293.0,
                         .validator = Validators::positive_or_zero<double>()}),
                 parameter<double>("THERMAL_EXPANSION_COEFFICIENT",
                     {.description = "coefficient of thermal expansion $\\alpha_T$",
@@ -3105,11 +3105,6 @@ std::unordered_map<Core::Materials::MaterialType, Core::IO::InputSpec> Global::v
             parameter<double>("ISOTROP_HARDEN_EXP",
                 {.description = "exponent of the isotropic hardening stress $n$",
                     .validator = positive_or_zero<double>()}),
-            parameter<double>("REF_TEMPERATURE",
-                {.description = "reference temperature $T_0$ for evaluating the "
-                                "yield strength $A_0$ and the hardening "
-                                "modulus $B_0$. Has no effect for isothermal simulations.",
-                    .validator = positive<double>()}),
             parameter<double>(
                 "MELT_TEMPERATURE", {.description = "melting temperature $T_{\\mathrm{melt}}$. Has "
                                                     "no effect for isothermal simulations.",

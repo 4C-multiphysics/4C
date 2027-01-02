@@ -124,7 +124,6 @@ namespace
     viscoplastic_law_data.add("INIT_YIELD_STRENGTH", 792.0);
     viscoplastic_law_data.add("ISOTROP_HARDEN_PREFAC", 510.0);
     viscoplastic_law_data.add("ISOTROP_HARDEN_EXP", 0.26);
-    viscoplastic_law_data.add("REF_TEMPERATURE", ref_temperature);
     viscoplastic_law_data.add("MELT_TEMPERATURE", 1793.0);
     viscoplastic_law_data.add("TEMPERATURE_SENS", 1.03);
     problem.materials()->insert(matid_viscoplastic_law,

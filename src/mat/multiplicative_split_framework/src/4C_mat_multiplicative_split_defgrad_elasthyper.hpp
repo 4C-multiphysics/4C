@@ -72,7 +72,7 @@ namespace Mat
       /// material mass density
       const double density_;
 
-      /// reference temperature for thermal expansion
+      /// reference temperature for the specified material parameters
       const double ref_temperature_;
 
       /// thermal expansion coefficient
